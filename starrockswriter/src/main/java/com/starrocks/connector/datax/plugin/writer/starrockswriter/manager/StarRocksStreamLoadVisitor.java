@@ -132,16 +132,22 @@ public class StarRocksStreamLoadVisitor {
     }
 
     private boolean tryHttpConnection(String host) {
+        HttpURLConnection co = null;
         try {
             URL url = new URL(host);
-            HttpURLConnection co =  (HttpURLConnection) url.openConnection();
+            co = (HttpURLConnection) url.openConnection();
             co.setConnectTimeout(1000);
+            // bounds the TLS handshake performed inside connect() for https
+            co.setReadTimeout(1000);
             co.connect();
-            co.disconnect();
             return true;
         } catch (Exception e1) {
             LOG.warn("Failed to connect to address:{}", host, e1);
             return false;
+        } finally {
+            if (co != null) {
+                co.disconnect();
+            }
         }
     }
 
