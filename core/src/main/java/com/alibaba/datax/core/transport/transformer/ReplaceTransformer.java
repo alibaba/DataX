@@ -50,7 +50,7 @@ public class ReplaceTransformer extends Transformer {
             if (startIndex > oriValue.length()) {
                 throw new RuntimeException(String.format("dx_replace startIndex(%s) out of range(%s)", startIndex, oriValue.length()));
             }
-            if (startIndex + length >= oriValue.length()) {
+            if ((long) startIndex + length >= oriValue.length()) {
                 newValue = oriValue.substring(0, startIndex) + replaceString;
             } else {
                 newValue = oriValue.substring(0, startIndex) + replaceString + oriValue.substring(startIndex + length, oriValue.length());

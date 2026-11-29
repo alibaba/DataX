@@ -49,7 +49,7 @@ public class SubstrTransformer extends Transformer {
             if (startIndex > oriValue.length()) {
                 throw new RuntimeException(String.format("dx_substr startIndex(%s) out of range(%s)", startIndex, oriValue.length()));
             }
-            if (startIndex + length >= oriValue.length()) {
+            if ((long) startIndex + length >= oriValue.length()) {
                 newValue = oriValue.substring(startIndex, oriValue.length());
             } else {
                 newValue = oriValue.substring(startIndex, startIndex + length);
