@@ -183,6 +183,12 @@ public class TaskGroupContainerTest {
 
     /**
      * 内存版 reader：产生 3 条记录，可选择是否抛异常，不依赖任何真实插件 jar。
+     * <p>
+     * 失败前先短暂等待，是为了让用例落在"taskGroup 循环检测到 FAILED"这条路径上
+     * （{@code Framework-13} / PLUGIN_RUNTIME_ERROR）。如果不等待，reader 线程可能在
+     * {@code TaskExecutor.doStart()} 的存活检查前就结束，框架会改走
+     * "启动即发现失败"的分支并抛 {@code Framework-02} / RUNTIME_ERROR，
+     * 造成用例结果依赖调度时序。
      */
     public static class FakeReaderTask extends Reader.Task {
         @Override
@@ -198,6 +204,11 @@ public class TaskGroupContainerTest {
                 recordSender.sendToWriter(record);
             }
             if (readerShouldFail) {
+                try {
+                    Thread.sleep(300L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 throw new IllegalStateException("fake reader failure");
             }
         }
