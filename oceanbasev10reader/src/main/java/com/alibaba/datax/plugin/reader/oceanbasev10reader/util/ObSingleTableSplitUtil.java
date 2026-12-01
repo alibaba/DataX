@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.reader.oceanbasev10reader.util;
 
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.RangeSplitUtil;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
 import com.alibaba.datax.plugin.rdbms.reader.util.SingleTableSplitUtil;
@@ -24,6 +25,7 @@ import java.sql.ResultSetMetaData;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -38,8 +40,10 @@ public final class ObSingleTableSplitUtil {
     }
 
     public static List<Configuration> splitSingleTable(Configuration configuration, int adviceNum) {
+        configuration.set(ObReaderKey.SPLIT_PK_PARAMETERS, null);
         List<Configuration> pluginParams = new ArrayList<Configuration>();
         List<String> rangeList;
+        String[] stringSplitPoints = null;
         String splitPkName = configuration.getString(Key.SPLIT_PK);
         String column = configuration.getString(Key.COLUMN);
         String table = configuration.getString(Key.TABLE);
@@ -69,10 +73,15 @@ public final class ObSingleTableSplitUtil {
                         splitPkName);
                 return pluginParams;
             }
-            rangeList = RdbmsRangeSplitWrap.splitAndWrap(
+            stringSplitPoints = RangeSplitUtil.doAsciiStringSplit(
                     String.valueOf(minMaxPK.getLeft()),
-                    String.valueOf(minMaxPK.getRight()), adviceNum,
-                    splitPkName, "'", stringSplitDbType);
+                    String.valueOf(minMaxPK.getRight()), adviceNum);
+            rangeList = new ArrayList<String>();
+            for (int i = 0; i < stringSplitPoints.length - 1; i++) {
+                String upperOperator = i == stringSplitPoints.length - 2 ? "<=" : "<";
+                rangeList.add(String.format(" (? <= %s AND %s %s ?) ",
+                        splitPkName, splitPkName, upperOperator));
+            }
         } else if (isLongType) {
             rangeList = RdbmsRangeSplitWrap.splitAndWrap(
                     new BigInteger(minMaxPK.getLeft().toString()),
@@ -87,8 +96,13 @@ public final class ObSingleTableSplitUtil {
         List<String> allQuerySql = new ArrayList<String>();
 
         if (null != rangeList && !rangeList.isEmpty()) {
-            for (String range : rangeList) {
+            for (int i = 0; i < rangeList.size(); i++) {
+                String range = rangeList.get(i);
                 Configuration tempConfig = configuration.clone();
+                if (stringSplitPoints != null) {
+                    tempConfig.set(ObReaderKey.SPLIT_PK_PARAMETERS,
+                            Arrays.asList(stringSplitPoints[i], stringSplitPoints[i + 1]));
+                }
                 tempQuerySql = SingleTableSplitUtil.buildQuerySql(column, table, where)
                         + (hasWhere ? " and " : " where ") + range;
                 allQuerySql.add(tempQuerySql);

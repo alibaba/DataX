@@ -753,6 +753,10 @@ public class ObReaderUtils {
     }
 
     public static void binding(PreparedStatement ps, List<Column> list) throws SQLException {
+        binding(ps, list, 1);
+    }
+
+    public static void binding(PreparedStatement ps, List<Column> list, int startIndex) throws SQLException {
         if (list.isEmpty()) {
             return;
         }
@@ -761,20 +765,20 @@ public class ObReaderUtils {
         for (int i = 0; i < columns.size(); i++) {
             Column c = columns.get(i);
             if (c instanceof BoolColumn) {
-                ps.setLong(i + 1, ((BoolColumn) c).asLong());
+                ps.setLong(startIndex + i, ((BoolColumn) c).asLong());
             } else if (c instanceof BytesColumn) {
-                ps.setBytes(i + 1, ((BytesColumn) c).asBytes());
+                ps.setBytes(startIndex + i, ((BytesColumn) c).asBytes());
             } else if (c instanceof DateColumn) {
-                ps.setTimestamp(i + 1, new Timestamp(((DateColumn) c).asDate().getTime()));
+                ps.setTimestamp(startIndex + i, new Timestamp(((DateColumn) c).asDate().getTime()));
             } else if (c instanceof DoubleColumn) {
                 //应该直接使用bigDecimal，asDouble会先转换成bigDecimal再转换成Double会导致精度丢失
-                ps.setBigDecimal(i + 1, ((DoubleColumn) c).asBigDecimal());
+                ps.setBigDecimal(startIndex + i, ((DoubleColumn) c).asBigDecimal());
             } else if (c instanceof LongColumn) {
-                ps.setLong(i + 1, ((LongColumn) c).asLong());
+                ps.setLong(startIndex + i, ((LongColumn) c).asLong());
             } else if (c instanceof StringColumn) {
-                ps.setString(i + 1, ((StringColumn) c).asString());
+                ps.setString(startIndex + i, ((StringColumn) c).asString());
             } else {
-                ps.setObject(i + 1, c.getRawData());
+                ps.setObject(startIndex + i, c.getRawData());
             }
         }
     }
