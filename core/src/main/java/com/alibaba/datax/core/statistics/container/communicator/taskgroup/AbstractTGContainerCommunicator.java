@@ -31,7 +31,8 @@ public abstract class AbstractTGContainerCommunicator extends AbstractContainerC
         super(configuration);
         this.jobId = configuration.getInt(
                 CoreConstant.DATAX_CORE_CONTAINER_JOB_ID);
-        super.setCollector(new ProcessInnerCollector(this.jobId));
+        super.setCollector(new ProcessInnerCollector(this.jobId,
+                configuration.getString(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE)));
         this.taskGroupId = configuration.getInt(
                 CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_ID);
     }
