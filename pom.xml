@@ -11,6 +11,23 @@
             <artifactId>hamcrest-core</artifactId>
             <version>1.3</version>
         </dependency>
+        <!--
+          所有子模块统一继承 JUnit 5 测试栈：
+          1. junit-jupiter 用于新编写的单元测试；
+          2. junit-vintage-engine 让仓库中已有的 JUnit4 用例继续生效。
+          Mockito 由于历史版本差异较大（mockito-all/mockito-core 1.x 混用），
+          统一在 dependencyManagement 中管理版本，由需要的模块显式声明。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.vintage</groupId>
+            <artifactId>junit-vintage-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <name>datax-all</name>
@@ -31,6 +48,11 @@
         <logback-classic-version>1.0.13</logback-classic-version>
         <commons-io-version>2.4</commons-io-version>
         <junit-version>4.13.1</junit-version>
+        <!-- 单元测试与集成测试框架版本。JUnit5 / Mockito 4.x / Testcontainers 1.19.x 均兼容 JDK8 -->
+        <junit5-version>5.10.2</junit5-version>
+        <mockito-version>4.11.0</mockito-version>
+        <testcontainers-version>1.19.8</testcontainers-version>
+        <maven-surefire-plugin-version>3.2.5</maven-surefire-plugin-version>
         <tddl.version>5.1.22-1</tddl.version>
         <swift-version>1.0.0</swift-version>
 
@@ -142,6 +164,14 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- JUnit BOM 统一 api/params/engine/platform 的版本，避免被 mockito-junit-jupiter 传递的旧版本覆盖 -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit5-version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
@@ -207,10 +237,63 @@
                 <version>${junit-version}</version>
             </dependency>
 
+            <!-- JUnit 5（junit-jupiter 聚合包，含 api/params/engine） -->
+            <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${junit5-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- 让仓库中已有的 JUnit4 用例可以继续在 JUnit Platform 上运行 -->
+            <dependency>
+                <groupId>org.junit.vintage</groupId>
+                <artifactId>junit-vintage-engine</artifactId>
+                <version>${junit5-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Mockito 4.x 是最后一个支持 JDK8 的大版本，5.x 需要 JDK11+ -->
             <dependency>
                 <groupId>org.mockito</groupId>
-                <artifactId>mockito-all</artifactId>
-                <version>1.9.5</version>
+                <artifactId>mockito-core</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-junit-jupiter</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- mockito-inline 提供 mockStatic 能力，用于隔离插件加载等静态工具类 -->
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-inline</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Testcontainers：集成测试按需拉起真实数据库 -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>mysql</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${testcontainers-version}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
@@ -276,6 +359,16 @@
             </resource>
         </resources>
         <plugins>
+            <!-- 统一 surefire 版本，3.x 才支持 JUnit Platform（JUnit5） -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${maven-surefire-plugin-version}</version>
+                <configuration>
+                    <trimStackTrace>false</trimStackTrace>
+                    <argLine>-Dfile.encoding=UTF-8</argLine>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>
