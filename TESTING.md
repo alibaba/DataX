@@ -52,8 +52,8 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
 | junit-vintage-engine | 5.10.2 | 兼容存量 JUnit 4 用例 |
 | Mockito | 4.11.0 | **4.x 是最后一个支持 JDK 8 的大版本**，5.x 要求 JDK 11+ |
 | mockito-inline | 4.11.0 | 提供 `mockStatic`，用于隔离 `LoadUtil` 等静态工具类 |
-| Testcontainers | 1.19.8 | 兼容 JDK 8 |
-| Surefire | 3.2.5 | 3.x 才支持 JUnit Platform |
+| Testcontainers | 1.20.6 | 兼容 JDK 8；内置 docker-java 3.4.1 |
+| Surefire | 3.2.5 | 3.x 才支持 JUnit Platform；`argLine` 固定 `-Dapi.version=1.44`（见下） |
 
 所有子模块自动继承 `junit-jupiter` 与 `junit-vintage-engine`（`test` 作用域）；
 Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom 统一管理。
@@ -62,6 +62,11 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 `4.12+`（否则会报 `Unsupported version of junit:junit: 4.11` 导致测试无法发现）。
 本仓库已将 `oceanbasev10reader/writer`、`obhbasereader/writer`、`milvuswriter` 的
 `4.11` 声明去掉，改为继承根 pom 的 `${junit-version}`（4.13.1）。
+
+> **Docker API 版本**：docker-java 默认发送 `api.version=1.32`，而较新的 Docker（GitHub 托管
+> runner 上是 29.x）要求客户端 API ≥ 1.40，否则 Testcontainers 会判定"找不到 Docker 环境"，
+> 集成测试全部被**静默跳过**。因此根 pom 的 surefire 统一加了 `-Dapi.version=1.44`。
+> 同时 CI 有一个独立步骤校验 `skipped=0`，避免"全跳过但构建绿色"的假绿。
 
 > 注意：`mockito-junit-jupiter:4.11.0` 会传递 `junit-jupiter-api:5.9.x`，
 > 因此根 pom 使用 `junit-bom` 强制对齐到 5.10.x，否则会出现

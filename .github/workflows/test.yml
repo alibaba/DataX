@@ -75,13 +75,32 @@ jobs:
           cache: maven
 
       - name: Verify Docker is available
-        run: docker info
+        run: docker version && docker info
 
+      # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
+      # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
       - name: Run integration tests
         run: >
           mvn -B -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter,neo4jwriter,tdenginereader,tdenginewriter,mongodbreader,mongodbwriter -am test
           -Dtest='**/*IntegrationTest'
           -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Fail if integration tests were skipped
+        run: |
+          set -euo pipefail
+          # 只统计集成测试的 surefire 报告（surefire 报告文件名为 TEST-<类名>.xml）
+          mapfile -t reports < <(find . -name 'TEST-*IntegrationTest.xml' -path '*surefire-reports*')
+          if [ ${#reports[@]} -eq 0 ]; then
+            echo "::error::没有找到任何集成测试报告（TEST-*IntegrationTest.xml），集成测试未执行"
+            exit 1
+          fi
+          total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
+          skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
+          echo "集成测试: total=$total skipped=$skipped"
+          if [ "${skipped:-0}" -ne 0 ]; then
+            echo "::error::有 $skipped 个集成测试被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低），集成测试并未真正执行"
+            exit 1
+          fi
 
       - name: Upload test reports
         uses: actions/upload-artifact@v4

@@ -366,7 +366,13 @@
                 <version>${maven-surefire-plugin-version}</version>
                 <configuration>
                     <trimStackTrace>false</trimStackTrace>
-                    <argLine>-Dfile.encoding=UTF-8</argLine>
+                    <!--
+                      api.version：固定 docker-java 协商的 Docker API 版本。
+                      新版 Docker（29+）要求客户端 API >= 1.40，而 docker-java 默认发送
+                      1.32，在 GitHub 托管 runner 上会导致 Testcontainers 直接判定
+                      "无法找到 Docker 环境"，集成测试被静默跳过。该属性同时兼容旧版 Docker。
+                    -->
+                    <argLine>-Dfile.encoding=UTF-8 -Dapi.version=1.44</argLine>
                 </configuration>
             </plugin>
             <plugin>
