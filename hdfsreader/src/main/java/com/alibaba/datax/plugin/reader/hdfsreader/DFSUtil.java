@@ -105,7 +105,12 @@ public class DFSUtil {
         this.kerberosAuthentication(this.kerberosPrincipal, this.kerberosKeytabFilePath);
         this.skipEmptyOrcFile = taskConfig.getBool(Key.SKIP_EMPTY_ORCFILE, false);
 
-        LOG.info(String.format("hadoopConfig details:%s", JSON.toJSONString(this.hadoopConf)));
+        // 不要序列化整个 Configuration：它持有 classLoader 字段，JSON 序列化会沿着
+        // classLoader -> Class -> classLoader 循环引用展开，导致 StackOverflowError。
+        // Configuration.toString() 只输出加载的资源名，这里再补上真正关心的几项。
+        LOG.info("hadoopConfig details:{}, fs.defaultFS={}, hadoop.security.authentication={}",
+                this.hadoopConf, this.hadoopConf.get(HDFS_DEFAULTFS_KEY),
+                this.hadoopConf.get(HADOOP_SECURITY_AUTHENTICATION_KEY, "simple"));
     }
 
     private void kerberosAuthentication(String kerberosPrincipal, String kerberosKeytabFilePath) {
