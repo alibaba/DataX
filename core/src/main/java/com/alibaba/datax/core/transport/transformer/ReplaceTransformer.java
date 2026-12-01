@@ -50,11 +50,10 @@ public class ReplaceTransformer extends Transformer {
             if (startIndex > oriValue.length()) {
                 throw new RuntimeException(String.format("dx_replace startIndex(%s) out of range(%s)", startIndex, oriValue.length()));
             }
-            if ((long) startIndex + length >= oriValue.length()) {
-                newValue = oriValue.substring(0, startIndex) + replaceString;
-            } else {
-                newValue = oriValue.substring(0, startIndex) + replaceString + oriValue.substring(startIndex + length, oriValue.length());
-            }
+            // length 可能被配置成 Integer.MAX_VALUE，必须在 long 域内相加，
+            // 否则 startIndex + length 会溢出为负数，导致下标非法。
+            int endIndex = (int) Math.min((long) startIndex + length, oriValue.length());
+            newValue = oriValue.substring(0, startIndex) + replaceString + oriValue.substring(endIndex, oriValue.length());
 
             record.setColumn(columnIndex, new StringColumn(newValue));
 

@@ -49,11 +49,10 @@ public class SubstrTransformer extends Transformer {
             if (startIndex > oriValue.length()) {
                 throw new RuntimeException(String.format("dx_substr startIndex(%s) out of range(%s)", startIndex, oriValue.length()));
             }
-            if ((long) startIndex + length >= oriValue.length()) {
-                newValue = oriValue.substring(startIndex, oriValue.length());
-            } else {
-                newValue = oriValue.substring(startIndex, startIndex + length);
-            }
+            // length 可能被配置成 Integer.MAX_VALUE，必须在 long 域内相加，
+            // 否则 startIndex + length 会溢出为负数，导致下标非法。
+            int endIndex = (int) Math.min((long) startIndex + length, oriValue.length());
+            newValue = oriValue.substring(startIndex, endIndex);
 
             record.setColumn(columnIndex, new StringColumn(newValue));
 
