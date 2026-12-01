@@ -78,6 +78,12 @@ public class KeyConstant {
      */
     public static final String MONGO_PRIMARY_ID = "_id";
     /**
+     * 游标超时时间（毫秒）。小于 0 表示关闭游标超时（noCursorTimeout）
+     */
+    public static final String CURSOR_TIMEOUT_MS = "cursorTimeoutInMs";
+    public static final int DEFAULT_CURSOR_TIMEOUT_MS = 1000 * 60 * 10;
+
+    /**
      * MongoDB的错误码
      */
     public static final int MONGO_UNAUTHORIZED_ERR_CODE = 13;
