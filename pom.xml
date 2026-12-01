@@ -51,7 +51,7 @@
         <!-- 单元测试与集成测试框架版本。JUnit5 / Mockito 4.x / Testcontainers 1.19.x 均兼容 JDK8 -->
         <junit5-version>5.10.2</junit5-version>
         <mockito-version>4.11.0</mockito-version>
-        <testcontainers-version>1.19.8</testcontainers-version>
+        <testcontainers-version>1.20.6</testcontainers-version>
         <maven-surefire-plugin-version>3.2.5</maven-surefire-plugin-version>
         <tddl.version>5.1.22-1</tddl.version>
         <swift-version>1.0.0</swift-version>
