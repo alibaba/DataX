@@ -41,7 +41,7 @@
         <dependency>
             <artifactId>guava</artifactId>
             <groupId>com.google.guava</groupId>
-            <version>32.0.1-jre</version>
+            <version>33.7.2-jre</version>
         </dependency>
         <dependency>
             <groupId>io.milvus</groupId>
