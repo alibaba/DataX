@@ -137,8 +137,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 
 | 模块 | 测试类 | 覆盖点 |
 | --- | --- | --- |
-| `mysqlreader` | `MysqlReaderIntegrationTest` | 真实 MySQL 8：`CommonRdbmsReader.Job.init/split` + `Task.startRead`，全表读取与 `where` 过滤，字符串/数值/布尔/日期列映射 |
-| `mysqlwriter` | `MysqlWriterIntegrationTest` | 真实 MySQL 8：`CommonRdbmsWriter.Job.init/prepare/split` + `Task.startWrite`，单条/批量写入、`preSql`，回查数据库校验值 |
+| `mysqlreader` | `MysqlReaderIntegrationTest` | 真实 MySQL 8.0.36：`CommonRdbmsReader.Job.init/split` + `Task.startRead`，全表读取与 `where` 过滤，字符串/数值/布尔/日期列映射 |
+| `mysqlwriter` | `MysqlWriterIntegrationTest` | 真实 MySQL 8.0.36：`CommonRdbmsWriter.Job.init/prepare/split` + `Task.startWrite`，单条/批量写入、`preSql`，回查数据库校验值 |
 | `postgresqlreader` | `PostgresqlReaderIntegrationTest` | 真实 PostgreSQL 14：读取路径同上 |
 | `postgresqlwriter` | `PostgresqlWriterIntegrationTest` | 真实 PostgreSQL 14：写入路径同上（需 `stringtype=unspecified`，见下） |
 | `tdenginereader` | `TdengineReaderIntegrationTest` | 真实 TDengine：`TDengineReader.Job.init/split` + `Task.startRead`，全表读取、`where`+时间窗过滤、多表读取与 10 种列类型映射 |
@@ -181,6 +181,10 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 
 ### 5.2 各容器方案的已知限制
 
+- **镜像一律固定补丁版本**（`mysql:8.0.36`、`postgres:14.15`、`mongo:4.4`、
+  `tdengine:2.6.0.30`、`neo4j:5.9.0`）：浮动 tag 曾导致本地能过、CI 挂起
+  （`mysql:8.0` 把默认认证插件切到 `caching_sha2_password`，5.1.x 驱动连不上；
+  `postgres:14-alpine` 在 GitHub runner 上出现启动后无日志的挂起）。
 - **TDengine**：插件原生 JNI 路径（`jdbc:TAOS://:6030`）需要宿主机安装 `libtaos.so`，容器里没有；
   测试改用 RESTful（`jdbc:TAOS-RS://:6041`）——仍是插件真实 JDBC 代码。
   镜像选 `tdengine/tdengine:2.6.0.30`：`taos-jdbcdriver 2.0.39` 的 REST 解析要求响应带 `status` 字段，
@@ -214,9 +218,9 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
 
 ```bash
 # 方式 A：用镜像站拉取后打上官方 tag（podman 环境）
-CONTAINER_HOST=unix:///run/podman/podman.sock podman --remote pull docker.m.daocloud.io/library/postgres:14-alpine
+CONTAINER_HOST=unix:///run/podman/podman.sock podman --remote pull docker.m.daocloud.io/library/postgres:14.15
 CONTAINER_HOST=unix:///run/podman/podman.sock podman --remote tag \
-    docker.m.daocloud.io/library/postgres:14-alpine docker.io/library/postgres:14-alpine
+    docker.m.daocloud.io/library/postgres:14.15 docker.io/library/postgres:14.15
 
 # 方式 B（推荐）：让 Testcontainers 自己走镜像站，不改任何测试代码
 export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/

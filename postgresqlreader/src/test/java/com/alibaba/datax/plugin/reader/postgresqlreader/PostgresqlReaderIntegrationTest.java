@@ -50,7 +50,8 @@ public class PostgresqlReaderIntegrationTest {
     private static final List<String> COLUMNS_WHERE = Arrays.asList("id", "name");
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14-alpine")
+    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14.15")
+            // 固定补丁版本，避免浮动 tag 在小版本间改变初始化脚本/默认参数
             .withDatabaseName(DATABASE)
             .withUsername(USERNAME)
             .withPassword(PASSWORD);
