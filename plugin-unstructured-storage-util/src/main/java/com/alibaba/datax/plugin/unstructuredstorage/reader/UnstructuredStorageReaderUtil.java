@@ -229,6 +229,12 @@ public class UnstructuredStorageReaderUtil {
 					String.format("流读取错误 : [%s]", context), e);
 		} finally {
 			IOUtils.closeQuietly(reader);
+			// closing the reader cascades to the stream, but anything that
+			// throws before the reader is built (bad column config, unsupported
+			// compress) would otherwise leak the caller's stream.
+			if (null == reader) {
+				IOUtils.closeQuietly(inputStream);
+			}
 		}
 
 	}
