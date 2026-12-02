@@ -58,9 +58,14 @@ public class Neo4jWriterIntegrationTest {
     private static final GenericContainer<?> NEO4J = new GenericContainer<>(DockerImageName.parse(CONTAINER_IMAGE))
             .withExposedPorts(7474, 7687)
             .withEnv("NEO4J_AUTH", NEO4J_USERNAME + "/" + NEO4J_PASSWORD)
-            // 动态 Label / 关系类型依赖 apoc。neo4j 5.9.0 镜像自带 labs/apoc-*-core.jar，
-            // NEO4J_PLUGINS 会直接使用镜像内的 jar（实测容器启动约 10s，无需联网）。
-            .withEnv("NEO4J_PLUGINS", "[\"apoc\"]");
+            // 动态 Label / 关系类型依赖 apoc。neo4j 5.9.0 镜像自带 labs/apoc-5.9.0-core.jar，
+            // 但 NEO4J_PLUGINS 会触发启动期的插件安装（copy + 改配置），在 CI 上这一步
+            // 曾长时间无进展导致 job 被取消。改为启动后直接把 labs 里的 jar 放进 plugins 目录
+            // （一个容器内 cp，毫秒级），完全不依赖插件安装流程与网络。
+            .withCreateContainerCmdModifier(cmd -> cmd.withEntrypoint(
+                    "bash", "-c",
+                    "cp /var/lib/neo4j/labs/apoc-*-core.jar /var/lib/neo4j/plugins/apoc.jar"
+                            + " 2>/dev/null; exec /startup/docker-entrypoint.sh neo4j"));
 
     private Driver neo4jDriver;
     private Session neo4jSession;
