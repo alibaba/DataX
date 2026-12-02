@@ -128,6 +128,16 @@ jobs:
 
       # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
       # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
+      # MongoDB 的 TLS 集成测试从仓库根目录 test-resources/mongo-tls 读取自签证书夹具
+      # （reader/writer 共用一份），这里先校验夹具完整，避免文件漏提交后测试报路径错误。
+      - name: Verify MongoDB TLS fixtures
+        if: matrix.module == 'mongodbreader' || matrix.module == 'mongodbwriter'
+        run: |
+          set -euo pipefail
+          for f in ca.jks client.jks server.pem ca.crt; do
+            test -s "test-resources/mongo-tls/$f" || { echo "::error::缺少 TLS 夹具 test-resources/mongo-tls/$f"; exit 1; }
+          done
+
       - name: Run integration tests
         run: >
           mvn -B -pl ${{ matrix.module }} -am test
