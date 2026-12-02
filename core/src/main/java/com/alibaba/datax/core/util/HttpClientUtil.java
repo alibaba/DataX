@@ -1,6 +1,7 @@
 package com.alibaba.datax.core.util;
 
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.common.util.RetryUtil;
 import org.apache.http.Consts;
 import org.apache.http.HttpEntity;
@@ -23,6 +24,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 
 
 public class HttpClientUtil {
+    private static MessageSource messageSource() {
+        return MessageSource.loadResourceBundle(HttpClientUtil.class);
+    }
+
 
     private static CredentialsProvider provider;
 
@@ -158,7 +163,8 @@ public class HttpClientUtil {
                 public String call() throws Exception {
                     String result = executeAndGet(httpRequestBase);
                     if(result!=null && result.startsWith("{\"result\":-1")){
-                        throw DataXException.asDataXException(FrameworkErrorCode.CALL_REMOTE_FAILED, "远程接口返回-1,将重试");
+                        throw DataXException.asDataXException(FrameworkErrorCode.CALL_REMOTE_FAILED,
+                                messageSource().message("httpclientutil.remote_retry_failed"));
                     }
                     return result;
                 }
