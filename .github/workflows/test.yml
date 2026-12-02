@@ -19,7 +19,8 @@ jobs:
   build:
     name: Build (all modules)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 88 个模块串行编译约 20+ 分钟，用 -T 1C 并行后约 5-7 分钟；留足余量
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +34,8 @@ jobs:
           cache-dependency-path: '**/pom.xml'
 
       - name: Compile all modules
-        run: mvn -B -DskipTests compile
+        # -T 1C：按 CPU 核数并行编译模块依赖图，显著缩短 88 模块的全量编译时间
+        run: mvn -B -T 1C -DskipTests compile
 
   # Stage 1：Mockito + JUnit5 单元测试（不依赖任何外部环境）
   unit-test:
