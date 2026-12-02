@@ -236,6 +236,9 @@ public final class DBUtil {
                     hasInsertPrivilege = false;
                     LOG.warn("User [" + userName + "] has no 'insert' privilege on table[" + tableName + "], errorMessage:[{}]", e.getMessage());
                 }
+            } finally {
+                DBUtil.closeDBResources(insertStmt, null);
+                insertStmt = null;
             }
         }
         try {
@@ -260,6 +263,9 @@ public final class DBUtil {
             } catch (Exception e) {
                 hasInsertPrivilege = false;
                 LOG.warn("User [" + userName +"] has no 'delete' privilege on table[" + tableName + "], errorMessage:[{}]", e.getMessage());
+            } finally {
+                DBUtil.closeDBResources(deleteStmt, null);
+                deleteStmt = null;
             }
         }
         try {
