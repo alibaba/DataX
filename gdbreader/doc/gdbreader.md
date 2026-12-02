@@ -40,7 +40,7 @@ GDB中点和边不同，读取需要区分点和边点配置。
             "username": "***",
             "password": "***",
             "fetchBatchSize": 100,
-            "rangeSplitSize": 1000,
+            "RangeSplitSize": 1000,
             "labelType": "VERTEX",
             "labels": ["label1", "label2"],
             "column": [
@@ -98,7 +98,7 @@ GDB中点和边不同，读取需要区分点和边点配置。
             "username": "***",
             "password": "***",
             "fetchBatchSize": 100,
-            "rangeSplitSize": 1000,
+            "RangeSplitSize": 1000,
             "labelType": "EDGE",
             "labels": ["label1", "label2"],
             "column": [
@@ -185,9 +185,9 @@ GDB中点和边不同，读取需要区分点和边点配置。
   * 必选：是
   * 默认值：100
 
-* **rangeSplitSize**
-  * 描述：id遍历，一次遍历请求扫描的id个数
-  * 必选：是
+* **RangeSplitSize**
+  * 描述：id遍历，一次遍历请求扫描的id个数。注意首字母大写，配置键区分大小写。
+  * 必选：否
   * 默认值：10 \* fetchBatchSize
 
 * **labels**
