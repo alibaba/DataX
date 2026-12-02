@@ -9,8 +9,6 @@ on:
 
 # PR 上的新提交取消上一次未完成的运行，节省 CI 资源；
 # master 的 push 不取消，保留每次合并的完整验证记录。
-# 注意：workflow 级 concurrency 无法读取 matrix 上下文（actionlint 报错），
-# 因此矩阵 job 自己在 job 级声明带模块维度的 concurrency，避免互相取消。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -72,29 +70,18 @@ jobs:
           retention-days: 7
 
   # Stage 2：Testcontainers 集成测试（真实数据库容器）
-  # 按模块做 matrix：单个模块失败/超时不会拖住其它模块，也便于定位问题。
+  #
+  # 收成单个 job，用 Maven -T 按 CPU 核数并行构建模块依赖图：
+  # - surefire 默认 forkCount=1，每个模块一个独立 JVM，因此 CommonRdbmsWriter/
+  #   OriginalConfPretreatmentUtil 里的静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）
+  #   在模块之间天然隔离，不会互相覆盖；
+  # - 单次运行只占 1 个并发槽（原先 9 个矩阵 job 要占 9 个），显著降低排队概率；
+  # - job 名字固定为 Integration Tests，可直接作为分支保护的 required check，
+  #   不会因为矩阵成员改名导致 check 永久缺失。
   integration-test:
-    name: Integration Tests (${{ matrix.module }})
+    name: Integration Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # 带上模块维度，否则同一次运行的 9 个矩阵 job 会互相取消；
-    # 与 workflow 级一致：只有 PR 才取消旧运行，master push 保留完整记录
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.module }}
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        module:
-          - mysqlreader
-          - mysqlwriter
-          - postgresqlreader
-          - postgresqlwriter
-          - neo4jwriter
-          - tdenginereader
-          - tdenginewriter
-          - mongodbreader
-          - mongodbwriter
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -104,35 +91,30 @@ jobs:
           java-version: '8'
           distribution: 'temurin'
           cache: maven
-          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
           cache-dependency-path: '**/pom.xml'
 
       - name: Verify Docker is available
         run: docker version && docker info
 
-      # 预拉取本模块用到的镜像：Testcontainers 的拉取是串行阻塞的，
-      # 显式 docker pull 可以拿到镜像层的进度输出，也避免测试阶段"静默等待"。
+      # 预拉取全部集成测试镜像：Testcontainers 的拉取是串行阻塞的，
+      # 显式 docker pull 能拿到进度输出，也避免测试阶段"静默等待"。
       - name: Pre-pull container images
         run: |
           set -euo pipefail
-          case "${{ matrix.module }}" in
-            mysqlreader|mysqlwriter)           image=mysql:8.0.36 ;;
-            postgresqlreader|postgresqlwriter) image=postgres:14.15 ;;
-            mongodbreader|mongodbwriter)       image=mongo:4.4 ;;
-            tdenginereader|tdenginewriter)     image=tdengine/tdengine:2.6.0.30 ;;
-            neo4jwriter)                       image=neo4j:5.9.0 ;;
-            *)                                 image="" ;;
-          esac
-          if [ -n "$image" ]; then
-            echo "pulling $image"
+          for image in mysql:8.0.36 postgres:14.15 mongo:4.4 \
+                       tdengine/tdengine:2.6.0.30 neo4j:5.9.0; do
+            echo "::group::pull $image"
             timeout 600 docker pull "$image"
-          fi
+            echo "::endgroup::"
+          done
 
       # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
-      # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
+      # 因此下面显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
       - name: Run integration tests
         run: >
-          mvn -B -pl ${{ matrix.module }} -am test
+          mvn -B -T 1C
+          -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter,neo4jwriter,tdenginereader,tdenginewriter,mongodbreader,mongodbwriter
+          -am test
           -Dtest='**/*IntegrationTest'
           -Dsurefire.failIfNoSpecifiedTests=false
 
@@ -146,13 +128,18 @@ jobs:
           fi
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
-          echo "集成测试: total=$total skipped=$skipped"
-          # 全部跳过 => Testcontainers 没连上 Docker（假绿）；部分跳过可能是用例内的
-          # Assumptions（例如镜像未内置 apoc），允许但要打印出来便于排查。
+          echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
+          # 9 个模块都应有报告，缺失说明有模块没跑到
+          if [ "${#reports[@]}" -lt 9 ]; then
+            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 9 份（每个模块一份）"
+            exit 1
+          fi
           if [ "${total:-0}" -eq 0 ]; then
             echo "::error::没有执行任何集成测试用例"
             exit 1
           fi
+          # 全部跳过 => Testcontainers 没连上 Docker（假绿）；个别跳过可能是用例内的
+          # Assumptions（例如镜像未内置 apoc），允许但会打印出来便于排查。
           if [ "${skipped:-0}" -eq "${total:-0}" ]; then
             echo "::error::全部 $total 个集成测试都被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低）"
             exit 1
@@ -162,7 +149,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: it-reports-${{ matrix.module }}
+          name: integration-test-reports
           path: '**/target/surefire-reports/'
           if-no-files-found: ignore
           retention-days: 7
@@ -171,28 +158,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: it-container-logs-${{ matrix.module }}
+          name: integration-container-logs
           path: '**/target/testcontainers/'
           if-no-files-found: ignore
           retention-days: 7
-
-  # 固定名字的集成测试汇总门禁：
-  # 矩阵 job 名字带模块名（Integration Tests (mysqlreader) 等），一旦 matrix 成员变动，
-  # 旧的 required check 会永久缺失导致 PR 卡死。因此分支保护只认这个稳定名字的汇总 job，
-  # 它覆盖全部矩阵成员（即所有 Testcontainers 用例）。
-  integration-summary:
-    name: Integration Tests
-    runs-on: ubuntu-latest
-    needs: integration-test
-    if: always()
-    timeout-minutes: 5
-    steps:
-      - name: Require all integration modules to pass
-        run: |
-          result="${{ needs.integration-test.result }}"
-          echo "integration-test matrix result: $result"
-          if [ "$result" != "success" ]; then
-            echo "::error::集成测试未全部通过（result=$result），请查看各 Integration Tests (<module>) job"
-            exit 1
-          fi
-          echo "所有集成测试模块均通过"

@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @DisplayName("Neo4j Writer 真实数据库集成测试")
 // 类级兜底超时：APOC 首次安装/驱动重试等步骤一旦卡住就立即失败并给出定位，
 // 而不是让 job 一直挂到 GitHub Actions 的 30 分钟上限后被被动取消。
-@Timeout(value = 6, unit = TimeUnit.MINUTES)
+@Timeout(value = 6, unit = TimeUnit.MINUTES, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 public class Neo4jWriterIntegrationTest {
 
     private static final int MOCK_NUM = 20;
