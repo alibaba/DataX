@@ -76,7 +76,7 @@ under the License.
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
-            <version>2.13.3</version>
+            <version>2.18.11</version>
         </dependency>
     </dependencies>
     <build>
