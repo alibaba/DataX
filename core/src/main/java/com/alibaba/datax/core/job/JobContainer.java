@@ -17,6 +17,7 @@ import com.alibaba.datax.core.container.util.JobAssignUtil;
 import com.alibaba.datax.core.job.scheduler.AbstractScheduler;
 import com.alibaba.datax.core.job.scheduler.processinner.StandAloneScheduler;
 import com.alibaba.datax.core.statistics.communication.Communication;
+import com.alibaba.datax.core.statistics.communication.LocalTGCommunicationManager;
 import com.alibaba.datax.core.statistics.communication.CommunicationTool;
 import com.alibaba.datax.core.statistics.container.communicator.AbstractContainerCommunicator;
 import com.alibaba.datax.core.statistics.container.communicator.job.StandAloneJobContainerCommunicator;
@@ -54,6 +55,12 @@ public class JobContainer extends AbstractContainer {
             .newCurrentThreadClassLoaderSwapper();
 
     private long jobId;
+
+    /**
+     * 本次运行的唯一标识，用于在同一个 JVM 内隔离统计。
+     * jobId 缺省全是 0，不能用作隔离键。
+     */
+    private final String runScope = java.util.UUID.randomUUID().toString();
 
     private String readerPluginName;
 
@@ -178,6 +185,8 @@ public class JobContainer extends AbstractContainer {
                     this.logStatistics();
                 }
             }
+            // 释放本次运行的统计，避免同一个 JVM 内后续 job 累加到残留数据
+            LocalTGCommunicationManager.clear(this.runScope);
         }
     }
 
@@ -203,6 +212,8 @@ public class JobContainer extends AbstractContainer {
             this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_ID,
                     this.jobId);
         }
+
+        this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE, this.runScope);
 
         Thread.currentThread().setName("job-" + this.jobId);
 
@@ -294,6 +305,8 @@ public class JobContainer extends AbstractContainer {
             this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_ID,
                     this.jobId);
         }
+
+        this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE, this.runScope);
 
         Thread.currentThread().setName("job-" + this.jobId);
 
