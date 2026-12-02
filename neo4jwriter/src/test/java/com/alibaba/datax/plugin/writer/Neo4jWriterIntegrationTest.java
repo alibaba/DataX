@@ -13,7 +13,9 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.neo4j.driver.AuthTokens;
+import org.neo4j.driver.Config;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Result;
@@ -28,6 +30,7 @@ import java.io.File;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -41,6 +44,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Neo4j Writer 真实数据库集成测试")
+// 类级兜底超时：APOC 首次安装/驱动重试等步骤一旦卡住就立即失败并给出定位，
+// 而不是让 job 一直挂到 GitHub Actions 的 30 分钟上限后被被动取消。
+@Timeout(value = 6, unit = TimeUnit.MINUTES)
 public class Neo4jWriterIntegrationTest {
 
     private static final int MOCK_NUM = 20;
@@ -52,7 +58,8 @@ public class Neo4jWriterIntegrationTest {
     private static final GenericContainer<?> NEO4J = new GenericContainer<>(DockerImageName.parse(CONTAINER_IMAGE))
             .withExposedPorts(7474, 7687)
             .withEnv("NEO4J_AUTH", NEO4J_USERNAME + "/" + NEO4J_PASSWORD)
-            // 动态 Label / 关系类型依赖 apoc；镜像启动时会从网络下载 apoc 插件
+            // 动态 Label / 关系类型依赖 apoc。neo4j 5.9.0 镜像自带 labs/apoc-*-core.jar，
+            // NEO4J_PLUGINS 会直接使用镜像内的 jar（实测容器启动约 10s，无需联网）。
             .withEnv("NEO4J_PLUGINS", "[\"apoc\"]");
 
     private Driver neo4jDriver;
@@ -61,10 +68,14 @@ public class Neo4jWriterIntegrationTest {
     @BeforeEach
     public void initConnection() {
         URI uri = URI.create("neo4j://" + NEO4J.getHost() + ":" + NEO4J.getMappedPort(7687));
-        neo4jDriver = GraphDatabase.driver(uri, AuthTokens.basic(NEO4J_USERNAME, NEO4J_PASSWORD));
+        neo4jDriver = GraphDatabase.driver(uri, AuthTokens.basic(NEO4J_USERNAME, NEO4J_PASSWORD),
+                Config.builder()
+                        .withConnectionTimeout(30, TimeUnit.SECONDS)
+                        .withMaxTransactionRetryTime(30, TimeUnit.SECONDS)
+                        .build());
         neo4jSession = neo4jDriver.session(SessionConfig.forDatabase("neo4j"));
         // 容器刚启动时 bolt 可能尚未就绪，这里做一次重试探测
-        long deadline = System.currentTimeMillis() + 60_000L;
+        long deadline = System.currentTimeMillis() + 45_000L;
         RuntimeException last = null;
         while (System.currentTimeMillis() < deadline) {
             try {
@@ -80,7 +91,7 @@ public class Neo4jWriterIntegrationTest {
                 }
             }
         }
-        throw new IllegalStateException("Neo4j bolt 端口在 60s 内未就绪", last);
+        throw new IllegalStateException("Neo4j bolt 端口在 45s 内未就绪", last);
     }
 
     @AfterEach

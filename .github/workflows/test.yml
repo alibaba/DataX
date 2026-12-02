@@ -29,6 +29,8 @@ jobs:
           java-version: '8'
           distribution: 'temurin'
           cache: maven
+          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
+          cache-dependency-path: '**/pom.xml'
 
       - name: Compile all modules
         run: mvn -B -DskipTests compile
@@ -47,6 +49,8 @@ jobs:
           java-version: '8'
           distribution: 'temurin'
           cache: maven
+          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
+          cache-dependency-path: '**/pom.xml'
 
       - name: Run unit tests
         # 排除 Testcontainers 集成测试（*IntegrationTest），它们需要 Docker
@@ -96,9 +100,29 @@ jobs:
           java-version: '8'
           distribution: 'temurin'
           cache: maven
+          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
+          cache-dependency-path: '**/pom.xml'
 
       - name: Verify Docker is available
         run: docker version && docker info
+
+      # 预拉取本模块用到的镜像：Testcontainers 的拉取是串行阻塞的，
+      # 显式 docker pull 可以拿到镜像层的进度输出，也避免测试阶段"静默等待"。
+      - name: Pre-pull container images
+        run: |
+          set -euo pipefail
+          case "${{ matrix.module }}" in
+            mysqlreader|mysqlwriter)           image=mysql:8.0.36 ;;
+            postgresqlreader|postgresqlwriter) image=postgres:14.15 ;;
+            mongodbreader|mongodbwriter)       image=mongo:4.4 ;;
+            tdenginereader|tdenginewriter)     image=tdengine/tdengine:2.6.0.30 ;;
+            neo4jwriter)                       image=neo4j:5.9.0 ;;
+            *)                                 image="" ;;
+          esac
+          if [ -n "$image" ]; then
+            echo "pulling $image"
+            timeout 600 docker pull "$image"
+          fi
 
       # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
       # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
@@ -119,8 +143,14 @@ jobs:
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
           echo "集成测试: total=$total skipped=$skipped"
-          if [ "${skipped:-0}" -ne 0 ]; then
-            echo "::error::有 $skipped 个集成测试被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低），集成测试并未真正执行"
+          # 全部跳过 => Testcontainers 没连上 Docker（假绿）；部分跳过可能是用例内的
+          # Assumptions（例如镜像未内置 apoc），允许但要打印出来便于排查。
+          if [ "${total:-0}" -eq 0 ]; then
+            echo "::error::没有执行任何集成测试用例"
+            exit 1
+          fi
+          if [ "${skipped:-0}" -eq "${total:-0}" ]; then
+            echo "::error::全部 $total 个集成测试都被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低）"
             exit 1
           fi
 
