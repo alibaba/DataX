@@ -59,7 +59,11 @@ public class MysqlReaderIntegrationTest {
             .withUrlParam("useSSL", "false")
             .withUrlParam("allowPublicKeyRetrieval", "true")
             .withUrlParam("serverTimezone", "UTC")
-            .withUrlParam("characterEncoding", "utf8");
+            .withUrlParam("characterEncoding", "utf8")
+            // 显式设置 socketTimeout/connectTimeout：DataX 默认 socketTimeout 为 172800s，
+            // 一旦 CI 上容器变慢或半死，用例会一直挂到 job 超时，无法定位问题。
+            .withUrlParam("socketTimeout", "60000")
+            .withUrlParam("connectTimeout", "30000");
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {

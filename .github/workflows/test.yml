@@ -17,6 +17,7 @@ jobs:
   build:
     name: Build (all modules)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -34,6 +35,7 @@ jobs:
   unit-test:
     name: Unit Tests (JDK 8)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -60,10 +62,25 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Stage 2：Testcontainers 集成测试（真实 MySQL / PostgreSQL 容器）
+  # Stage 2：Testcontainers 集成测试（真实数据库容器）
+  # 按模块做 matrix：单个模块失败/超时不会拖住其它模块，也便于定位问题。
   integration-test:
-    name: Integration Tests (Testcontainers)
+    name: Integration Tests (${{ matrix.module }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - mysqlreader
+          - mysqlwriter
+          - postgresqlreader
+          - postgresqlwriter
+          - neo4jwriter
+          - tdenginereader
+          - tdenginewriter
+          - mongodbreader
+          - mongodbwriter
     steps:
       - uses: actions/checkout@v4
 
@@ -81,14 +98,13 @@ jobs:
       # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
       - name: Run integration tests
         run: >
-          mvn -B -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter,neo4jwriter,tdenginereader,tdenginewriter,mongodbreader,mongodbwriter -am test
+          mvn -B -pl ${{ matrix.module }} -am test
           -Dtest='**/*IntegrationTest'
           -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: Fail if integration tests were skipped
         run: |
           set -euo pipefail
-          # 只统计集成测试的 surefire 报告（surefire 报告文件名为 TEST-<类名>.xml）
           mapfile -t reports < <(find . -name 'TEST-*IntegrationTest.xml' -path '*surefire-reports*')
           if [ ${#reports[@]} -eq 0 ]; then
             echo "::error::没有找到任何集成测试报告（TEST-*IntegrationTest.xml），集成测试未执行"
@@ -106,7 +122,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: integration-test-reports
+          name: it-reports-${{ matrix.module }}
           path: '**/target/surefire-reports/'
           if-no-files-found: ignore
           retention-days: 7
@@ -115,7 +131,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: container-logs
+          name: it-container-logs-${{ matrix.module }}
           path: '**/target/testcontainers/'
           if-no-files-found: ignore
           retention-days: 7
