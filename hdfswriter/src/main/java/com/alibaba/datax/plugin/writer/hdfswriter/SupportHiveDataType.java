@@ -14,6 +14,7 @@ public enum SupportHiveDataType {
     STRING,
     VARCHAR,
     CHAR,
+    DECIMAL,
 
     BOOLEAN
 }
