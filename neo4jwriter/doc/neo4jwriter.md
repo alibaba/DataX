@@ -191,7 +191,7 @@ Object_ARRAY
             "username": "yourUserName",
             "password": "yourPassword",
             "database": "yourDataBase",
-            "cypher": "unwind $batch as row CALL apoc.cypher.doIt( 'create (n:`' + row.type + '`{uid:$uid}) set n.name = name' ,{uid: row.uid,name:row.name,type:row.type} ) YIELD value RETURN 1",
+            "cypher": "unwind $batch as row CALL apoc.cypher.doIt( 'create (n:`' + row.type + '`{uid:$uid}) set n.name = $name' ,{uid: row.uid,name:row.name,type:row.type} ) YIELD value RETURN 1",
             "batchDataVariableName": "batch",
             "batchSize": "1",
             "properties": [
@@ -210,17 +210,17 @@ Object_ARRAY
             ]
         }
     }
-//注意字符串拼接的规则。
-前面的语句`'+要拼接的类型+'`后面的语句.
 ```
+
+> 注意字符串拼接的规则：前面的语句 + ``'`' + 要拼接的类型 + '`'`` + 后面的语句。
 
 我们将每一行的属性都作为参数传递给了apoc函数，在使用类型的地方，使用了字符串拼接。注意字符串拼接的规则。
 
 实际上，以上语句最后到neo4j会被解析如下：
 
 ```cypher
-unwind [{type:'Boy',uid:'1',name:'小付'},{type:'Girl',uid:'2',name:'小杰'}] as row 
- CALL apoc.cypher.doIt( 'create (n:`' + row.type + '`{uid:$uid}) set n.name = name' ,{uid: row.uid,name:row.name,type:row.type} ) YIELD value RETURN 1
+unwind [{type:'Boy',uid:'1',name:'小付'},{type:'Girl',uid:'2',name:'小杰'}] as row
+CALL apoc.cypher.doIt( 'create (n:`' + row.type + '`{uid:$uid}) set n.name = $name' ,{uid: row.uid,name:row.name,type:row.type} ) YIELD value RETURN 1
 ```
 
 假设节点同步成功后，我们开始同步关系。
@@ -241,17 +241,24 @@ unwind [{type:'Boy',uid:'1',name:'小付'},{type:'Girl',uid:'2',name:'小杰'}] 
             "username": "yourUserName",
             "password": "yourPassword",
             "database": "yourDataBase",
-            "cypher": "unwind $batch as row CALL apoc.cypher.doIt(
-'match(start:`'+row.startType+'`) where start.uid = $startId
-match(end:`'+row.endType+'`{uid:$endId}) create (start)-[r:`'+row.rType+'`]->
-(end) set r.rid = $rid,r.name=name' ,
-{rType:row.rType,startType:row.startType,endType:row.endType,startId:row.startId
-,endId:row.endId,name:row.name,rid:row.rid} ) YIELD value RETURN 1",
+            "cypher": "unwind $batch as row CALL apoc.cypher.doIt( 'match(start:`' + row.startType + '`{uid:$startId}) match(end:`' + row.endType + '`{uid:$endId}) create (start)-[r:`' + row.rType + '`]->(end) set r.rid = $rid,r.name = $name' ,{startId:row.startId,endId:row.endId,rid:row.rid,name:row.name,startType:row.startType,endType:row.endType,rType:row.rType} ) YIELD value RETURN 1",
             "batchDataVariableName": "batch",
             "batchSize": "1000",
             "properties": [
                 {
-                    "name": "rType",
+                    "name": "startId",
+                    "type": "STRING"
+                },
+                {
+                    "name": "endId",
+                    "type": "STRING"
+                },
+                {
+                    "name": "rid",
+                    "type": "STRING"
+                },
+                {
+                    "name": "name",
                     "type": "STRING"
                 },
                 {
@@ -259,27 +266,19 @@ match(end:`'+row.endType+'`{uid:$endId}) create (start)-[r:`'+row.rType+'`]->
                     "type": "STRING"
                 },
                 {
-                    "name":"endType",
-                    "type":"STRING"
+                    "name": "endType",
+                    "type": "STRING"
                 },
-              	{
-                  "name":"startId",
-                  "type":"STRING"
-                },
-              	{
-                "name":"endId",
-                 "type":"STRING"
-                },
-              	{
-                "name":"name",
-                 "type":"STRING"
+                {
+                    "name": "rType",
+                    "type": "STRING"
                 }
             ]
         }
     }
-//注意字符串拼接的规则。
-前面的语句`'+要拼接的类型+'`后面的语句.
 ```
+
+> 注意字符串拼接的规则：Cypher 的 Label 与关系类型不能用参数占位符，只能把值用反引号包起来拼进语句。这也是这里必须用 `apoc.cypher.doIt` 的原因——先把拼接好的语句交给 apoc，再由 apoc 带着参数执行。
 
 在配置中，我们解析每一行的数据，根据类型和id找到开始节点和结束节点，并将他们链接起来。
 
@@ -287,13 +286,9 @@ match(end:`'+row.endType+'`{uid:$endId}) create (start)-[r:`'+row.rType+'`]->
 
 ```cypher
 unwind
-[{rType:'Link',startType:'Boy',endType:'Girl',startId:'1',endId:'2',
-name:'link',rid:'3'}] as row
-CALL apoc.cypher.doIt( 'match(start:`'+row.startType+'`) where
-start.uid = $startId match(end:`'+row.endType+'`{uid:$endId}) create (start)-
-[r:`'+row.rType+'`]->(end) set r.rid = $rid,r.name=name' ,
-{rType:row.rType,startType:row.startType,endType:row.endType,startId:row.startId
-,endId:row.endId,name:row.name,rid:row.rid} ) YIELD value RETURN 1
+[{startId:'1',endId:'2',rid:'3',name:'link',startType:'Boy',endType:'Girl',rType:'Link'}] as row
+CALL apoc.cypher.doIt( 'match(start:`' + row.startType + '`{uid:$startId}) match(end:`' + row.endType + '`{uid:$endId}) create (start)-[r:`' + row.rType + '`]->(end) set r.rid = $rid,r.name = $name' ,
+{startId:row.startId,endId:row.endId,rid:row.rid,name:row.name,startType:row.startType,endType:row.endType,rType:row.rType} ) YIELD value RETURN 1
 ```
 
 * 动态写入Label的语法确实比较复杂，请用户复制以上案例到测试环境方便理解为何要使用字符串拼接。
