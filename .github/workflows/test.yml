@@ -7,12 +7,13 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
-# 同一分支的新提交会取消上一次未完成的运行，节省 CI 资源。
+# PR 上的新提交取消上一次未完成的运行，节省 CI 资源；
+# master 的 push 不取消，保留每次合并的完整验证记录。
 # 注意：workflow 级 concurrency 无法读取 matrix 上下文（actionlint 报错），
 # 因此矩阵 job 自己在 job 级声明带模块维度的 concurrency，避免互相取消。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # 全量编译：保证任意模块的编译错误都能在 PR 阶段暴露
@@ -76,10 +77,11 @@ jobs:
     name: Integration Tests (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # 带上模块维度，否则同一次运行的 9 个矩阵 job 会互相取消
+    # 带上模块维度，否则同一次运行的 9 个矩阵 job 会互相取消；
+    # 与 workflow 级一致：只有 PR 才取消旧运行，master push 保留完整记录
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.module }}
-      cancel-in-progress: true
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     strategy:
       fail-fast: false
       matrix:
@@ -173,3 +175,24 @@ jobs:
           path: '**/target/testcontainers/'
           if-no-files-found: ignore
           retention-days: 7
+
+  # 固定名字的集成测试汇总门禁：
+  # 矩阵 job 名字带模块名（Integration Tests (mysqlreader) 等），一旦 matrix 成员变动，
+  # 旧的 required check 会永久缺失导致 PR 卡死。因此分支保护只认这个稳定名字的汇总 job，
+  # 它覆盖全部矩阵成员（即所有 Testcontainers 用例）。
+  integration-summary:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    needs: integration-test
+    if: always()
+    timeout-minutes: 5
+    steps:
+      - name: Require all integration modules to pass
+        run: |
+          result="${{ needs.integration-test.result }}"
+          echo "integration-test matrix result: $result"
+          if [ "$result" != "success" ]; then
+            echo "::error::集成测试未全部通过（result=$result），请查看各 Integration Tests (<module>) job"
+            exit 1
+          fi
+          echo "所有集成测试模块均通过"
