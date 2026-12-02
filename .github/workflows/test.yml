@@ -7,9 +7,10 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
-# 同一分支的新提交会取消上一次未完成的运行，节省 CI 资源
+# 同一分支的新提交会取消上一次未完成的运行，节省 CI 资源。
+# 注意：group 里必须带上 matrix 维度，否则同一 workflow 的多个矩阵 job 会互相取消。
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.module || 'summary' }}
   cancel-in-progress: true
 
 jobs:
