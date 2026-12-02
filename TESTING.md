@@ -243,25 +243,27 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 
 | Job | 命令 | 典型耗时 | 作用 |
 | --- | --- | --- | --- |
-| `build` | `mvn -B -T 1C -DskipTests compile` | ~3 分钟 | 全量编译 88 个模块（并行），尽早暴露编译/依赖问题 |
-| `unit-test` | `mvn -B -pl common,transformer,core -am test -Dtest='!**/*IntegrationTest'` | ~20 秒 | Stage 1 单元测试（不依赖 Docker） |
-| `integration-test` | `mvn -B -T 1C -pl <9 个模块> -am test -Dtest='**/*IntegrationTest'` | ~1–3 分钟 | Stage 2 集成测试，单 job 内按 CPU 核数并行（GitHub 托管 runner 自带 Docker） |
+| `Tests`（唯一 job） | `mvn -B -T 1C clean test` | ~1–3 分钟 | 88 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑） |
 
-CI 总时长从最初「小时级」压到 **~3 分钟**（长尾是 build Job）。几个关键点：
+**为什么只有一个 job**：
 
-- **单 job + `mvn -T 1C`**：集成测试收成一个 job，用 Maven 按 CPU 核数并行构建模块依赖图。
-  surefire 默认 `forkCount=1`，**每个模块一个独立 JVM**，因此 `CommonRdbmsWriter.BASIC_MESSAGE`、
-  `OriginalConfPretreatmentUtil.DATABASE_TYPE` 等静态字段在模块间天然隔离，不会串台。
-  单次运行只占 **1 个并发槽**（原先 9 个矩阵 job 占 9 个），大幅降低排队概率；
-  job 名字固定为 `Integration Tests`，可直接作为 required check。
-  ⚠️ 不要用 surefire 的 `<parallel>classes</parallel>`：那是单 JVM 内多线程，会破坏上述静态字段隔离。
-- **预拉镜像**：matrix job 里先 `docker pull`，把耗时且无输出的拉取变成有进度的步骤。
-- **Neo4j 的 apoc 不联网**：镜像自带 `labs/apoc-*-core.jar`，通过 entrypoint 直接 `cp`
-  到 `plugins/`，绕开 `NEO4J_PLUGINS` 的启动期安装流程（后者在 runner 上曾长期无进展）。
-- **兜底超时**：所有 job 都有 `timeout-minutes`；Neo4j 测试类还有 `@Timeout(6min)` +
-  驱动连接/事务超时，卡住会立刻失败并给出定位，而不是被平台取消。
+- `mvn test` 不带 `-pl` 就覆盖全部 88 个模块，编译错误无处可藏；且 `test` 天然包含
+  `compile` / `test-compile`，不需要单独的编译 job。
+- `-T 1C` 按 CPU 核数并行构建模块依赖图；surefire 默认 `forkCount=1`，**每个模块一个独立 JVM**，
+  因此 `CommonRdbmsWriter.BASIC_MESSAGE`、`OriginalConfPretreatmentUtil.DATABASE_TYPE`
+  等静态字段在模块之间天然隔离，混跑不会串台。
+  ⚠️ 不要用 surefire 的 `<parallel>classes</parallel>`：那是单 JVM 内多线程，会破坏该隔离。
+- 单次运行只占 **1 个并发槽**（早期 11 个 job 要占 11 个），排队概率最低。
+- job 名字固定为 `Tests`，分支保护只需这一个 required check，不会因矩阵改名而失效。
 
-每个 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
+**关于 `IntegrationTest` 后缀**：现在只作为**可读性约定**（一眼区分集成测试），
+不再承担 CI 分流职责。无 Docker 时靠 `@Testcontainers(disabledWithoutDocker = true)`
+自动跳过；CI 侧另有守卫校验"集成测试不能全部被跳过"，防止假绿。
+
+本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、48 个测试类、**250 个用例全绿**，
+Wall Clock **1 分 17 秒**；其中 9 个模块 23 个集成用例 `skipped=0`。
+
+Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 
 ### 让测试失败阻止 PR 合并
 
@@ -269,8 +271,7 @@ CI 只是"跑测试"，**真正阻止合并需要仓库分支保护规则**（�
 
 1. Settings → Branches → Add branch protection rule（或修改 `master` 的规则）；
 2. 勾选 **Require status checks to pass before merging**；
-3. 把 `Build (all modules)`、`Unit Tests (JDK 8)`、`Integration Tests (Testcontainers)`
-   选为必需检查（required status checks）。
+3. 把 **`Tests`** 选为必需检查（required status check）——只有这一个。
 
 配置后，任一测试失败都会让 PR 显示红色叉号并无法合并。
 
