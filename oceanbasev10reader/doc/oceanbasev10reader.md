@@ -176,7 +176,7 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
 - **splitPk**
   - 描述：OBReader进行数据抽取时，如果指定splitPk，表示用户希望使用splitPk代表的字段进行数据分片，DataX因此会启动并发任务进行数据同步，这样可以大大提供数据同步的效能。
   - 推荐splitPk用户使用表主键，因为表主键通常情况下比较均匀，因此切分出来的分片也不容易出现数据热点。
-  - 目前splitPk仅支持int数据切分，`不支持其他类型`。如果用户指定其他非支持类型将报错。<br />splitPk如果不填写，将视作用户不对单表进行切分，OBReader使用单通道同步全量数据。
+  - splitPk支持整数切分；OceanBase Oracle模式还支持ASCII字符串切分，MySQL模式的字符串切分会降级为单通道读取。不支持浮点、日期等其他类型。<br />splitPk如果不填写，将视作用户不对单表进行切分，OBReader使用单通道同步全量数据。
   - 必选：否
   - 默认值：空
 - **querySql**

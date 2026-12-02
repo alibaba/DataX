@@ -1,6 +1,7 @@
 package com.alibaba.datax.plugin.reader.oceanbasev10reader.util;
 
 import java.sql.Connection;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -13,6 +14,7 @@ public class TaskContext {
     // 辅助索引的字段列表
     private List<String> secondaryIndexColumns = Collections.emptyList();
     private String querySql;
+    private List<String> splitPkParameters = Collections.emptyList();
     private final String where;
     private final int fetchSize;
     private long readBatchSize = -1;
@@ -91,6 +93,15 @@ public class TaskContext {
 
     public void setQuerySql(String querySql) {
         this.querySql = querySql;
+    }
+
+    public List<String> getSplitPkParameters() {
+        return splitPkParameters;
+    }
+
+    public void setSplitPkParameters(List<String> splitPkParameters) {
+        this.splitPkParameters = splitPkParameters == null ? Collections.<String>emptyList()
+                : Collections.unmodifiableList(new ArrayList<String>(splitPkParameters));
     }
 
     public String getWhere() {
