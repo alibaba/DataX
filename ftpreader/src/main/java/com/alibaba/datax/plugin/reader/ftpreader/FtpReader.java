@@ -43,6 +43,7 @@ public class FtpReader extends Reader {
 
 			this.validateParameter();
 			UnstructuredStorageReaderUtil.validateParameter(this.originConfig);
+			UnstructuredStorageReaderUtil.validateCsvReaderConfig(this.originConfig);
 			
 			if ("sftp".equals(protocol)) {
 				//sftp协议
