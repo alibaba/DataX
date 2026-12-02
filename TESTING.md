@@ -146,6 +146,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `mongodbreader` | `MongodbReaderIntegrationTest` | 真实 MongoDB：全类型读取、`query` 过滤、`split` 分片（collStats/splitVector）后读取并集不重不漏 |
 | `mongodbwriter` | `MongodbWriterIntegrationTest` | 真实 MongoDB：全类型写入、`writeMode.isReplace` upsert、`preSql=drop` |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
+| `dorisreader` | `DorisReaderIntegrationTest` | 真实 Doris 4.1（all-in-one 镜像）：全表读取、`where` 过滤、`splitPk` 切分后各分片并集不重不漏 |
+| `doriswriter` | `DorisWriterIntegrationTest` | 真实 Doris 4.1：Stream Load 分支判定、`DorisWriterManager` 写入落库、`DorisWriter.Task.startWrite` 端到端、CSV/JSON 行编码器 |
 | `ftpreader` | `FtpReaderIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpReader.Job.init/prepare/split` + `Task.startRead`，csv/text 解析、目录递归、gzip 解压、空目录报错、`privateKey`/`connectPattern` 配置校验 |
 | `ftpwriter` | `FtpWriterIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpWriter.Job.init/prepare/split` + `Task.startWrite`，text/csv 写出、csv 转义、gzip/bzip2 压缩、`truncate`/`nonConflict` 分支、`privateKey` 配置校验 |
 
@@ -196,6 +198,17 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
   `mongo:4.4`；MongoDB 5.0+ 会在握手阶段拒绝。Writer 的库名键是 `dbName`（不是 `database`）。
 - **Neo4j**：容器启动时 `NEO4J_PLUGINS=["apoc"]` 从镜像内 `labs/` 目录安装 apoc；
   若某个镜像没有内置 apoc，动态 Label 用例会通过 `Assumptions` 自动跳过而不是失败。
+- **Doris**：用官方 `apache/doris:all-in-one-4.1.5`（FE + BE 合在单容器，自带 HEALTHCHECK，
+  FE 起来且 BE 存活后才是 healthy，因此测试里不用 sleep）。以下两点必须注意：
+  1. **端口必须固定映射**（8030/9030/8040 → 同号宿主端口）。all-in-one 镜像里 BE 把自己注册成
+     `127.0.0.1`，Stream Load 时 FE 返回 307 指向 `127.0.0.1:8040`，测试 JVM 会照着这个地址
+     再发一次 PUT；映射成随机端口就会落到宿主上不存在的服务，报
+     `Connect to 127.0.0.1:8040 failed`。端口可用 `-Ddatax.doris.port.fe.http` /
+     `-Ddatax.doris.port.fe.query` / `-Ddatax.doris.port.be.http` 覆盖，便于与本机已有 Doris 错开。
+  2. **Reader 的 `password` 必填**：`OriginalConfPretreatmentUtil` 会校验 username/password，
+     root 空密码会直接抛 `REQUIRED_VALUE`，所以 Reader 用例建了一个带密码的测试用户
+     （Writer 不走这条校验，用 root 空密码即可）。
+  镜像约 2.3GB（压缩），首拉较慢，CI 里预拉取超时放宽到 30 分钟、job 超时 45 分钟。
 
 ### 5.3 用 Podman 代替 Docker 跑集成测试
 
@@ -210,7 +223,17 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**11 个模块共 43 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP）。
+实测（Podman 4.3.1 / API 1.41）：**13 个模块共 49 个用例全部真实拉起容器并通过**
+（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP/Doris）。其中 Doris 的 6 个用例
+（`dorisreader` / `doriswriter` 各 3 个）在单独跑与 `mvn -T 1C` 并行跑下均全绿；
+Doris 镜像在 Podman 下的拉取同样适用下面的镜像站办法。
+
+Podman 4.3 有两点与 Docker 不同，Doris 用例已针对性处理：
+- 不解析镜像里的 `HEALTHCHECK`（`inspect` 的 `Config.Healthcheck` 为 null），
+  所以 `Wait.forHealthcheck()` 会一直等到超时，改用 entrypoint 的 `cluster is ready` 日志；
+- `setPortBindings` 必须由 Testcontainers 自己下发。用
+  `withCreateContainerCmdModifier` 手改 `HostConfig` 的 `PortBindings` 时，Testcontainers
+  启动后那 5s 的端口映射轮询会超时。
 
 #### 镜像拉取报 `unexpected EOF` 的原因与解决
 
