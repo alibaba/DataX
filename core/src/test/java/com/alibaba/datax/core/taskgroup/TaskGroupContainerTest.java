@@ -52,6 +52,12 @@ public class TaskGroupContainerTest {
     /** 标记 writer 是否支持 failover */
     private static volatile boolean writerSupportFailOver = false;
 
+    /**
+     * master 上统计注册表按 runScope 分桶（同一 JVM 跑多个 job 时互不干扰），
+     * 真实运行时由 JobContainer 生成 UUID 并写入 job 配置；这里用固定值便于断言。
+     */
+    private static final String RUN_SCOPE = "taskgroup-container-test";
+
     private MockedStatic<LoadUtil> loadUtilMock;
 
     @BeforeEach
@@ -63,7 +69,7 @@ public class TaskGroupContainerTest {
         writerSupportFailOver = false;
 
         // 正常应由 JobContainer 在调度前注册 taskGroup 的 Communication
-        LocalTGCommunicationManager.registerTaskGroupCommunication(0, new Communication());
+        LocalTGCommunicationManager.registerTaskGroupCommunication(RUN_SCOPE, 0, new Communication());
 
         loadUtilMock = mockStatic(LoadUtil.class);
         // 不加载真实插件 jar：reader/writer 的 runner 直接由内存假插件构造
@@ -82,13 +88,14 @@ public class TaskGroupContainerTest {
     @AfterEach
     public void tearDown() {
         loadUtilMock.close();
-        LocalTGCommunicationManager.clear();
+        LocalTGCommunicationManager.clear(RUN_SCOPE);
     }
 
     private static Configuration taskGroupConfig(String extraSetting) {
         return Configuration.from("{\n" +
                 "  \"core\": {\n" +
-                "    \"container\": {\"job\": {\"id\": 1}, \"taskGroup\": {\"id\": 0, \"channel\": 1,\n" +
+                "    \"container\": {\"job\": {\"id\": 1, \"runScope\": \"" + RUN_SCOPE + "\"}," +
+                " \"taskGroup\": {\"id\": 0, \"channel\": 1,\n" +
                 "      \"sleepInterval\": 5, \"reportInterval\": 20},\n" +
                 "      \"task\": {\"failOver\": {\"maxRetryTimes\": 2, \"retryIntervalInMsec\": 0,\n" +
                 "        \"maxWaitInMsec\": 5000}}},\n" +
@@ -116,7 +123,7 @@ public class TaskGroupContainerTest {
         container.start();
 
         assertEquals(3, WRITER_RECORDS.get(), "writer 应消费 reader 产生的全部记录");
-        Communication communication = LocalTGCommunicationManager.getTaskGroupCommunication(0);
+        Communication communication = LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0);
         assertEquals(State.SUCCEEDED, communication.getState());
         assertTrue(communication.isFinished());
         assertTrue(communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS) > 0);
@@ -130,7 +137,7 @@ public class TaskGroupContainerTest {
 
         DataXException e = assertThrows(DataXException.class, container::start);
         assertEquals(FrameworkErrorCode.PLUGIN_RUNTIME_ERROR, e.getErrorCode());
-        assertEquals(State.FAILED, LocalTGCommunicationManager.getTaskGroupCommunication(0).getState());
+        assertEquals(State.FAILED, LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0).getState());
     }
 
     @Test
@@ -156,7 +163,7 @@ public class TaskGroupContainerTest {
         container.start();
 
         assertEquals(2, WRITER_INIT_TIMES.get(), "writer 应被重试一次");
-        assertEquals(State.SUCCEEDED, LocalTGCommunicationManager.getTaskGroupCommunication(0).getState());
+        assertEquals(State.SUCCEEDED, LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0).getState());
     }
 
     @Test
@@ -164,7 +171,8 @@ public class TaskGroupContainerTest {
     public void testEmptyTaskGroup() {
         Configuration configuration = Configuration.from("{\n" +
                 "  \"core\": {\n" +
-                "    \"container\": {\"job\": {\"id\": 1}, \"taskGroup\": {\"id\": 0, \"channel\": 1,\n" +
+                "    \"container\": {\"job\": {\"id\": 1, \"runScope\": \"" + RUN_SCOPE + "\"}," +
+                " \"taskGroup\": {\"id\": 0, \"channel\": 1,\n" +
                 "      \"sleepInterval\": 5, \"reportInterval\": 20}},\n" +
                 "    \"transport\": {\"channel\": {\"class\": " +
                 "\"com.alibaba.datax.core.transport.channel.memory.MemoryChannel\",\n" +

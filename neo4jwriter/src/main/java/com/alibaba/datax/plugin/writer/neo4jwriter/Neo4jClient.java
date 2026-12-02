@@ -148,11 +148,14 @@ public class Neo4jClient {
 
     public void destroy() {
         tryFlushBuffer();
-        if (driver != null) {
-            driver.close();
-        }
+        // 必须先关 session 再关 driver：session 由 driver 创建并持有其连接，
+        // 先 close driver 会让随后 session.close() 内部的异步收尾拿不到可用连接，
+        // 在 InternalSession.close() 的 Futures.blockingGet() 上无限期阻塞。
         if (session != null) {
             session.close();
+        }
+        if (driver != null) {
+            driver.close();
         }
         DateAdapter.destroy();
     }
