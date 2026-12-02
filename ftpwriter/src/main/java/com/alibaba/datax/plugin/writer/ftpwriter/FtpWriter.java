@@ -100,6 +100,21 @@ public class FtpWriter extends Writer {
 
             this.protocol = this.writerSliceConfig.getNecessaryValue(
                     Key.PROTOCOL, FtpWriterErrorCode.REQUIRED_VALUE);
+            // privateKey/keyPassword 仅在 sftp 协议下生效: ftp 协议走 FTPClient.login, 无法使用私钥认证
+            if ("ftp".equalsIgnoreCase(this.protocol) && StringUtils.isNotBlank(this.privateKey)) {
+                if (StringUtils.isBlank(this.password)) {
+                    throw DataXException.asDataXException(
+                            FtpWriterErrorCode.ILLEGAL_VALUE,
+                            "ftp 协议不支持 privateKey 私钥认证, 请配置 password, 或改用 sftp 协议");
+                }
+                LOG.warn("ftp 协议不支持 privateKey 私钥认证, 已忽略 privateKey/keyPassword 配置, 本次使用 password 认证");
+                this.privateKey = null;
+                this.keyPassword = null;
+            }
+            if (StringUtils.isNotBlank(this.keyPassword) && StringUtils.isBlank(this.privateKey)) {
+                LOG.warn("配置了 keyPassword 但未配置 privateKey, keyPassword 已忽略");
+                this.keyPassword = null;
+            }
             if ("sftp".equalsIgnoreCase(this.protocol)) {
                 this.port = this.writerSliceConfig.getInt(Key.PORT,
                         Constant.DEFAULT_SFTP_PORT);

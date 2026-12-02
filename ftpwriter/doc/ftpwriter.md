@@ -53,8 +53,8 @@ FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结
                         "port": 22,
                         "username": "xxx",
                         "password": "xxx",
-						"privateKey": "/path_to_private_key",
-						"keyPassword": "xxx",
+                        "privateKey": "/path/to/id_rsa",
+                        "keyPassword": "xxx",
                         "timeout": "60000",
                         "connectPattern": "PASV",
                         "path": "/tmp/data/",
@@ -119,26 +119,28 @@ FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结
 
 * **password**
 
-	* 描述：ftp服务器访问密码。密码和私钥必须配置一项。 <br />
- 
+	* 描述：ftp服务器访问密码。与 privateKey 必须配置一项；配置了 privateKey 时可不填。 <br />
+
 	* 必选：否 <br />
- 
+
 	* 默认值：无 <br />
 
 * **privateKey**
 
-	* 描述：ftp服务器访问私钥。密码和私钥必须配置一项。 <br />
- 
+	* 描述：私钥文件的**本地绝对路径**（不是私钥内容），用于免密登录，仅 sftp 协议支持。与 password 必须配置一项。 <br />
+
 	* 必选：否 <br />
- 
+
 	* 默认值：无 <br />
+
+	* 注意：私钥需为 PEM 格式（首行 `-----BEGIN RSA PRIVATE KEY-----`）。OpenSSH 7.8 之后 `ssh-keygen` 默认生成的 `-----BEGIN OPENSSH PRIVATE KEY-----` 格式 jsch 不支持，需用 `ssh-keygen -p -m PEM -f <私钥文件>` 转换。 <br />
 
 * **keyPassword**
 
-	* 描述：私钥密码密码。 <br />
- 
+	* 描述：私钥的 passphrase，仅当私钥文件本身设置了密码时需要配置；配置了 keyPassword 就必须配置 privateKey。 <br />
+
 	* 必选：否 <br />
- 
+
 	* 默认值：无 <br />
 
 * **path**
