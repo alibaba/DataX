@@ -241,11 +241,23 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 
 工作流文件：`.github/workflows/test.yml`，触发条件为 `push` / `pull_request`（master、main）与手动触发。
 
-| Job | 命令 | 作用 |
-| --- | --- | --- |
-| `build` | `mvn -B -DskipTests compile` | 全量编译 88 个模块，尽早暴露编译/依赖问题 |
-| `unit-test` | `mvn -B -pl common,transformer,core -am test -Dtest='!**/*IntegrationTest'` | Stage 1 单元测试（不依赖 Docker） |
-| `integration-test` | `mvn -B -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter,neo4jwriter,tdenginereader,tdenginewriter,mongodbreader,mongodbwriter -am test -Dtest='**/*IntegrationTest'` | Stage 2 集成测试（GitHub 托管 runner 自带 Docker） |
+| Job | 命令 | 典型耗时 | 作用 |
+| --- | --- | --- | --- |
+| `build` | `mvn -B -T 1C -DskipTests compile` | ~3 分钟 | 全量编译 88 个模块（并行），尽早暴露编译/依赖问题 |
+| `unit-test` | `mvn -B -pl common,transformer,core -am test -Dtest='!**/*IntegrationTest'` | ~20 秒 | Stage 1 单元测试（不依赖 Docker） |
+| `integration-test` | **按模块 matrix**，每个模块 `mvn -B -pl <module> -am test -Dtest='**/*IntegrationTest'` | 30–60 秒/模块 | Stage 2 集成测试（GitHub 托管 runner 自带 Docker） |
+
+CI 总时长从最初「小时级」压到 **~3 分钟**（长尾是 build Job）。几个关键点：
+
+- **矩阵并行**：9 个集成模块各自独立 job、`fail-fast: false`，失败不再互相拖累，
+  也避免单模块卡住拖满整个 Job 上限。
+- **job 级 concurrency**：workflow 级 `concurrency` 不能引用 `matrix`（会被判语法错误），
+  必须在 job 内声明，否则同一次运行的矩阵成员会互相取消。
+- **预拉镜像**：matrix job 里先 `docker pull`，把耗时且无输出的拉取变成有进度的步骤。
+- **Neo4j 的 apoc 不联网**：镜像自带 `labs/apoc-*-core.jar`，通过 entrypoint 直接 `cp`
+  到 `plugins/`，绕开 `NEO4J_PLUGINS` 的启动期安装流程（后者在 runner 上曾长期无进展）。
+- **兜底超时**：所有 job 都有 `timeout-minutes`；Neo4j 测试类还有 `@Timeout(6min)` +
+  驱动连接/事务超时，卡住会立刻失败并给出定位，而不是被平台取消。
 
 每个 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 
