@@ -2,6 +2,7 @@ package com.alibaba.datax.core.job.scheduler;
 
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.core.statistics.communication.Communication;
 import com.alibaba.datax.core.statistics.communication.CommunicationTool;
 import com.alibaba.datax.core.statistics.container.communicator.AbstractContainerCommunicator;
@@ -18,6 +19,11 @@ import java.util.List;
 public abstract class AbstractScheduler {
     private static final Logger LOG = LoggerFactory
             .getLogger(AbstractScheduler.class);
+    private static MessageSource messageSource() {
+        // 懒加载：bundle 不能在静态初始化阶段就绑定，否则
+        // Engine 里的 MessageSource.init() 还没跑，locale 就被冻结成 JVM 默认值。
+        return MessageSource.loadResourceBundle(AbstractScheduler.class);
+    }
 
     private ErrorRecordChecker errorLimit;
 
@@ -103,7 +109,7 @@ public abstract class AbstractScheduler {
             }
         } catch (InterruptedException e) {
             // 以 failed 状态退出
-            LOG.error("捕获到InterruptedException异常!", e);
+            LOG.error(messageSource().message("jobcontainer.interrupted_error"), e);
 
             throw DataXException.asDataXException(
                     FrameworkErrorCode.RUNTIME_ERROR, e);

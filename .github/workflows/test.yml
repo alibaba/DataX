@@ -7,20 +7,27 @@ on:
     branches: [ master, main ]
   workflow_dispatch:
 
-# 同一分支的新提交会取消上一次未完成的运行，节省 CI 资源。
-# 注意：workflow 级 concurrency 无法读取 matrix 上下文（actionlint 报错），
-# 因此矩阵 job 自己在 job 级声明带模块维度的 concurrency，避免互相取消。
+# PR 上的新提交取消上一次未完成的运行，节省 CI 资源；
+# master 的 push 不取消，保留每次合并的完整验证记录。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # 全量编译：保证任意模块的编译错误都能在 PR 阶段暴露
-  build:
-    name: Build (all modules)
+  # 单 job 完成：88 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
+  #
+  # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
+  # - mvn test 不带 -pl 即覆盖全部 88 个模块，编译错误无处可藏；
+  # - mvn test 天然包含 compile 与 test-compile，无需单独的编译 job；
+  # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
+  #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
+  #   静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）在模块间天然隔离；
+  # - 单次运行只占 1 个并发槽，排队概率最低（此前 11 个 job 要占 11 个）；
+  # - job 名字固定为 Tests，可直接作为分支保护唯一的 required check。
+  tests:
+    name: Tests
     runs-on: ubuntu-latest
-    # 88 个模块串行编译约 20+ 分钟，用 -T 1C 并行后约 5-7 分钟；留足余量
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -30,120 +37,16 @@ jobs:
           java-version: '8'
           distribution: 'temurin'
           cache: maven
-          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
-          cache-dependency-path: '**/pom.xml'
-
-      - name: Compile all modules
-        # -T 1C：按 CPU 核数并行编译模块依赖图，显著缩短 88 模块的全量编译时间
-        run: mvn -B -T 1C -DskipTests compile
-
-  # Stage 1：Mockito + JUnit5 单元测试（不依赖任何外部环境）
-  unit-test:
-    name: Unit Tests (JDK 8)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 8
-        uses: actions/setup-java@v4
-        with:
-          java-version: '8'
-          distribution: 'temurin'
-          cache: maven
-          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
-          cache-dependency-path: '**/pom.xml'
-
-      - name: Run unit tests
-        # 排除 Testcontainers 集成测试（*IntegrationTest），它们需要 Docker
-        run: >
-          mvn -B -pl common,transformer,core -am test
-          -Dtest='!**/*IntegrationTest'
-          -Dsurefire.failIfNoSpecifiedTests=false
-
-      - name: Upload test reports
-        uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: unit-test-reports
-          path: '**/target/surefire-reports/'
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Stage 2：Testcontainers 集成测试（真实数据库容器）
-  # 按模块做 matrix：单个模块失败/超时不会拖住其它模块，也便于定位问题。
-  integration-test:
-    name: Integration Tests (${{ matrix.module }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    # 带上模块维度，否则同一次运行的 9 个矩阵 job 会互相取消
-    concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-${{ matrix.module }}
-      cancel-in-progress: true
-    strategy:
-      fail-fast: false
-      matrix:
-        module:
-          - mysqlreader
-          - mysqlwriter
-          - postgresqlreader
-          - postgresqlwriter
-          - neo4jwriter
-          - tdenginereader
-          - tdenginewriter
-          - mongodbreader
-          - mongodbwriter
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 8
-        uses: actions/setup-java@v4
-        with:
-          java-version: '8'
-          distribution: 'temurin'
-          cache: maven
-          # 所有 job / 矩阵成员共享同一份依赖缓存，避免每个矩阵 job 重新解析下载
           cache-dependency-path: '**/pom.xml'
 
       - name: Verify Docker is available
         run: docker version && docker info
 
-      # 预拉取本模块用到的镜像：Testcontainers 的拉取是串行阻塞的，
-      # 显式 docker pull 可以拿到镜像层的进度输出，也避免测试阶段"静默等待"。
-      - name: Pre-pull container images
-        run: |
-          set -euo pipefail
-          case "${{ matrix.module }}" in
-            mysqlreader|mysqlwriter)           image=mysql:8.0.36 ;;
-            postgresqlreader|postgresqlwriter) image=postgres:14.15 ;;
-            mongodbreader|mongodbwriter)       image=mongo:4.4 ;;
-            tdenginereader|tdenginewriter)     image=tdengine/tdengine:2.6.0.30 ;;
-            neo4jwriter)                       image=neo4j:5.9.0 ;;
-            *)                                 image="" ;;
-          esac
-          if [ -n "$image" ]; then
-            echo "pulling $image"
-            timeout 600 docker pull "$image"
-          fi
+      - name: Build and test all modules
+        run: mvn -B -T 1C clean test
 
       # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
-      # 因此这里显式校验：集成测试必须真实执行过，否则视为失败，避免假绿。
-      # MongoDB 的 TLS 集成测试从仓库根目录 test-resources/mongo-tls 读取自签证书夹具
-      # （reader/writer 共用一份），这里先校验夹具完整，避免文件漏提交后测试报路径错误。
-      - name: Verify MongoDB TLS fixtures
-        if: matrix.module == 'mongodbreader' || matrix.module == 'mongodbwriter'
-        run: |
-          set -euo pipefail
-          for f in ca.jks client.jks server.pem ca.crt; do
-            test -s "test-resources/mongo-tls/$f" || { echo "::error::缺少 TLS 夹具 test-resources/mongo-tls/$f"; exit 1; }
-          done
-
-      - name: Run integration tests
-        run: >
-          mvn -B -pl ${{ matrix.module }} -am test
-          -Dtest='**/*IntegrationTest'
-          -Dsurefire.failIfNoSpecifiedTests=false
-
+      # 于是可能出现"全部跳过但构建绿色"的假绿。这里显式校验集成测试真的执行过。
       - name: Fail if integration tests were skipped
         run: |
           set -euo pipefail
@@ -152,16 +55,18 @@ jobs:
             echo "::error::没有找到任何集成测试报告（TEST-*IntegrationTest.xml），集成测试未执行"
             exit 1
           fi
-          total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
-          skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | paste -sd+ | bc)
-          echo "集成测试: total=$total skipped=$skipped"
-          # 全部跳过 => Testcontainers 没连上 Docker（假绿）；部分跳过可能是用例内的
-          # Assumptions（例如镜像未内置 apoc），允许但要打印出来便于排查。
-          if [ "${total:-0}" -eq 0 ]; then
+          total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
+          skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
+          echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
+          if [ "${#reports[@]}" -lt 9 ]; then
+            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 9 份（每个模块一份）"
+            exit 1
+          fi
+          if [ "$total" -eq 0 ]; then
             echo "::error::没有执行任何集成测试用例"
             exit 1
           fi
-          if [ "${skipped:-0}" -eq "${total:-0}" ]; then
+          if [ "$skipped" -eq "$total" ]; then
             echo "::error::全部 $total 个集成测试都被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低）"
             exit 1
           fi
@@ -170,7 +75,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: it-reports-${{ matrix.module }}
+          name: test-reports
           path: '**/target/surefire-reports/'
           if-no-files-found: ignore
           retention-days: 7
@@ -179,7 +84,7 @@ jobs:
         uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: it-container-logs-${{ matrix.module }}
+          name: container-logs
           path: '**/target/testcontainers/'
           if-no-files-found: ignore
           retention-days: 7
