@@ -1,0 +1,6 @@
+{
+    "name": "kingbasev9writer",
+    "class": "com.alibaba.datax.plugin.writer.kingbasev9writer.KingbaseV9Writer",
+    "description": "useScene: prod. mechanism: Jdbc connection using the database, execute insert sql. Supports KingbaseES V9 with both pg and oracle compatibility modes. warn: The more you know about the database, the less problems you encounter.",
+    "developer": "kingbase"
+}
