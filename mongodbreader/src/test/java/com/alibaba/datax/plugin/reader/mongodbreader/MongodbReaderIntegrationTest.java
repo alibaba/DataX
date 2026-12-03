@@ -70,7 +70,8 @@ public class MongodbReaderIntegrationTest {
             + "{\"name\":\"birthday\",\"type\":\"date\"},"
             + "{\"name\":\"tags\",\"type\":\"array\",\"splitter\":\",\"},"
             + "{\"name\":\"meta\",\"type\":\"document\"},"
-            + "{\"name\":\"meta.city\",\"type\":\"document\"}"
+            + "{\"name\":\"meta.city\",\"type\":\"document\"},"
+            + "{\"name\":\"items\",\"type\":\"array\",\"splitter\":\",\"}"
             + "]";
 
     @Container
@@ -120,7 +121,7 @@ public class MongodbReaderIntegrationTest {
         Record alice = byName.get("Alice");
         assertNotNull(alice, "应能读取到 name=Alice 的记录");
 
-        assertEquals(9, alice.getColumnNumber(), "列数应与 column 配置一致");
+        assertEquals(10, alice.getColumnNumber(), "列数应与 column 配置一致");
         assertEquals(Column.Type.STRING, alice.getColumn(0).getType());
         assertEquals("Alice", alice.getColumn(0).asString());
         // mongo 中 int32 被映射为 LongColumn
@@ -146,6 +147,15 @@ public class MongodbReaderIntegrationTest {
                 "嵌入文档的数值字段不应被转成字符串，实际为: " + alice.getColumn(7).asString());
         // "document" 类型 + 点号列名可取出嵌套字段
         assertEquals("SH", alice.getColumn(8).asString());
+        // 子文档数组：不能拼成 Document{{...}},Document{{...}}，要按扩展 JSON 下发
+        String items = alice.getColumn(9).asString();
+        assertTrue(!items.contains("Document{{"),
+                "子文档数组不应出现 Document{{ 形态，实际为: " + items);
+        Document itemsHolder = Document.parse("{\"v\":" + items + "}");
+        List<?> itemsList = (List<?>) itemsHolder.get("v");
+        assertEquals(2, itemsList.size(), "子文档数组长度不对: " + items);
+        assertEquals("SH", ((Document) itemsList.get(0)).getString("city"));
+        assertEquals("BJ", ((Document) itemsList.get(1)).getString("city"));
 
         Record bob = byName.get("Bob");
         assertNotNull(bob, "应能读取到 name=Bob 的记录");
@@ -220,7 +230,10 @@ public class MongodbReaderIntegrationTest {
                         .append("enabled", Boolean.TRUE)
                         .append("birthday", new Date(FIXED_TIMESTAMP))
                         .append("tags", Arrays.asList("a", "b", "c"))
-                        .append("meta", new Document("city", "SH").append("level", 3)),
+                        .append("meta", new Document("city", "SH").append("level", 3))
+                        .append("items", Arrays.asList(
+                                new Document("city", "SH").append("level", 3),
+                                new Document("city", "BJ").append("level", 2))),
                 new Document("_id", new ObjectId())
                         .append("name", "Bob")
                         .append("age", 28)
@@ -229,7 +242,9 @@ public class MongodbReaderIntegrationTest {
                         .append("enabled", Boolean.FALSE)
                         .append("birthday", new Date(FIXED_TIMESTAMP - 86400000L))
                         .append("tags", Arrays.asList("x"))
-                        .append("meta", new Document("city", "BJ").append("level", 2))));
+                        .append("meta", new Document("city", "BJ").append("level", 2))
+                        .append("items", Arrays.asList(
+                                new Document("city", "SZ").append("level", 1)))));
     }
 
     private static void insertQueryDocuments() {
