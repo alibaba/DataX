@@ -15,6 +15,8 @@ import org.apache.tsfile.enums.TSDataType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Date;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -152,6 +154,19 @@ public class IoTDBWriter extends Writer {
         }
 
         /**
+         * IoTDB 的 DATE 列在 session 层只接受 {@link java.time.LocalDate}：
+         * 直接下发 {@link java.util.Date} 会在 {@code TSDataType.DATE} 的序列化处抛
+         * {@code ClassCastException: java.util.Date cannot be cast to java.time.LocalDate}。
+         * 这里按 JVM 默认时区把 DataX 的 DATE 列（epoch millis）折算成日期部分。
+         */
+        private static LocalDate toLocalDate(Date date) {
+            if (date == null) {
+                return null;
+            }
+            return date.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+        }
+
+        /**
          * 从RecordReceiver中读取数据，写入目标数据源。
          * @param lineReceiver 数据来自Reader和Writer之间的缓存队列。
          */
@@ -168,17 +183,29 @@ public class IoTDBWriter extends Writer {
                 List<List<TSDataType>> typesList = new ArrayList<>();
 
                 // 获取Record记录，传输结束返回null
-                int count;  // 统计插入记录数
-                for (count = 0; (record = lineReceiver.getFromReader()) != null; count++) {
-                    // 处理时间列
-                    timestamps.add(record.getColumn(timeColumnPosition).asLong());
-                    // 处理测点
+                int total = 0;      // 从上游收到的记录数
+                int inserted = 0;   // 实际进入批次的记录数（不含脏数据）
+                while ((record = lineReceiver.getFromReader()) != null) {
+                    total++;
+                    // 处理测点（每条记录需要一份独立的 list，避免与批次共用同一个引用）
                     List<String> measurements = taskConf.getList(Key.MEASUREMENTS, String.class);
-                    measurementsList.add(measurements);
                     // 处理类型和值
                     List<TSDataType> types = new ArrayList<>();
                     List<Object> values = new ArrayList<>();
                     try{
+                        // 时间列是 record 中的一列，不进 types/values，因此可写测点数 = 列数 - 1。
+                        // 与 measurements 不一致时 IoTDB 侧会抛 ArrayIndexOutOfBoundsException 或
+                        // 静默丢弃尾部测点，因此在下发前就判成脏数据。
+                        int expectedMeasurements = record.getColumnNumber() - 1;
+                        if (measurements == null || measurements.size() != expectedMeasurements) {
+                            throw new IllegalArgumentException(
+                                    "measurements 数量(" + (measurements == null ? 0 : measurements.size())
+                                            + ") 与 Record 去掉时间列后的列数(" + expectedMeasurements + ") 不一致");
+                        }
+                        Object timestamp = record.getColumn(timeColumnPosition).asLong();
+                        if (timestamp == null) {
+                            throw new IllegalArgumentException("时间列为空，无法写入 IoTDB");
+                        }
                         for (int i = 0; i < record.getColumnNumber(); i++) {
                             if (i == timeColumnPosition){
                                 continue;  // 跳过时间列
@@ -190,8 +217,10 @@ public class IoTDBWriter extends Writer {
                                     values.add(col.asBoolean());
                                     break;
                                 case INT:
+                                    // DataX 当前没有任何 Column 子类返回 Type.INT（LongColumn 统一返回 LONG），
+                                    // 这里按语义容错，不再直接强转 Integer（否则 BigInteger -> Integer 会 CCE）。
                                     types.add(TSDataType.INT32);
-                                    values.add((Integer) col.getRawData());
+                                    values.add(col.asLong() == null ? null : col.asLong().intValue());
                                     break;
                                 case LONG:
                                     types.add(TSDataType.INT64);
@@ -212,7 +241,7 @@ public class IoTDBWriter extends Writer {
                                     break;
                                 case DATE:
                                     types.add(TSDataType.DATE);
-                                    values.add(col.asDate());
+                                    values.add(toLocalDate(col.asDate()));
                                     break;
                                 case BAD:
                                 default:
@@ -221,12 +250,18 @@ public class IoTDBWriter extends Writer {
                         }
                         typesList.add(types);
                         valuesList.add(values);
+                        // 只有完整转换成功的记录才进入批次，避免脏数据的半成品
+                        // （types/values 只填了一半）跟着整批一起发给 IoTDB。
+                        timestamps.add((Long) timestamp);
+                        measurementsList.add(measurements);
+                        inserted++;
                     }catch (RuntimeException e){
                         LOG.info(e.getMessage());
                         taskPluginCollector.collectDirtyRecord(record, e);
                     }
 
-                    if (count != 0 && count % insertBatchSize == 0) {
+                    // 批次边界只由已成功转换的记录数决定，脏数据不占位。
+                    if (inserted != 0 && inserted % insertBatchSize == 0) {
                         session.insertRecordsOfOneDevice(device, timestamps, measurementsList, typesList, valuesList);
                         timestamps.clear();
                         measurementsList.clear();
@@ -237,7 +272,8 @@ public class IoTDBWriter extends Writer {
                 if (!timestamps.isEmpty()){
                     session.insertRecordsOfOneDevice(device, timestamps, measurementsList, typesList, valuesList);
                 }
-                LOG.info("========= task all data inserted, total record: " + (count-1));
+                LOG.info("========= task all data inserted, total record: " + total
+                        + ", inserted: " + inserted + ", dirty: " + (total - inserted));
             }catch (IoTDBConnectionException | StatementExecutionException e) {
                 throw new RuntimeException(e);
             }

@@ -29,7 +29,7 @@ IoTDBReader 通过 IoTDB 的 原生java session 查询获取数据。
           "parameter": {
             "username": "root",
             "password": "root",
-            "host": "192.168.150.100",
+            "host": "127.0.0.1",
             "port": 6667,
             "fetchSize": 10000,
             "version": "V_1_0",
@@ -92,7 +92,7 @@ IoTDBReader 通过 IoTDB 的 原生java session 查询获取数据。
           "parameter": {
             "username": "root",
             "password": "root",
-            "host": "192.168.150.100",
+            "host": "127.0.0.1",
             "port": 6667,
             "fetchSize": 10000,
             "version": "V_1_0",

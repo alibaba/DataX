@@ -185,8 +185,9 @@ public class IoTDBReader extends Reader {
          */
         @Override
         public void startRead(RecordSender recordSender) {
+            SessionDataSet dataSet = null;
             try {
-                SessionDataSet dataSet = session.executeQueryStatement(this.querySql);
+                dataSet = session.executeQueryStatement(this.querySql);
                 while (dataSet.hasNext()) {
                     // DataX中的行record
                     Record record = recordSender.createRecord();
@@ -246,6 +247,15 @@ public class IoTDBReader extends Reader {
                 }
             } catch (StatementExecutionException | IoTDBConnectionException e) {
                 throw new RuntimeException(e);
+            } finally {
+                // 查询句柄必须关闭，否则会持续占用服务端 operator 与本地 fetch 缓冲。
+                if (dataSet != null) {
+                    try {
+                        dataSet.close();
+                    } catch (StatementExecutionException | IoTDBConnectionException e) {
+                        LOG.warn("关闭 SessionDataSet 失败: {}", e.getMessage());
+                    }
+                }
             }
         }
     }

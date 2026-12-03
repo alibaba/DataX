@@ -3,7 +3,7 @@
   "parameter": {
     "username": "root",
     "password": "root",
-    "host": "192.168.150.100",
+    "host": "127.0.0.1",
     "port": 6667,
     "version": "V_1_0",
     "##": "注意是Reader插件读取到的数据中时间列的位置，不是该插件，默认0列",

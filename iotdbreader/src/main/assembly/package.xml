@@ -13,14 +13,14 @@
                 <include>plugin.json</include>
                 <include>plugin_job_template.json</include>
             </includes>
-            <outputDirectory>plugin/writer/iotdbreader</outputDirectory>
+            <outputDirectory>plugin/reader/iotdbreader</outputDirectory>
         </fileSet>
         <fileSet>
             <directory>target/</directory>
             <includes>
                 <include>iotdbreader-0.0.1-SNAPSHOT.jar</include>
             </includes>
-            <outputDirectory>plugin/writer/iotdbreader</outputDirectory>
+            <outputDirectory>plugin/reader/iotdbreader</outputDirectory>
         </fileSet>
     </fileSets>
 

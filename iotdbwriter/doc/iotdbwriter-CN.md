@@ -52,7 +52,7 @@ IoTDB中设备与列的概念见IoTDB官方文档。
           "parameter": {
             "username": "root",
             "password": "root",
-            "host": "192.168.150.100",
+            "host": "127.0.0.1",
             "port": 6667,
             "version": "V_1_0",
             "##": "Reader中时间列的位置，默认0列",
@@ -75,14 +75,9 @@ IoTDB中设备与列的概念见IoTDB官方文档。
 }
 ```
 
-注意：mysqlreader插件，在src/main/java/com/alibaba/datax/plugin/rdbms/reader/CommonRdbmsReader.java 中270行左右，修改了代码，将mysql中的tinyint(1)转为boolean类型
-case Types.SMALLINT:
-case Types.TINYINT:
-  // 将mysql中的tinyint(1)转为boolean类型
-  if (metaData.getPrecision(i) <= 3){
-    record.addColumn(new BoolColumn(rs.getBoolean(i)));
-    break;
-  }
+注意：MySQL 的 `tinyint(1)` 经 mysqlreader 读出后是 `LongColumn`（`Column.Type.LONG`），
+writer 会按 `INT64` 下发，IoTDB 侧对应 `INT64` 序列。如果目标列需要布尔语义，
+应在作业的 `column` 配置里用 transformer 显式转换，而不是修改 DataX 源码。
 
 
 ### 3.2 参数说明
@@ -145,7 +140,7 @@ datax中的数据类型，映射到IoTDB的数据类型
 
 
 ### 3.4 各数据源到IoTDB的参考示例
-见datax-example/datax-example-iotdb
+见 `iotdbreader` / `iotdbwriter` 模块下的 `IoTDBReaderIntegrationTest` 与 `IoTDBWriterIntegrationTest`
 
 
 ## 4 性能报告
