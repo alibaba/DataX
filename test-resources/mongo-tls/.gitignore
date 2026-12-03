@@ -1,0 +1,7 @@
+# 证书夹具由 generate.sh 生成，不入库：
+# 里面含私钥，提交会被 GitHub 私钥扫描拦截，也没有任何复用价值。
+# 集成测试首次运行会自动执行 generate.sh 生成。
+*
+!.gitignore
+!generate.sh
+!README.md

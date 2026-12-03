@@ -145,6 +145,9 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `tdenginewriter` | `TdengineWriterIntegrationTest` | 真实 TDengine：普通表批量写入、超级表自动建子表 + tag、已有子表写入（严格脏数据收集器） |
 | `mongodbreader` | `MongodbReaderIntegrationTest` | 真实 MongoDB：全类型读取、`query` 过滤、`split` 分片（collStats/splitVector）后读取并集不重不漏 |
 | `mongodbwriter` | `MongodbWriterIntegrationTest` | 真实 MongoDB：全类型写入、`writeMode.isReplace` upsert、`preSql=drop` |
+| `mongodbreader` | `MongodbReaderTlsIntegrationTest` | 真实 MongoDB + TLS（`--tlsMode requireTLS`）：`sslMode` 的 two-way / client-authentication / no-authentication 三种取值均能建连读取，TLS 下 `split` 分片不重不漏，缺少证书库与非法 `sslMode` 时报参数错误 |
+| `mongodbwriter` | `MongodbWriterTlsIntegrationTest` | 真实 MongoDB + TLS：三种 `sslMode` 下 Job（切分）与 Task（写入）都能建连并正确落库，缺少证书库与非法 `sslMode` 时报参数错误 |
+| `mongodbwriter` | `MongodbTlsRoundTripIntegrationTest` | 真实 MongoDB + TLS：同一个容器上先用 `mongodbreader` 读出源集合，再把 Record 交给 `mongodbwriter` 写入目标集合，回查内容一致（验证整条 TLS 链路，而不只是单侧插件） |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
 | `dorisreader` | `DorisReaderIntegrationTest` | 真实 Doris 4.1（all-in-one 镜像）：全表读取、`where` 过滤、`splitPk` 切分后各分片并集不重不漏 |
 | `doriswriter` | `DorisWriterIntegrationTest` | 真实 Doris 4.1：Stream Load 分支判定、`DorisWriterManager` 写入落库、`DorisWriter.Task.startWrite` 端到端、CSV/JSON 行编码器 |
@@ -196,6 +199,13 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
   SMALLINT/TINYINT/INTEGER/BIGINT/FLOAT/DOUBLE/BOOLEAN/TIMESTAMP/BINARY/NCHAR 内。
 - **MongoDB**：插件主依赖是 `mongo-java-driver 3.2.2`（只支持到 wire version 4），因此镜像固定
   `mongo:4.4`；MongoDB 5.0+ 会在握手阶段拒绝。Writer 的库名键是 `dbName`（不是 `database`）。
+- **MongoDB TLS**：`Mongodb*TlsIntegrationTest` 与 `MongodbTlsRoundTripIntegrationTest` 以
+  `--tlsMode requireTLS` 启动容器，并额外加
+  `--tlsAllowConnectionsWithoutCertificates`——否则 `no-authentication` /
+  `client-authentication` 这两种"客户端不提交证书"的模式会被 mongod 在握手阶段直接拒绝。
+  自签证书夹具在仓库根目录 `test-resources/mongo-tls/`（reader 与 writer 共用一份），由该目录下的
+  `generate.sh` 生成；JDK8 的 `KeyManagerFactory.init` 不接受 `null` 口令，keyStore 口令必须与
+  库口令一致。
 - **Neo4j**：容器启动时 `NEO4J_PLUGINS=["apoc"]` 从镜像内 `labs/` 目录安装 apoc；
   若某个镜像没有内置 apoc，动态 Label 用例会通过 `Assumptions` 自动跳过而不是失败。
 - **Doris**：用官方 `apache/doris:all-in-one-4.1.5`（FE + BE 合在单容器）。以下四点必须注意：
@@ -238,10 +248,10 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**13 个模块共 49 个用例全部真实拉起容器并通过**
-（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP/Doris）。其中 Doris 的 6 个用例
-（`dorisreader` / `doriswriter` 各 3 个）在单独跑与 `mvn -T 1C` 并行跑下均全绿；
-Doris 镜像在 Podman 下的拉取同样适用下面的镜像站办法。
+实测（Podman 4.3.1 / API 1.41）：**13 个模块共 62 个用例全部真实拉起容器并通过**
+（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP/Doris）。其中 MongoDB 19 个
+（明文读写 6 + TLS 单侧 11 + TLS 读写端到端 2），Doris 6 个（`dorisreader` / `doriswriter`
+各 3 个，单独跑与 `mvn -T 1C` 并行跑下均全绿）。
 
 Podman 4.3 有两点与 Docker 不同，Doris 用例已针对性处理：
 - 不解析镜像里的 `HEALTHCHECK`（`inspect` 的 `Config.Healthcheck` 为 null），
@@ -275,6 +285,24 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 - socket 重启瞬间可能出现 `Permission denied`（连接级错误），重试即可；
 - Podman 下拉起的容器可以通过 `-Dtest=...` 单个类方式逐步验证，比整个 Job 更省时间。
 
+### 5.4 MongoDB TLS 夹具的位置
+
+`mongodbreader` / `mongodbwriter` 的 TLS 集成测试需要自签证书，夹具统一放在**仓库根目录**
+`test-resources/mongo-tls/`（不在模块内，避免两个模块各存一份二进制证书）：
+
+| 文件 | 用途 |
+| --- | --- |
+| `ca.jks` / `ca.crt` | 测试 CA；`ca.jks` 用作 `trustStorePath` |
+| `client.jks` / `client.p12` | 客户端证书与私钥；用作 `keyStorePath` |
+| `server.pem` | 服务端证书+私钥+CA 链，挂载给 mongod 的 `--tlsCertificateKeyFile` |
+| `generate.sh` | 重新生成全部夹具（口令固定 `changeit`） |
+
+证书仅用于测试，含私钥的文件不入库：`generate.sh` 与文档入库，其余（`ca.*`、`client.*`、
+`server.*`）由 `.gitignore` 排除，首次跑测试时 `MongoTlsFixtures` 自动执行 `generate.sh` 生成。
+测试通过 `user.dir` 向上查找仓库根目录定位夹具，因此必须以模块目录为工作目录运行
+（Maven 默认如此）；打成 jar 后运行不支持。
+
+
 ---
 
 ## 6. GitHub Actions
@@ -300,8 +328,8 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 不再承担 CI 分流职责。无 Docker 时靠 `@Testcontainers(disabledWithoutDocker = true)`
 自动跳过；CI 侧另有守卫校验"集成测试不能全部被跳过"，防止假绿。
 
-本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、54 个测试类、**298 个用例全绿**，
-Wall Clock **1 分 17 秒**；其中 11 个模块 43 个集成用例 `skipped=0`。
+本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、61 个测试类、**352 个用例全绿**，
+Wall Clock **1 分 17 秒**；其中 13 个模块 62 个集成用例 `skipped=0`。
 
 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 
