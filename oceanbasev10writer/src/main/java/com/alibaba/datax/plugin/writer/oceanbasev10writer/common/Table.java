@@ -6,7 +6,7 @@ public class Table {
     private String tableName;
     private String dbName;
     private Throwable error;
-    private Status status;
+    private volatile Status status;
 
     public Table(String dbName, String tableName) {
         this.dbName = dbName;

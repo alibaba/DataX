@@ -33,6 +33,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -64,7 +65,8 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
     private IObPartCalculator obPartCalculator;
     private ConcurrentTableWriter concurrentWriter = null;
     private AbstractConnHolder connHolder;
-    private boolean allTaskInQueue = false;
+    private volatile boolean allTaskInQueue;
+    private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
     private Lock lock = new ReentrantLock();
     private Condition condition = lock.newCondition();
     private long startTime;
@@ -207,6 +209,7 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
             Record record;
             startTime = System.currentTimeMillis();
             while ((record = recordReceiver.getFromReader()) != null) {
+                checkWorkerFailure();
                 if (record.getColumnNumber() != this.columnNumber) {
                     // 源头读取字段列数与目的表字段写入列数不相等，直接报错
                     LOG.error("column not equal {} != {}, record = {}",
@@ -272,18 +275,11 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
      * @return 返回一个新的Cache用于存储接下来的数据
      */
     private List<Record> addRecordsToWriteQueue(List<Record> records) {
-        int i = 0;
-        while (true) {
-            if (i > 0) {
-                LOG.info("retry add batch record the {} times", i);
-            }
-            try {
-                concurrentWriter.addBatchRecords(records);
-                break;
-            } catch (InterruptedException e) {
-                i++;
-                LOG.info("Concurrent table writer is interrupted");
-            }
+        try {
+            concurrentWriter.addBatchRecords(records);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, e);
         }
         return new ArrayList<Record>(batchSize);
     }
@@ -339,25 +335,46 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
         lock.lock();
         try {
             while (!concurrentWriter.checkFinish()) {
-                condition.await(15, TimeUnit.SECONDS);
-                print();
-                checkMemStore();
+                checkWorkerFailure();
+                if (!condition.await(15, TimeUnit.SECONDS)) {
+                    print();
+                    checkMemStore();
+                }
             }
-            if (directPath){
+            checkWorkerFailure();
+            if (directPath) {
                 concurrentWriter.doCommit();
             }
         } catch (InterruptedException e) {
-            LOG.warn("Concurrent table writer wait task finish interrupt");
+            Thread.currentThread().interrupt();
+            throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, e);
         } finally {
             lock.unlock();
         }
         LOG.debug("wait all InsertTask finished ...");
     }
 
+    void reportWorkerFailure(Throwable failure) {
+        if (firstFailure.compareAndSet(null, failure)) {
+            concurrentWriter.stopWorkers();
+            singalTaskFinish();
+        }
+    }
+
+    private void checkWorkerFailure() {
+        Throwable failure = firstFailure.get();
+        if (failure != null) {
+            throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, failure);
+        }
+    }
+
     public void singalTaskFinish() {
         lock.lock();
-        condition.signal();
-        lock.unlock();
+        try {
+            condition.signalAll();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
@@ -456,20 +473,24 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
         public void addBatchRecords(final List<Record> records) throws InterruptedException {
             boolean isSucc = false;
             while (!isSucc) {
+                checkWorkerFailure();
                 isSucc = queue.offer(records, 5, TimeUnit.MILLISECONDS);
+                checkWorkerFailure();
                 checkMemStore();
             }
             totalTaskCount.incrementAndGet();
         }
 
+        private void stopWorkers() {
+            for (AbstractInsertTask task : abstractInsertTasks) {
+                task.setStop();
+            }
+        }
+
         public synchronized void destory() {
-            if (abstractInsertTasks != null) {
-                for (AbstractInsertTask task : abstractInsertTasks) {
-                    task.setStop();
-                }
-                for (AbstractInsertTask task : abstractInsertTasks) {
-                    task.destroy();
-                }
+            stopWorkers();
+            for (AbstractInsertTask task : abstractInsertTasks) {
+                task.destroy();
             }
         }
     }
