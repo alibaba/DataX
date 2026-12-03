@@ -175,7 +175,7 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 	* 必选：否 <br />
 
-	* 默认值：1024 <br />
+	* 默认值：2048 <br />
 
 * **session**
 

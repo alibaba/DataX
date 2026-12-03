@@ -92,7 +92,7 @@ HBase20xsqlwriter实现了向hbase中的SQL表(phoenix)批量导入数据的功�
 
 * **name**
 
-   * 描述：插件名字，必须是`hbase11xsqlwriter`
+   * 描述：插件名字，必须是`hbase20xsqlwriter`
    * 必选：是
    * 默认值：无
    

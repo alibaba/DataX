@@ -235,7 +235,7 @@ milvuswriter 通过 DataX 框架获取 Reader 生成的协议数据，通过 `up
 * **batchSize**
   * 描述：一次性批量提交的记录数大小，该值可以极大减少DataX与milvus的网络交互次数，并提升整体吞吐量。但是该值设置过大可能会造成DataX运行进程OOM情况。<br />
   * 必选：否 <br />
-  * 默认值：1024<br />
+  * 默认值：100<br />
 
 * **column**
   * 描述：目的集合需要写入数据的字段，字段内容用json格式描述，字段之间用英文逗号分隔。字段属性必填name、type, 其他属性在需要schemaCreateMode创建集合按需填入，例如:
