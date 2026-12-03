@@ -99,6 +99,9 @@ public class DateColumn extends Column {
 	public DateColumn(final java.sql.Timestamp ts) {
 		this(ts == null ? null : ts.getTime());
 		this.setSubType(DateType.DATETIME);
+		if (ts != null) {
+			setNanos(ts.getNanos());
+		}
 	}
 
 	@Override

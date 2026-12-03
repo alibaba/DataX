@@ -22,15 +22,41 @@ import java.util.concurrent.*;
 public final class DBUtil {
     private static final Logger LOG = LoggerFactory.getLogger(DBUtil.class);
 
-    private static final ThreadLocal<ExecutorService> rsExecutors = new ThreadLocal<ExecutorService>() {
-        @Override
-        protected ExecutorService initialValue() {
-            return Executors.newFixedThreadPool(1, new ThreadFactoryBuilder()
-                    .setNameFormat("rsExecutors-%d")
-                    .setDaemon(true)
-                    .build());
+    /**
+     * 每个调用线程一个单线程池，用于给 ResultSet.next() 加超时（见 asyncResultSetNext）。
+     * <p>
+     * 这里必须保持 ThreadLocal 语义：同一个 ResultSet 不能被并发 next()，所以一个调用线程
+     * 只能有一个 worker 串行执行。
+     * <p>
+     * 但核心线程数固定为 1 会让 worker 永不退出，而 worker 内部又强引用 ThreadPoolExecutor，
+     * 于是「调用线程的 ThreadLocalMap 被回收」并不能回收线程池，形成一个闭环；即便设置了
+     * daemon 也只是把生命周期绑到 JVM 上。因此改为 corePoolSize=0 + keepAlive，队列空置
+     * 一段时间后 worker 自行退出；配合 {@link #releaseRsExecutor()} 在 task 结束时主动释放。
+     */
+    private static final long RS_EXECUTOR_KEEP_ALIVE_SECONDS = 60L;
+
+    private static final ThreadLocal<ExecutorService> rsExecutors = new ThreadLocal<ExecutorService>();
+
+    /**
+     * 取当前调用线程的 rsExecutor，没有则创建。
+     * <p>
+     * 不用 ThreadLocal.initialValue() 是因为那会让「释放」路径也隐式创池：
+     * {@link #releaseRsExecutor()} 需要在不创建的前提下读到现有引用。
+     */
+    private static ExecutorService rsExecutor() {
+        ExecutorService executor = rsExecutors.get();
+        if (null == executor) {
+            executor = new ThreadPoolExecutor(0, 1,
+                    RS_EXECUTOR_KEEP_ALIVE_SECONDS, TimeUnit.SECONDS,
+                    new LinkedBlockingQueue<Runnable>(),
+                    new ThreadFactoryBuilder()
+                            .setNameFormat("rsExecutors-%d")
+                            .setDaemon(true)
+                            .build());
+            rsExecutors.set(executor);
         }
-    };
+        return executor;
+    }
 
     private DBUtil() {
     }
@@ -236,6 +262,9 @@ public final class DBUtil {
                     hasInsertPrivilege = false;
                     LOG.warn("User [" + userName + "] has no 'insert' privilege on table[" + tableName + "], errorMessage:[{}]", e.getMessage());
                 }
+            } finally {
+                DBUtil.closeDBResources(insertStmt, null);
+                insertStmt = null;
             }
         }
         try {
@@ -260,6 +289,9 @@ public final class DBUtil {
             } catch (Exception e) {
                 hasInsertPrivilege = false;
                 LOG.warn("User [" + userName +"] has no 'delete' privilege on table[" + tableName + "], errorMessage:[{}]", e.getMessage());
+            } finally {
+                DBUtil.closeDBResources(deleteStmt, null);
+                deleteStmt = null;
             }
         }
         try {
@@ -774,7 +806,7 @@ public final class DBUtil {
     }
 
     public static boolean asyncResultSetNext(final ResultSet resultSet, int timeout) {
-        Future<Boolean> future = rsExecutors.get().submit(new Callable<Boolean>() {
+        Future<Boolean> future = rsExecutor().submit(new Callable<Boolean>() {
             @Override
             public Boolean call() throws Exception {
                 return resultSet.next();
@@ -783,8 +815,26 @@ public final class DBUtil {
         try {
             return future.get(timeout, TimeUnit.SECONDS);
         } catch (Exception e) {
+            // 超时/中断时必须取消，否则唯一的 worker 会被这个任务永久占住，
+            // 之后同一线程的所有 asyncResultSetNext 调用都会排队并超时。
+            future.cancel(true);
             throw DataXException.asDataXException(
                     DBUtilErrorCode.RS_ASYNC_ERROR, "异步获取ResultSet失败", e);
+        }
+    }
+
+    /**
+     * 释放当前线程持有的 rsExecutors，供 rdbms task 结束时调用。
+     * <p>
+     * 先 remove 断开 ThreadLocalMap 引用，再 shutdownNow 断开 worker 对线程池的反向引用，
+     * 两者都做到，线程池才真正可回收。重复调用是安全的。
+     */
+    public static void releaseRsExecutor() {
+        // 用 rsExecutors.get() 而不是 rsExecutor()：释放路径不应该再建池
+        ExecutorService exec = rsExecutors.get();
+        rsExecutors.remove();
+        if (null != exec) {
+            exec.shutdownNow();
         }
     }
     

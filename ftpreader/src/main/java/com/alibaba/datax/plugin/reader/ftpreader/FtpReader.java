@@ -48,6 +48,7 @@ public class FtpReader extends Reader {
 
 			this.validateParameter();
 			UnstructuredStorageReaderUtil.validateParameter(this.originConfig);
+			UnstructuredStorageReaderUtil.validateCsvReaderConfig(this.originConfig);
 			
 			Map<String, Object> extendParams = new HashMap<String, Object>();
 			extendParams.put(Key.PRIVATEKEY, privateKey);

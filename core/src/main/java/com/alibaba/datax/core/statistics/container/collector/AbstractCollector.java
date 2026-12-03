@@ -12,6 +12,15 @@ import java.util.concurrent.ConcurrentHashMap;
 public abstract class AbstractCollector {
     private Map<Integer, Communication> taskCommunicationMap = new ConcurrentHashMap<Integer, Communication>();
     private Long jobId;
+    private final String runScope;
+
+    protected AbstractCollector(String runScope) {
+        this.runScope = runScope;
+    }
+
+    public String getRunScope() {
+        return runScope;
+    }
 
     public Map<Integer, Communication> getTaskCommunicationMap() {
         return taskCommunicationMap;
@@ -29,7 +38,7 @@ public abstract class AbstractCollector {
         for (Configuration config : taskGroupConfigurationList) {
             int taskGroupId = config.getInt(
                     CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_ID);
-            LocalTGCommunicationManager.registerTaskGroupCommunication(taskGroupId, new Communication());
+            LocalTGCommunicationManager.registerTaskGroupCommunication(this.runScope, taskGroupId, new Communication());
         }
     }
 
@@ -55,11 +64,11 @@ public abstract class AbstractCollector {
     public abstract Communication collectFromTaskGroup();
 
     public Map<Integer, Communication> getTGCommunicationMap() {
-        return LocalTGCommunicationManager.getTaskGroupCommunicationMap();
+        return LocalTGCommunicationManager.getTaskGroupCommunicationMap(this.runScope);
     }
 
     public Communication getTGCommunication(Integer taskGroupId) {
-        return LocalTGCommunicationManager.getTaskGroupCommunication(taskGroupId);
+        return LocalTGCommunicationManager.getTaskGroupCommunication(this.runScope, taskGroupId);
     }
 
     public Communication getTaskCommunication(Integer taskId) {

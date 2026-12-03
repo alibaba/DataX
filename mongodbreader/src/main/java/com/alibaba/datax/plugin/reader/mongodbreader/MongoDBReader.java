@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.DateColumn;
@@ -26,10 +27,13 @@ import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
 import com.mongodb.MongoClient;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Created by jianying.wcj on 2015/3/19 0019.
@@ -37,6 +41,8 @@ import org.bson.types.ObjectId;
  * Modified by mingyan.zc on 2017/7/5.
  */
 public class MongoDBReader extends Reader {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MongoDBReader.class);
 
     public static class Job extends Reader.Job {
 
@@ -92,6 +98,7 @@ public class MongoDBReader extends Reader {
         private Object lowerBound = null;
         private Object upperBound = null;
         private boolean isObjectId = true;
+        private int cursorTimeoutInMs = KeyConstant.DEFAULT_CURSOR_TIMEOUT_MS;
 
         @Override
         public void startRead(RecordSender recordSender) {
@@ -120,7 +127,15 @@ public class MongoDBReader extends Reader {
                 Document queryFilter = Document.parse(query);
                 filter = new Document("$and", Arrays.asList(filter, queryFilter));
             }
-            dbCursor = col.find(filter).iterator();
+            FindIterable findIterable = col.find(filter);
+            if (this.cursorTimeoutInMs < 0) {
+                // 小于 0 表示不限制游标超时，由使用方自行保证游标会被消费完或连接被关闭
+                LOG.warn("cursorTimeoutInMs is '{} ms', cursor has no timeout.", this.cursorTimeoutInMs);
+                findIterable.noCursorTimeout(true);
+            } else {
+                findIterable.maxTime(this.cursorTimeoutInMs, TimeUnit.MILLISECONDS);
+            }
+            dbCursor = findIterable.iterator();
             while (dbCursor.hasNext()) {
                 Document item = dbCursor.next();
                 Record record = recordSender.createRecord();
@@ -201,6 +216,8 @@ public class MongoDBReader extends Reader {
             this.lowerBound = readerSliceConfig.get(KeyConstant.LOWER_BOUND);
             this.upperBound = readerSliceConfig.get(KeyConstant.UPPER_BOUND);
             this.isObjectId = readerSliceConfig.getBool(KeyConstant.IS_OBJECTID);
+            this.cursorTimeoutInMs = readerSliceConfig.getInt(KeyConstant.CURSOR_TIMEOUT_MS,
+                    KeyConstant.DEFAULT_CURSOR_TIMEOUT_MS);
         }
 
         @Override

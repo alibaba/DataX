@@ -1,6 +1,7 @@
 package com.alibaba.datax.plugin.rdbms.writer;
 
 import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
@@ -517,6 +518,13 @@ public class CommonRdbmsWriter {
                     if (null != utilDate) {
                         sqlTimestamp = new java.sql.Timestamp(
                                 utilDate.getTime());
+                        if (column instanceof DateColumn) {
+                            DateColumn dateColumn = (DateColumn) column;
+                            long nanos = dateColumn.getNanos();
+                            if (dateColumn.getSubType() == DateColumn.DateType.DATETIME && nanos != 0) {
+                                sqlTimestamp.setNanos((int) nanos);
+                            }
+                        }
                     }
                     preparedStatement.setTimestamp(columnIndex + 1, sqlTimestamp);
                     break;

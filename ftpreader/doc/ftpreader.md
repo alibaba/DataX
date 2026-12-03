@@ -22,7 +22,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 4. 支持递归读取、支持文件名过滤。
 
-5. 支持文本压缩，现有压缩格式为zip、gzip、bzip2。
+5. 支持文本压缩，现有压缩格式为gzip、bzip2。
 
 6. 多个File可以支持并发读取。
 
@@ -236,7 +236,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 * **compress**
 
-	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为zip、gzip、bzip2。 <br />
+	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为gzip、bzip2。 <br />
 
 	* 必选：否 <br />
 
@@ -320,7 +320,6 @@ boolean captureRawRecord = true;
 
 | DataX 内部类型| 远程FTP文件 数据类型    |
 | -------- | -----  |
-|
 | Long     |Long |
 | Double   |Double|
 | String   |String|

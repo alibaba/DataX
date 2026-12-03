@@ -17,6 +17,13 @@ public class CoreConstant {
 
 	public static final String DATAX_CORE_CONTAINER_JOB_ID = "core.container.job.id";
 
+	/**
+	 * 每次 job 运行的唯一标识，仅用于在同一个 JVM 内隔离各 job 的统计数据。
+	 * 与 jobId 不同：jobId 缺省全是 0，内嵌调用多个 job 时会互相覆盖。
+	 * 由 JobContainer 生成，不影响对外可见的 jobId 语义。
+	 */
+	public static final String DATAX_CORE_CONTAINER_JOB_RUNSCOPE = "core.container.job.runScope";
+
 	public static final String DATAX_CORE_CONTAINER_TRACE_ENABLE = "core.container.trace.enable";
 
 	public static final String DATAX_CORE_CONTAINER_JOB_MODE = "core.container.job.mode";

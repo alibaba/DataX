@@ -18,8 +18,6 @@
         <maven.compiler.target>8</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <neo4j-java-driver.version>4.4.9</neo4j-java-driver.version>
-        <junit4.version>4.13.2</junit4.version>
-        <test.container.version>1.17.6</test.container.version>
     </properties>
     <dependencies>
         <dependency>
@@ -41,16 +39,15 @@
             <version>${datax-project-version}</version>
         </dependency>
 
+        <!-- 集成测试：Testcontainers + JUnit5，版本由根 pom 统一管理 -->
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers</artifactId>
-            <version>${test.container.version}</version>
+            <scope>test</scope>
         </dependency>
-        <!-- Testcontainers 1.x is tightly coupled with the JUnit 4.x rule API-->
         <dependency>
-            <groupId>junit</groupId>
-            <artifactId>junit</artifactId>
-            <version>${junit4.version}</version>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

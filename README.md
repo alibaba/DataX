@@ -32,6 +32,32 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 ##### 请点击：[Quick Start](https://github.com/alibaba/DataX/blob/master/userGuid.md)
 
 
+# 版本与版本号约定
+
+DataX 的版本号由两部分组成：**大版本 + 日期小版本**。
+
+- **当前大版本是 3.0**，开源版即 DataX 3.0。大版本不是独立的 tag 或分支，而是 `master` 与下列所有日期 tag 共同所在的版本线。
+- 自 2022-05 起，**小版本以日期命名**，每个小版本对应一个 tag 和一次 Releases：
+
+  | 小版本 tag | 大版本 |
+  |---|---|
+  | `datax_v202205`、`datax_v202209`、`datax_v202210`、`datax_v202303`、`datax_v202306`、`datax_v202308`、`datax_v202309` | 3.0 |
+
+  本仓库最早的发布 tag 是 `datax_v202205`，更早的版本没有对应 tag。
+
+- 因此**不存在名为 `3.0` 的 tag，也不存在 `3.0` 分支**。要找 3.0 的代码，直接用 `master`（最新小版本）或任意一个日期 tag（指定某个小版本）。
+- **`master` 是唯一的开发分支**，不保留历史特性分支。判断版本请看 tag 与 [Releases](https://github.com/alibaba/DataX/releases)，不要用分支名判断。
+- 发布包（含全部插件依赖）从 [DataX下载地址](https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/202308/datax.tar.gz) 获取；
+  需要其它小版本时，切到对应 tag 自行构建：
+
+  ```bash
+  git fetch --tags
+  git checkout datax_v202309     # 任意日期 tag
+  mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+  ```
+
+- 各小版本的变更内容见下方 [重要版本更新说明](#重要版本更新说明)。
+
 
 # Support Data Channels 
 
@@ -41,7 +67,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 |--------------|---------------------------|:---------:|:---------:|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------:|
 | RDBMS 关系型数据库 | MySQL                           |     √      |     √      |                                       [读](https://github.com/alibaba/DataX/blob/master/mysqlreader/doc/mysqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/mysqlwriter/doc/mysqlwriter.md)                                       |
 |                    | Oracle                          |     √      |     √      |                                     [读](https://github.com/alibaba/DataX/blob/master/oraclereader/doc/oraclereader.md) 、[写](https://github.com/alibaba/DataX/blob/master/oraclewriter/doc/oraclewriter.md)                                     |
-|                    | OceanBase                       |     √      |     √      | [读](https://open.oceanbase.com/docs/community/oceanbase-database/V3.1.0/use-datax-to-full-migration-data-to-oceanbase) 、[写](https://open.oceanbase.com/docs/community/oceanbase-database/V3.1.0/use-datax-to-full-migration-data-to-oceanbase) |
+|                    | OceanBase                       |     √      |     √      | [读](https://github.com/alibaba/DataX/blob/master/oceanbasev10reader/doc/oceanbasev10reader.md) 、[写](https://github.com/alibaba/DataX/blob/master/oceanbasev10writer/doc/oceanbasev10writer.md) |
 |                    | SQLServer                       |     √      |     √      |                               [读](https://github.com/alibaba/DataX/blob/master/sqlserverreader/doc/sqlserverreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/sqlserverwriter/doc/sqlserverwriter.md)                               |
 |                    | PostgreSQL                      |     √      |     √      |                             [读](https://github.com/alibaba/DataX/blob/master/postgresqlreader/doc/postgresqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/postgresqlwriter/doc/postgresqlwriter.md)                             |
 |                    | DRDS                            |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/drdsreader/doc/drdsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/drdswriter/doc/drdswriter.md)                                         |
@@ -82,7 +108,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 
 # 阿里云DataWorks数据集成
 
-目前DataX的已有能力已经全部融和进阿里云的数据集成，并且比DataX更加高效、安全，同时数据集成具备DataX不具备的其它高级特性和功能。可以理解为数据集成是DataX的全面升级的商业化用版本，为企业可以提供稳定、可靠、安全的数据传输服务。与DataX相比，数据集成主要有以下几大突出特点：
+目前DataX的已有能力已经全部融和进阿里云的数据集成，并且比DataX更加高效、安全，同时数据集成具备DataX不具备的其它高级特性和功能。可以理解为数据集成是DataX的全面升级的商业化版本，为企业可以提供稳定、可靠、安全的数据传输服务。与DataX相比，数据集成主要有以下几大突出特点：
 
 支持实时同步：
 

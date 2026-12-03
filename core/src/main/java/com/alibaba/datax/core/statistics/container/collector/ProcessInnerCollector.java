@@ -5,13 +5,14 @@ import com.alibaba.datax.core.statistics.communication.LocalTGCommunicationManag
 
 public class ProcessInnerCollector extends AbstractCollector {
 
-    public ProcessInnerCollector(Long jobId) {
+    public ProcessInnerCollector(Long jobId, String runScope) {
+        super(runScope);
         super.setJobId(jobId);
     }
 
     @Override
     public Communication collectFromTaskGroup() {
-        return LocalTGCommunicationManager.getJobCommunication();
+        return LocalTGCommunicationManager.getJobCommunication(super.getRunScope());
     }
 
 }
