@@ -149,6 +149,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `mongodbwriter` | `MongodbWriterTlsIntegrationTest` | 真实 MongoDB + TLS：三种 `sslMode` 下 Job（切分）与 Task（写入）都能建连并正确落库，缺少证书库与非法 `sslMode` 时报参数错误 |
 | `mongodbwriter` | `MongodbTlsRoundTripIntegrationTest` | 真实 MongoDB + TLS：同一个容器上先用 `mongodbreader` 读出源集合，再把 Record 交给 `mongodbwriter` 写入目标集合，回查内容一致（验证整条 TLS 链路，而不只是单侧插件） |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
+| `ftpreader` | `FtpReaderIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpReader.Job.init/prepare/split` + `Task.startRead`，csv/text 解析、目录递归、gzip 解压、空目录报错、`privateKey`/`connectPattern` 配置校验 |
+| `ftpwriter` | `FtpWriterIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpWriter.Job.init/prepare/split` + `Task.startWrite`，text/csv 写出、csv 转义、gzip/bzip2 压缩、`truncate`/`nonConflict` 分支、`privateKey` 配置校验 |
 
 要点：
 
@@ -218,8 +220,8 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**9 个模块共 36 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j），
-其中 MongoDB 占 16 个（明文读写 6 + TLS 单侧 11 + TLS 读写端到端 2，读/写两侧各有一套 7 个 TLS 配置解析单测）。
+实测（Podman 4.3.1 / API 1.41）：**11 个模块共 56 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP），
+其中 MongoDB 19 个（明文读写 6 + TLS 单侧 11 + TLS 读写端到端 2）。
 
 #### 镜像拉取报 `unexpected EOF` 的原因与解决
 
@@ -289,8 +291,8 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 不再承担 CI 分流职责。无 Docker 时靠 `@Testcontainers(disabledWithoutDocker = true)`
 自动跳过；CI 侧另有守卫校验"集成测试不能全部被跳过"，防止假绿。
 
-本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、49 个测试类、**252 个用例全绿**，
-Wall Clock **1 分 17 秒**；其中 9 个模块 36 个集成用例 `skipped=0`。
+本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、55 个测试类、**300 个用例全绿**，
+Wall Clock **1 分 17 秒**；其中 11 个模块 56 个集成用例 `skipped=0`。
 
 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 

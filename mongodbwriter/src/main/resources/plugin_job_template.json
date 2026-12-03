@@ -13,9 +13,9 @@
         "keyStorePath": "",
         "keyStorePwd": "",
         "column": [],
-        "upsertInfo": {
-            "isUpsert": "",
-            "upsertKey": ""
+        "writeMode": {
+            "isReplace": "",
+            "replaceKey": ""
         }
     }
 }

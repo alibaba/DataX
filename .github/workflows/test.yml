@@ -58,8 +58,8 @@ jobs:
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
-          if [ "${#reports[@]}" -lt 9 ]; then
-            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 9 份（每个模块一份）"
+          if [ "${#reports[@]}" -lt 11 ]; then
+            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 11 份（每个模块一份）"
             exit 1
           fi
           if [ "$total" -eq 0 ]; then
