@@ -48,9 +48,13 @@ public class DorisReaderIntegrationTest {
 
     private static final String IMAGE = "apache/doris:all-in-one-4.1.5";
 
-    private static final int FE_HTTP_PORT = Integer.getInteger("datax.doris.port.fe.http", 8030);
-    private static final int FE_QUERY_PORT = Integer.getInteger("datax.doris.port.fe.query", 9030);
-    private static final int BE_HTTP_PORT = Integer.getInteger("datax.doris.port.be.http", 8040);
+    /**
+     * 只走 JDBC，不触碰 Stream Load 的 307 重定向，因此端口可以全部随机映射，
+     * 不会与 doriswriter（必须固定 BE 端口）抢宿主端口。
+     */
+    private static final int FE_HTTP_CONTAINER_PORT = 8030;
+    private static final int FE_QUERY_CONTAINER_PORT = 9030;
+    private static final int BE_HTTP_CONTAINER_PORT = 8040;
 
     private static final String DATABASE = "datax_it_reader";
     private static final String TABLE_ALL = "it_reader_all";
@@ -66,23 +70,33 @@ public class DorisReaderIntegrationTest {
     private static final String PASSWORD = "datax_it_reader_pwd";
 
     @Container
-    private static final GenericContainer<?> DORIS =
-            new GenericContainer<>(DockerImageName.parse(IMAGE))
-                    .withExposedPorts(FE_HTTP_PORT, FE_QUERY_PORT, BE_HTTP_PORT)
-                    // FE 会把 Stream Load 重定向到 BE 注册的 127.0.0.1:8040，
-                    // 宿主端口必须与之对齐（详见 DorisWriterIntegrationTest 的同名说明）
-                    .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withPortBindings(
-                            bind(FE_HTTP_PORT), bind(FE_QUERY_PORT), bind(BE_HTTP_PORT)))
-                    .waitingFor(Wait.forHealthcheck().withStartupTimeout(Duration.ofMinutes(5)));
+    private static final GenericContainer<?> DORIS = newContainer();
 
-    private static com.github.dockerjava.api.model.PortBinding bind(int port) {
-        return new com.github.dockerjava.api.model.PortBinding(
-                com.github.dockerjava.api.model.Ports.Binding.bindPort(port),
-                new com.github.dockerjava.api.model.ExposedPort(port));
+    private static GenericContainer<?> newContainer() {
+        GenericContainer<?> container =
+                new GenericContainer<>(DockerImageName.parse(IMAGE))
+                        .withExposedPorts(FE_HTTP_CONTAINER_PORT, FE_QUERY_CONTAINER_PORT, BE_HTTP_CONTAINER_PORT)
+                        // BE 是 C++ 进程，线程数远超默认 cgroup pids.max（Podman/CI 上常见 2048），
+                        // 不够时 BE 直接 abort：Could not create thread (error 11) Resource temporarily unavailable
+                        .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withPidsLimit(65536L))
+                        // 用 entrypoint 的 ready 日志而不是镜像 HEALTHCHECK：
+                        // Podman 4.3 不解析镜像里的 HEALTHCHECK，Wait.forHealthcheck() 在那边永远等不到
+                        .waitingFor(Wait.forLogMessage(".*cluster is ready.*", 1)
+                                .withStartupTimeout(Duration.ofMinutes(5)));
+        // 全部随机映射；用 setPortBindings 让 Testcontainers 自己下发绑定，
+        // 它启动后要轮询 inspect 里的端口映射，手工改 HostConfig 在 Podman 上会超时
+        container.setPortBindings(Arrays.asList(
+                ":" + FE_HTTP_CONTAINER_PORT,
+                ":" + FE_QUERY_CONTAINER_PORT,
+                ":" + BE_HTTP_CONTAINER_PORT));
+        return container;
     }
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
+        // 镜像 ready 只保证 BE 注册且进程活着，建表还需要 BE 上报磁盘容量，
+        // 否则 CI 上会出现 Failed to find enough backend ... hdd disks count={}
+        awaitBackendReady();
         try (Connection admin = openConnectionAsRoot();
              Statement statement = admin.createStatement()) {
             statement.execute("CREATE DATABASE IF NOT EXISTS " + DATABASE);
@@ -250,7 +264,7 @@ public class DorisReaderIntegrationTest {
     }
 
     private static String jdbcUrl(String database) {
-        return "jdbc:mysql://127.0.0.1:" + FE_QUERY_PORT + "/" + database
+        return "jdbc:mysql://127.0.0.1:" + DORIS.getMappedPort(FE_QUERY_CONTAINER_PORT) + "/" + database
                 + "?useSSL=false&allowPublicKeyRetrieval=true"
                 + "&serverTimezone=UTC&characterEncoding=utf8"
                 // DataX 默认 socketTimeout 是 172800s，容器半死时会挂到 job 超时
@@ -274,6 +288,62 @@ public class DorisReaderIntegrationTest {
         props.setProperty("useSSL", "false");
         props.setProperty("allowPublicKeyRetrieval", "true");
         return DriverManager.getConnection(jdbcUrl(database), props);
+    }
+
+    /**
+     * 等 BE 真的可用：{@code Alive} 且已经上报磁盘容量。
+     *
+     * <p>镜像的 ready 日志只保证「BE 注册且进程活着」，但建表还需要 BE 上报
+     * storage_root_path。CI 上出现过 BE 已 alive、磁盘列表却是空的情况，于是
+     * {@code CREATE TABLE} 直接失败：
+     * {@code Failed to find enough backend ... hdd disks count={}}。</p>
+     */
+    private static void awaitBackendReady() throws Exception {
+        long deadline = System.currentTimeMillis() + 180_000L;
+        String last = "(未查询到 backends)";
+        while (System.currentTimeMillis() < deadline) {
+            try (Connection connection = openConnectionAsRoot();
+                 Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("SHOW BACKENDS")) {
+                while (rs.next()) {
+                    boolean alive = rs.getBoolean("Alive");
+                    String total = rs.getString("TotalCapacity");
+                    String avail = rs.getString("AvailCapacity");
+                    last = "Alive=" + alive + " TotalCapacity=" + total + " AvailCapacity=" + avail;
+                    if (alive && hasPositiveNumber(total) && hasPositiveNumber(avail)) {
+                        return;
+                    }
+                }
+            } catch (Exception e) {
+                // FE 刚起来时 SHOW BACKENDS 偶发不可用，重试
+                last = e.getClass().getSimpleName() + ": " + e.getMessage();
+            }
+            Thread.sleep(1000L);
+        }
+        throw new AssertionError("等待 BE 上报可用磁盘超时（180s），最后一次状态：" + last);
+    }
+
+    /** 容量列形如 {@code "117.809 GB"}；只判断前缀数字是否为正。 */
+    private static boolean hasPositiveNumber(String raw) {
+        if (raw == null) {
+            return false;
+        }
+        StringBuilder numeric = new StringBuilder();
+        for (char c : raw.trim().toCharArray()) {
+            if ((c >= '0' && c <= '9') || c == '.') {
+                numeric.append(c);
+            } else {
+                break;
+            }
+        }
+        if (numeric.length() == 0) {
+            return false;
+        }
+        try {
+            return Double.parseDouble(numeric.toString()) > 0d;
+        } catch (NumberFormatException e) {
+            return false;
+        }
     }
 
     private static Map<Long, Record> indexById(List<Record> records) {

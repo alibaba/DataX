@@ -46,7 +46,10 @@ public class DorisWriterIntegrationTest {
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
-        try (Connection connection = DorisContainer.openConnection("")) {
+        // 镜像 ready 只保证 BE 注册且进程活着，建表还需要 BE 上报磁盘容量，
+        // 否则 CI 上会出现 Failed to find enough backend ... hdd disks count={}
+        DorisContainer.awaitBackendReady(DORIS);
+        try (Connection connection = DorisContainer.openConnection(DORIS, "")) {
             DorisContainer.execute(connection, "CREATE DATABASE IF NOT EXISTS " + DATABASE);
             createTable(connection, TABLE_STREAM_LOAD);
             createTable(connection, TABLE_TASK);
@@ -58,7 +61,7 @@ public class DorisWriterIntegrationTest {
         if (!DORIS.isRunning()) {
             return;
         }
-        try (Connection connection = DorisContainer.openConnection("")) {
+        try (Connection connection = DorisContainer.openConnection(DORIS, "")) {
             DorisContainer.execute(connection, "DROP DATABASE IF EXISTS " + DATABASE);
         }
     }
@@ -89,8 +92,8 @@ public class DorisWriterIntegrationTest {
             manager.close();
         }
 
-        DorisContainer.awaitCount(DATABASE, TABLE_STREAM_LOAD, 2);
-        try (Connection connection = DorisContainer.openConnection(DATABASE)) {
+        DorisContainer.awaitCount(DORIS, DATABASE, TABLE_STREAM_LOAD, 2);
+        try (Connection connection = DorisContainer.openConnection(DORIS, DATABASE)) {
             assertEquals("alice", DorisContainer.queryString(
                     connection, "SELECT name FROM " + TABLE_STREAM_LOAD + " WHERE id = 1"));
             assertEquals("bob", DorisContainer.queryString(
@@ -118,8 +121,8 @@ public class DorisWriterIntegrationTest {
             task.destroy();
         }
 
-        DorisContainer.awaitCount(DATABASE, TABLE_TASK, 3);
-        try (Connection connection = DorisContainer.openConnection(DATABASE)) {
+        DorisContainer.awaitCount(DORIS, DATABASE, TABLE_TASK, 3);
+        try (Connection connection = DorisContainer.openConnection(DORIS, DATABASE)) {
             assertEquals(3, DorisContainer.queryInt(connection, "SELECT COUNT(*) FROM " + TABLE_TASK));
             assertEquals("task-b", DorisContainer.queryString(
                     connection, "SELECT name FROM " + TABLE_TASK + " WHERE id = 11"));
@@ -265,12 +268,12 @@ public class DorisWriterIntegrationTest {
                     + "\"username\":\"" + DorisContainer.USERNAME + "\","
                     + "\"password\":\"" + DorisContainer.PASSWORD + "\","
                     + "\"column\":[\"id\",\"name\"],"
-                    + "\"loadUrl\":[\"" + DorisContainer.loadUrl() + "\"],"
+                    + "\"loadUrl\":[\"" + DorisContainer.loadUrl(DORIS) + "\"],"
                     // 关掉定时 flush：默认 30s 一次的调度线程会在断言期间再推一批
                     + "\"flushInterval\":600000,"
                     + "\"loadProps\":" + loadProps + ","
                     + "\"connection\":[{"
-                    + "\"jdbcUrl\":\"" + DorisContainer.jdbcUrl(database) + "\","
+                    + "\"jdbcUrl\":\"" + DorisContainer.jdbcUrl(DORIS, database) + "\","
                     + "\"selectedDatabase\":\"" + database + "\","
                     + "\"table\":[\"" + table + "\"]"
                     + "}]"

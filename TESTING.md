@@ -198,17 +198,32 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
   `mongo:4.4`；MongoDB 5.0+ 会在握手阶段拒绝。Writer 的库名键是 `dbName`（不是 `database`）。
 - **Neo4j**：容器启动时 `NEO4J_PLUGINS=["apoc"]` 从镜像内 `labs/` 目录安装 apoc；
   若某个镜像没有内置 apoc，动态 Label 用例会通过 `Assumptions` 自动跳过而不是失败。
-- **Doris**：用官方 `apache/doris:all-in-one-4.1.5`（FE + BE 合在单容器，自带 HEALTHCHECK，
-  FE 起来且 BE 存活后才是 healthy，因此测试里不用 sleep）。以下两点必须注意：
-  1. **端口必须固定映射**（8030/9030/8040 → 同号宿主端口）。all-in-one 镜像里 BE 把自己注册成
-     `127.0.0.1`，Stream Load 时 FE 返回 307 指向 `127.0.0.1:8040`，测试 JVM 会照着这个地址
-     再发一次 PUT；映射成随机端口就会落到宿主上不存在的服务，报
-     `Connect to 127.0.0.1:8040 failed`。端口可用 `-Ddatax.doris.port.fe.http` /
-     `-Ddatax.doris.port.fe.query` / `-Ddatax.doris.port.be.http` 覆盖，便于与本机已有 Doris 错开。
-  2. **Reader 的 `password` 必填**：`OriginalConfPretreatmentUtil` 会校验 username/password，
+- **Doris**：用官方 `apache/doris:all-in-one-4.1.5`（FE + BE 合在单容器）。以下四点必须注意：
+  1. **只有 BE 的端口需要固定，FE 的可以是随机**。all-in-one 镜像里 BE 把自己注册成
+     `127.0.0.1`，Stream Load 时 FE 返回 307，`Location` 是 `127.0.0.1:<BE 的 webserver_port>`；
+     测试 JVM 会跟随这个地址再发一次 PUT，所以**宿主端口必须等于 BE 上报的 webserver_port**。
+     FE 不被任何重定向引用，随机映射即可，测试里用 `getMappedPort` 取回。
+  2. **BE 端口按模块错开**：CI 用 `mvn -T 1C` 并行构建，`dorisreader` 与 `doriswriter` 会同时在跑。
+     两者都要固定 BE 端口，因此 reader 用 8040、writer 用 8041，避免
+     `Bind for 0.0.0.0:8040 failed: port is already allocated`。覆盖方式：
+     `-Ddatax.doris.port.be.http.writer=8042`。
+  3. **webserver_port 只能通过 `BE_CONFIG_EXTRA` 改**。BE 的 http 端口由 BE 自己心跳上报，
+     `ALTER SYSTEM MODIFY BACKEND ... SET ("http_port"=...)` 是不支持的（Doris 4.1 实测报
+     `unknown properties setting for key (http_port)`）。改 `webserver_port` 时必须同时传
+     `BE_HTTP_PORT`，否则镜像的 `health_check.sh` 还在探旧端口。
+  4. **Reader 的 `password` 必填**：`OriginalConfPretreatmentUtil` 会校验 username/password，
      root 空密码会直接抛 `REQUIRED_VALUE`，所以 Reader 用例建了一个带密码的测试用户
      （Writer 不走这条校验，用 root 空密码即可）。
-  镜像约 2.3GB（压缩），首拉较慢，CI 里预拉取超时放宽到 30 分钟、job 超时 45 分钟。
+
+  另外两处与运行环境相关的处理：
+  - **等 BE 真正可用**（`awaitBackendReady`）：镜像 ready 日志只保证「BE 注册且进程活着」，
+    建表还需要 BE 上报 `storage_root_path`。否则会看到
+    `Failed to find enough backend ... hdd disks count={}`。
+  - **放开 pids 上限**：BE 是 C++ 进程，线程数远超容器默认 cgroup `pids.max`（Podman/CI
+    上常见 2048），不够时 BE 直接 abort，日志是
+    `Check failed: st.ok() [RUNTIME_ERROR]Could not create thread. (error 11)`。
+    因此容器设了 `--pids-limit 65536`。
+  镜像约 2.3GB（压缩），首拉较慢。
 
 ### 5.3 用 Podman 代替 Docker 跑集成测试
 
