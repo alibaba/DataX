@@ -7,8 +7,11 @@ import com.alibaba.datax.plugin.rdbms.writer.Constant;
 import com.alibaba.druid.sql.parser.ParserException;
 import com.alibaba.fastjson2.JSON;
 import com.google.common.base.Strings;
+import org.apache.commons.codec.binary.Base64;
+import org.apache.http.HttpEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpPost;
+import org.apache.http.client.methods.HttpPut;
+import org.apache.http.entity.StringEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
@@ -31,6 +34,10 @@ import java.util.*;
  */
 public class DorisUtil {
     private static final Logger LOG = LoggerFactory.getLogger(DorisUtil.class);
+
+    /** FE 在 cloud 模式下把本地文件上传重定向到对象存储预签名地址时返回 307。 */
+    private static final int HTTP_TEMPORARY_REDIRECT = 307;
+    private static final int HTTP_MOVED_TEMPORARILY = 302;
 
     private DorisUtil() {}
 
@@ -149,25 +156,64 @@ public class DorisUtil {
     }
 
 
+    /**
+     * 判断当前 Doris 该使用 Stream Load 还是 COPY INTO 写入。
+     *
+     * <p>COPY INTO 只存在于存算分离（cloud / 3.0+ compute-storage decoupled）部署：它依赖
+     * 内部 stage（{@code @~}）把本地文件先传到对象存储，再由 FE 的 {@code CopyIntoAction}
+     * 调度导入。存算一体的普通 Doris 没有内部 stage，FE 里的 {@code /copy/query} 与
+     * {@code /copy/upload} 一旦被调用就会抛
+     * {@code InternalCatalog cannot be cast to CloudInternalCatalog}。</p>
+     *
+     * <p>探测点是 {@code PUT /copy/upload}：cloud 模式下 FE 会返回 307 把请求重定向到
+     * 对象存储的预签名地址；非 cloud 模式下 FE 统一返回 HTTP 200，body 里带
+     * {@code code != 0} 的异常描述。因此「307 才是 cloud」比原来的
+     * 「code == 401 才是非 cloud」可靠——后者用的是一个**不带认证**的 POST，
+     * 401（Need auth information）只说明这个接口需要鉴权，与部署形态无关，
+     * 于是任何 3.0+ 的普通 Doris 都会被误判成 copy into，写入必然失败。</p>
+     *
+     * <p>探测失败（网络异常、非预期响应）时返回 {@code true}，即回退到 Stream Load：
+     * 它在所有 Doris 版本上都能用，失败面最小。</p>
+     */
     public static boolean checkIsStreamLoad(Keys options) {
         final HttpClientBuilder httpClientBuilder = HttpClients
                 .custom()
                 .disableRedirectHandling();
         try (CloseableHttpClient httpclient = httpClientBuilder.build()) {
-            String url = getLoadHost(options) + "/copy/query";
-            HttpPost httpPost = new HttpPost(url);
-            try (CloseableHttpResponse resp = httpclient.execute(httpPost)) {
-                if (resp.getStatusLine().getStatusCode() == 200) {
-                    Map<String, Object> result = (Map<String, Object>) JSON.parse(EntityUtils.toString(resp.getEntity()));
-                    if (result != null && (int) result.get("code") == 401) {
-                        return false;
+            String url = getLoadHost(options) + "/copy/upload";
+            HttpPut httpPut = new HttpPut(url);
+            httpPut.setHeader("fileName", "datax_probe_" + System.currentTimeMillis());
+            httpPut.setHeader("Authorization", basicAuth(options.getUsername(), options.getPassword()));
+            httpPut.setEntity(new StringEntity("", StandardCharsets.UTF_8));
+            try (CloseableHttpResponse resp = httpclient.execute(httpPut)) {
+                int status = resp.getStatusLine().getStatusCode();
+                if (status == HTTP_TEMPORARY_REDIRECT || status == HTTP_MOVED_TEMPORARILY) {
+                    // 能够拿到对象存储的预签名地址 => cloud 模式，走 COPY INTO
+                    return false;
+                }
+                if (status == 200) {
+                    HttpEntity entity = resp.getEntity();
+                    if (entity != null) {
+                        Map<String, Object> result = (Map<String, Object>) JSON.parse(
+                                EntityUtils.toString(entity, StandardCharsets.UTF_8));
+                        Object code = result == null ? null : result.get("code");
+                        // 非 cloud：{"msg":"success","code":0,"data":{"code":"1","exception":...}}
+                        // 认证失败等异常：code 为字符串 "1"；能判定的只有「copy 接口不可用」
+                        if (code != null && !"0".equals(String.valueOf(code))) {
+                            return true;
+                        }
                     }
                 }
             }
-        } catch (IOException e) {
-            e.printStackTrace();
+        } catch (Exception e) {
+            LOG.warn("Failed to detect whether Doris runs in cloud mode, fall back to stream load.", e);
         }
         return true;
+    }
+
+    private static String basicAuth(String username, String password) {
+        String auth = username + ":" + (password == null ? "" : password);
+        return "Basic " + Base64.encodeBase64String(auth.getBytes(StandardCharsets.UTF_8));
     }
 
 
