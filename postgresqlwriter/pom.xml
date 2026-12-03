@@ -43,7 +43,7 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
-			<version>42.3.3</version>
+			<version>42.7.12</version>
 		</dependency>
 
 		<!-- Stage-2 集成测试：Testcontainers + Mockito（版本统一由根 pom 管理） -->
