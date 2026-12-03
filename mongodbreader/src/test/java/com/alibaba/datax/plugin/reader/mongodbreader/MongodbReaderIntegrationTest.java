@@ -137,10 +137,13 @@ public class MongodbReaderIntegrationTest {
         // 数组类型按 column 配置的 splitter 拼成字符串
         assertEquals(Column.Type.STRING, alice.getColumn(6).getType());
         assertEquals("a,b,c", alice.getColumn(6).asString());
-        // 嵌入文档整体按字符串下发（driver 3.2.2 的 Document#toString 形式）
+        // 嵌入文档整体按字符串下发，形态是 Document#toJson() 的扩展 JSON
         assertEquals(Column.Type.STRING, alice.getColumn(7).getType());
-        assertTrue(alice.getColumn(7).asString().contains("city=SH"),
-                "嵌入文档应包含 city=SH，实际为: " + alice.getColumn(7).asString());
+        Document meta = Document.parse(alice.getColumn(7).asString());
+        assertEquals("SH", meta.getString("city"),
+                "嵌入文档应按扩展 JSON 下发，实际为: " + alice.getColumn(7).asString());
+        assertEquals(3, ((Number) meta.get("level")).intValue(),
+                "嵌入文档的数值字段不应被转成字符串，实际为: " + alice.getColumn(7).asString());
         // "document" 类型 + 点号列名可取出嵌套字段
         assertEquals("SH", alice.getColumn(8).asString());
 
