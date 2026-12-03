@@ -146,6 +146,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `mongodbreader` | `MongodbReaderIntegrationTest` | 真实 MongoDB：全类型读取、`query` 过滤、`split` 分片（collStats/splitVector）后读取并集不重不漏 |
 | `mongodbwriter` | `MongodbWriterIntegrationTest` | 真实 MongoDB：全类型写入、`writeMode.isReplace` upsert、`preSql=drop` |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
+| `ftpreader` | `FtpReaderIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpReader.Job.init/prepare/split` + `Task.startRead`，csv/text 解析、目录递归、gzip 解压、空目录报错、`privateKey`/`connectPattern` 配置校验 |
+| `ftpwriter` | `FtpWriterIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpWriter.Job.init/prepare/split` + `Task.startWrite`，text/csv 写出、csv 转义、gzip/bzip2 压缩、`truncate`/`nonConflict` 分支、`privateKey` 配置校验 |
 
 要点：
 
@@ -208,7 +210,7 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**9 个模块共 23 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j）。
+实测（Podman 4.3.1 / API 1.41）：**11 个模块共 43 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP）。
 
 #### 镜像拉取报 `unexpected EOF` 的原因与解决
 
@@ -260,8 +262,8 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 不再承担 CI 分流职责。无 Docker 时靠 `@Testcontainers(disabledWithoutDocker = true)`
 自动跳过；CI 侧另有守卫校验"集成测试不能全部被跳过"，防止假绿。
 
-本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、48 个测试类、**250 个用例全绿**，
-Wall Clock **1 分 17 秒**；其中 9 个模块 23 个集成用例 `skipped=0`。
+本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、54 个测试类、**298 个用例全绿**，
+Wall Clock **1 分 17 秒**；其中 11 个模块 43 个集成用例 `skipped=0`。
 
 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 
