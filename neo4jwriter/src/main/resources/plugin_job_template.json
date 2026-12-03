@@ -9,7 +9,6 @@
   "properties": [
     {
       "name": "pbool",
-      //type 忽略大小写
       "type": "BOOLEAN"
     },
     {

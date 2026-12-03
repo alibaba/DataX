@@ -88,7 +88,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                     }
                 },
                 "writer": {
-                    "name": "ftpWriter",
+                    "name": "ftpwriter",
                     "parameter": {
                         "path": "/home/hanfa.shf/ftpReaderTest/result",
                         "fileName": "shihf",
@@ -242,7 +242,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 	* 描述：文本文件中无法使用标准字符串定义null(空指针)，DataX提供nullFormat定义哪些字符串可以表示为null。<br />
 
-		 例如如果用户配置: nullFormat:"\N"，那么如果源头数据是"\N"，DataX视作null字段。
+		 例如如果用户配置: nullFormat:"\\N"，那么如果源头数据是"\N"，DataX视作null字段。
 
  	* 必选：否 <br />
 
