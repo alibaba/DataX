@@ -1,0 +1,90 @@
+name: Tests
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+# PR 上的新提交取消上一次未完成的运行，节省 CI 资源；
+# master 的 push 不取消，保留每次合并的完整验证记录。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # 单 job 完成：88 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
+  #
+  # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
+  # - mvn test 不带 -pl 即覆盖全部 88 个模块，编译错误无处可藏；
+  # - mvn test 天然包含 compile 与 test-compile，无需单独的编译 job；
+  # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
+  #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
+  #   静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）在模块间天然隔离；
+  # - 单次运行只占 1 个并发槽，排队概率最低（此前 11 个 job 要占 11 个）；
+  # - job 名字固定为 Tests，可直接作为分支保护唯一的 required check。
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      - name: Verify Docker is available
+        run: docker version && docker info
+
+      - name: Build and test all modules
+        run: mvn -B -T 1C clean test
+
+      # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
+      # 于是可能出现"全部跳过但构建绿色"的假绿。这里显式校验集成测试真的执行过。
+      - name: Fail if integration tests were skipped
+        run: |
+          set -euo pipefail
+          mapfile -t reports < <(find . -name 'TEST-*IntegrationTest.xml' -path '*surefire-reports*')
+          if [ ${#reports[@]} -eq 0 ]; then
+            echo "::error::没有找到任何集成测试报告（TEST-*IntegrationTest.xml），集成测试未执行"
+            exit 1
+          fi
+          total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
+          skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
+          echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
+          if [ "${#reports[@]}" -lt 11 ]; then
+            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 11 份（每个模块一份）"
+            exit 1
+          fi
+          if [ "$total" -eq 0 ]; then
+            echo "::error::没有执行任何集成测试用例"
+            exit 1
+          fi
+          if [ "$skipped" -eq "$total" ]; then
+            echo "::error::全部 $total 个集成测试都被跳过：Testcontainers 未连上 Docker（或 Docker API 版本过低）"
+            exit 1
+          fi
+
+      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: '**/target/surefire-reports/'
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload container logs
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: container-logs
+          path: '**/target/testcontainers/'
+          if-no-files-found: ignore
+          retention-days: 7

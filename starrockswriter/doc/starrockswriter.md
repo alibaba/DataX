@@ -119,7 +119,9 @@ StarRocksWriter 插件实现了写入数据到 StarRocks 主库的目的表的�
 
 * **loadUrl**
 
-	* 描述：StarRocks FE的地址用于Streamload，可以为多个fe地址，`fe_ip:fe_http_port`。
+	* 描述：StarRocks FE的地址用于Streamload，可以为多个fe地址，格式为 `[http://|https://]fe_ip:fe_http_port`。不写协议时默认使用 `http://`，与旧配置兼容；如 FE 开启了 HTTPS，可写成 `https://fe_host:fe_https_port`，例如 `["https://fe1.example.com:8443", "https://fe2.example.com:8443"]`。
+
+	* HTTPS 证书要求：DataX 使用 JVM 默认的 truststore 校验 FE 证书。若使用自签或私有 CA 签发的证书，需将 CA 证书导入 truststore，或通过 `-Djavax.net.ssl.trustStore=<path>` 和 `-Djavax.net.ssl.trustStorePassword=<password>` 指定；同时会校验主机名，证书的 SAN 必须包含 `loadUrl` 中填写的域名或 IP。
 
 	* 必选：是 <br />
 

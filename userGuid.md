@@ -175,6 +175,38 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     读写失败总数                    :                   0
     ```
 
+# 日志语言 / Log language
+
+DataX 的日志与错误提示默认是中文（`zh_CN`）。如果希望输出英文，任选一种方式：
+
+**方式一：启动时加系统属性**（推荐，不用改 job.json）
+
+``` shell
+$ python datax.py --jvm="-Ddatax.locale=en_US" ./your_job.json
+```
+
+**方式二：在 job.json 里配置**
+
+``` json
+{
+    "common": {
+        "column": {
+            "locale": "en_US"
+        }
+    },
+    "job": { ... }
+}
+```
+
+两者的优先级是 `-Ddatax.locale` > `job.json` 里的 `common.column.locale` > 内置默认 `zh_CN`。
+
+可用的 locale 取决于各模块的 `LocalStrings_*.properties` 资源，目前框架层提供
+`en_US` / `ja_JP` / `zh_CN` / `zh_HK` / `zh_TW`；插件未提供对应 locale 时会逐级回退
+（例如 `zh_TW` → `zh_HK` → `zh_CN` → 基础 `LocalStrings.properties`）。
+
+> 注：部分插件（如 `hdfsreader`、`mysqlreader` 等）的错误码描述尚未接入 i18n，
+> 这些提示在任何 locale 下都是中文。
+
 # Contact us
 
 Google Groups: [DataX-user](https://github.com/alibaba/DataX)

@@ -228,7 +228,8 @@ public class CommonRdbmsReader {
         }
 
         public void destroy(Configuration originalConfig) {
-            // do nothing
+            // task 线程退出前释放 rsExecutors，避免线程池与 worker 互相引用而无法回收
+            DBUtil.releaseRsExecutor();
         }
         
         protected Record transportOneRecord(RecordSender recordSender, ResultSet rs, 

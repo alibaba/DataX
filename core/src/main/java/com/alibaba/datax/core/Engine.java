@@ -33,6 +33,11 @@ import java.util.regex.Pattern;
  */
 public class Engine {
     private static final Logger LOG = LoggerFactory.getLogger(Engine.class);
+    private static MessageSource messageSource() {
+        // 懒加载：bundle 不能在静态初始化阶段就绑定，否则
+        // Engine 里的 MessageSource.init() 还没跑，locale 就被冻结成 JVM 默认值。
+        return MessageSource.loadResourceBundle(Engine.class);
+    }
 
     private static String RUNTIME_MODE;
 
@@ -149,7 +154,8 @@ public class Engine {
         boolean isStandAloneMode = "standalone".equalsIgnoreCase(RUNTIME_MODE);
         if (!isStandAloneMode && jobId == -1) {
             // 如果不是 standalone 模式，那么 jobId 一定不能为-1
-            throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR, "非 standalone 模式必须在 URL 中提供有效的 jobId.");
+            throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
+                    messageSource().message("engine.config_error_jobid"));
         }
         configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_ID, jobId);
 
@@ -201,7 +207,8 @@ public class Engine {
             Engine.entry(args);
         } catch (Throwable e) {
             exitCode = 1;
-            LOG.error("\n\n经DataX智能分析,该任务最可能的错误原因是:\n" + ExceptionTracker.trace(e));
+            LOG.error(messageSource().message("engine.exception_trace",
+                    ExceptionTracker.trace(e)));
 
             if (e instanceof DataXException) {
                 DataXException tempException = (DataXException) e;

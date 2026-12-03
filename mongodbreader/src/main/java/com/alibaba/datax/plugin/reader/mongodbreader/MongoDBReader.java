@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.DateColumn;
@@ -26,10 +27,13 @@ import com.google.common.base.Joiner;
 import com.google.common.base.Strings;
 import com.mongodb.MongoClient;
 import com.mongodb.client.MongoCollection;
+import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCursor;
 import com.mongodb.client.MongoDatabase;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Created by jianying.wcj on 2015/3/19 0019.
@@ -37,6 +41,8 @@ import org.bson.types.ObjectId;
  * Modified by mingyan.zc on 2017/7/5.
  */
 public class MongoDBReader extends Reader {
+
+    private static final Logger LOG = LoggerFactory.getLogger(MongoDBReader.class);
 
     public static class Job extends Reader.Job {
 
@@ -59,11 +65,7 @@ public class MongoDBReader extends Reader {
             this.password = originalConfig.getString(KeyConstant.MONGO_USER_PASSWORD, originalConfig.getString(KeyConstant.MONGO_PASSWORD));
             String database =  originalConfig.getString(KeyConstant.MONGO_DB_NAME, originalConfig.getString(KeyConstant.MONGO_DATABASE));
             String authDb =  originalConfig.getString(KeyConstant.MONGO_AUTHDB, database);
-            if(!Strings.isNullOrEmpty(this.userName) && !Strings.isNullOrEmpty(this.password)) {
-                this.mongoClient = MongoUtil.initCredentialMongoClient(originalConfig,userName,password,authDb);
-            } else {
-                this.mongoClient = MongoUtil.initMongoClient(originalConfig);
-            }
+            this.mongoClient = MongoUtil.createMongoClient(this.originalConfig, userName, password, authDb);
         }
 
         @Override
@@ -92,6 +94,7 @@ public class MongoDBReader extends Reader {
         private Object lowerBound = null;
         private Object upperBound = null;
         private boolean isObjectId = true;
+        private int cursorTimeoutInMs = KeyConstant.DEFAULT_CURSOR_TIMEOUT_MS;
 
         @Override
         public void startRead(RecordSender recordSender) {
@@ -120,7 +123,15 @@ public class MongoDBReader extends Reader {
                 Document queryFilter = Document.parse(query);
                 filter = new Document("$and", Arrays.asList(filter, queryFilter));
             }
-            dbCursor = col.find(filter).iterator();
+            FindIterable findIterable = col.find(filter);
+            if (this.cursorTimeoutInMs < 0) {
+                // 小于 0 表示不限制游标超时，由使用方自行保证游标会被消费完或连接被关闭
+                LOG.warn("cursorTimeoutInMs is '{} ms', cursor has no timeout.", this.cursorTimeoutInMs);
+                findIterable.noCursorTimeout(true);
+            } else {
+                findIterable.maxTime(this.cursorTimeoutInMs, TimeUnit.MILLISECONDS);
+            }
+            dbCursor = findIterable.iterator();
             while (dbCursor.hasNext()) {
                 Document item = dbCursor.next();
                 Record record = recordSender.createRecord();
@@ -162,6 +173,8 @@ public class MongoDBReader extends Reader {
                         record.addColumn(new LongColumn((Integer) tempCol));
                     }else if (tempCol instanceof Long) {
                         record.addColumn(new LongColumn((Long) tempCol));
+                    }else if (tempCol instanceof Document) {//兼容document数据类型
+                        record.addColumn(new StringColumn(((Document) tempCol).toJson()));
                     } else {
                         if(KeyConstant.isArrayType(column.getString(KeyConstant.COLUMN_TYPE))) {
                             String splitter = column.getString(KeyConstant.COLUMN_SPLITTER);
@@ -189,18 +202,15 @@ public class MongoDBReader extends Reader {
             this.password = readerSliceConfig.getString(KeyConstant.MONGO_USER_PASSWORD, readerSliceConfig.getString(KeyConstant.MONGO_PASSWORD));
             this.database = readerSliceConfig.getString(KeyConstant.MONGO_DB_NAME, readerSliceConfig.getString(KeyConstant.MONGO_DATABASE));
             this.authDb = readerSliceConfig.getString(KeyConstant.MONGO_AUTHDB, this.database);
-            if(!Strings.isNullOrEmpty(userName) && !Strings.isNullOrEmpty(password)) {
-                mongoClient = MongoUtil.initCredentialMongoClient(readerSliceConfig,userName,password,authDb);
-            } else {
-                mongoClient = MongoUtil.initMongoClient(readerSliceConfig);
-            }
-
+            this.mongoClient = MongoUtil.createMongoClient(this.readerSliceConfig, userName, password, authDb);
             this.collection = readerSliceConfig.getString(KeyConstant.MONGO_COLLECTION_NAME);
             this.query = readerSliceConfig.getString(KeyConstant.MONGO_QUERY);
             this.mongodbColumnMeta = JSON.parseArray(readerSliceConfig.getString(KeyConstant.MONGO_COLUMN));
             this.lowerBound = readerSliceConfig.get(KeyConstant.LOWER_BOUND);
             this.upperBound = readerSliceConfig.get(KeyConstant.UPPER_BOUND);
             this.isObjectId = readerSliceConfig.getBool(KeyConstant.IS_OBJECTID);
+            this.cursorTimeoutInMs = readerSliceConfig.getInt(KeyConstant.CURSOR_TIMEOUT_MS,
+                    KeyConstant.DEFAULT_CURSOR_TIMEOUT_MS);
         }
 
         @Override
