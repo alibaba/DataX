@@ -55,8 +55,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@code ClassCastException: java.util.Date cannot be cast to java.time.LocalDate}。
  * Writer 在 {@code case DATE} 里做了 epoch-millis → {@code LocalDate} 的折算，本类即验证该行为。</p>
  *
- * <p><b>关于容器内存</b>：镜像内 {@code conf/datanode-env.sh} 无条件调用 {@code calculate_memory_sizes()}，
- * 会按宿主机 {@code free -m} 的一半推算堆大小，环境变量 {@code MEMORY_SIZE} 实际不生效。</p>
+ * <p><b>关于容器内存</b>：IoTDB 镜像的 {@code conf/datanode-env.sh:22} 写死了
+ * {@code MEMORY_SIZE=}，会把同名环境变量无条件清空，因此 {@code withEnv("MEMORY_SIZE", ...)}
+ * 不生效，容器会按宿主机内存拉起 12GB 堆。本测试在启动命令里把该行改写为
+ * {@link #CONTAINER_MEMORY} 后再拉起，避免在内存较小的运行器上因堆过大而失败。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("IoTDB Writer 真实数据库集成测试")
@@ -66,6 +68,11 @@ public class IoTDBWriterIntegrationTest {
     private static final String IMAGE = "apache/iotdb:1.3.3-standalone";
     /** IoTDB 原生 session 的 Thrift 端口（非 JDBC） */
     private static final int THRIFT_PORT = 6667;
+    /**
+     * 容器堆大小。镜像 {@code conf/datanode-env.sh:22} 写死了 {@code MEMORY_SIZE=}，
+     * 会把同名环境变量无条件清空，仅靠 {@code withEnv} 不生效；启动前需要改写该行。
+     */
+    private static final String CONTAINER_MEMORY = "512M";
 
     private static final String DATABASE = "root.it_writer";
     private static final String USERNAME = "root";
@@ -85,6 +92,11 @@ public class IoTDBWriterIntegrationTest {
     private static final GenericContainer<?> IOTDB =
             new GenericContainer<>(DockerImageName.parse(IMAGE))
                     .withExposedPorts(THRIFT_PORT)
+                    // 镜像的 conf/datanode-env.sh 里有一行写死的 MEMORY_SIZE=，会把同名环境变量清空，
+                    // 导致容器按宿主机内存拉起 12GB 堆。这里把它改写成固定值再启动。
+                    .withCommand("bash", "-c",
+                            "sed -i 's/^MEMORY_SIZE=$/MEMORY_SIZE=" + CONTAINER_MEMORY + "/' /iotdb/conf/datanode-env.sh"
+                                    + " && exec /iotdb/sbin/entrypoint.sh all")
                     .waitingFor(Wait.forLogMessage(".*Congratulations, IoTDB DataNode is set up successfully.*", 1)
                             .withStartupTimeout(Duration.ofMinutes(3)));
 
