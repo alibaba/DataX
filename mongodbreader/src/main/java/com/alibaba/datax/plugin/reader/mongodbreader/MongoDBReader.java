@@ -5,6 +5,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 import com.alibaba.datax.common.element.BoolColumn;
@@ -178,13 +179,17 @@ public class MongoDBReader extends Reader {
                     } else {
                         if(KeyConstant.isArrayType(column.getString(KeyConstant.COLUMN_TYPE))) {
                             String splitter = column.getString(KeyConstant.COLUMN_SPLITTER);
-                            if(Strings.isNullOrEmpty(splitter)) {
+                            ArrayList array = (ArrayList)tempCol;
+                            if (containsDocument(array)) {
+                                // 元素是文档时 join(splitter) 会拼出 Document{{a=1}},Document{{b=2}}
+                                // 这种既不是合法 JSON、也无法再拆回数组的字符串，改按扩展 JSON 下发。
+                                // 该分支不使用 splitter，因此不再强制要求配置它。
+                                record.addColumn(new StringColumn(com.mongodb.util.JSON.serialize(array)));
+                            } else if(Strings.isNullOrEmpty(splitter)) {
                                 throw DataXException.asDataXException(MongoDBReaderErrorCode.ILLEGAL_VALUE,
                                     MongoDBReaderErrorCode.ILLEGAL_VALUE.getDescription());
                             } else {
-                                ArrayList array = (ArrayList)tempCol;
-                                String tempArrayStr = Joiner.on(splitter).join(array);
-                                record.addColumn(new StringColumn(tempArrayStr));
+                                record.addColumn(new StringColumn(Joiner.on(splitter).join(array)));
                             }
                         } else {
                             record.addColumn(new StringColumn(docValueToJson(tempCol)));
@@ -238,6 +243,25 @@ public class MongoDBReader extends Reader {
                 return ((org.bson.BsonDocument) value).toJson();
             }
             return value.toString();
+        }
+
+        /**
+         * 判断数组里是否含文档元素。
+         *
+         * <p>纯标量数组（例如 {@code ["a","b","c"]}）继续按 {@code splitter} 拼接，
+         * 行为与本改动前一致；只要出现文档元素，拼接结果就不能再被下游当作
+         * JSON 数组解析，因此改走扩展 JSON。</p>
+         */
+        private boolean containsDocument(List<?> array) {
+            for (Object element : array) {
+                if (element instanceof Document || element instanceof org.bson.BsonDocument) {
+                    return true;
+                }
+                if (element instanceof Map) {
+                    return true;
+                }
+            }
+            return false;
         }
 
     }

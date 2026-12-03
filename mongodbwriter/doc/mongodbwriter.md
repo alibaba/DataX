@@ -152,7 +152,7 @@ MongoDBWriter通过Datax框架获取Reader生成的数据，然后将Datax支持
 * column：MongoDB的文档列名。【必填】
 * name：Column的名字。【必填】
 * type：Column的类型。【必填】。可选 `string`/`int`/`long`/`double`/`bool`/`bytes`/`date`/`array`/`objectid`/`json`。
-  - `json`：把该列的值按 JSON 解析后写入（要求源端给出的是**合法 JSON**）。注意 `mongodbreader` 的 `document` 类型下发的是 `Document{{...}}` 这种调试字符串，**不能直接喂给 `json`**
+  - `json`：把该列的值按 JSON 解析后写入（要求源端给出的是**合法 JSON**）。`mongodbreader` 的 `document` / 含文档元素的 `document.array` 下发的都是扩展 JSON（`$oid` / `$date` 这类包袋会被还原成 ObjectId / Date），可以直接喂给 `json`。
   - `objectid`：按 ObjectId 写入
   - 其它类型按字符串写入，不会被解析成子文档
 * splitter：特殊分隔符，当且仅当要处理的字符串要用分隔符分隔为字符数组时，才使用这个参数，通过这个参数指定的分隔符，将字符串分隔存储到MongoDB的数组中。【选填】

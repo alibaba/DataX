@@ -147,10 +147,12 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 * column：MongoDB的文档列名。【必填】
 * name：Column的名字。【必填】
 * type：Column的类型。【选填】。可选 `string`/`int`/`long`/`double`/`bool`/`bytes`/`date`/`array`/`document`/`document.array`。
-  - `document`：嵌套文档会以字符串形式读入，形态是 bson `Document#toString()` 的结果（例如 `Document{{name=张, age=25}}`），**不是合法 JSON**
-  - `document.array`：内嵌文档数组，按 `splitter` 拼接为字符串
-  - 如下游需要 JSON，建议把嵌套字段拆成叶子路径（`meta.city`）分别取标量，而不是取整个 `document`
-* splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。【选填】
+  - `document`：嵌套文档整体作为一个字符串列读入，形态是扩展 JSON（例如 `{ "name" : "张", "age" : 25 }`），**是合法 JSON**，可以被 `mongodbwriter` 的 `json` 类型直接写回。
+  - `document.array`：内嵌文档数组。与 `array` **行为完全相同**（两者都在 `KeyConstant.isArrayType` 里判定为数组），区别只在于语义：标记这列装的是子文档数组。
+    - 元素全是标量时，按 `splitter` 拼成字符串（与本选项无关，与 `array` 一致）。
+    - 元素含文档时，忽略 `splitter`，整列按扩展 JSON 数组下发（例如 `[ { "city" : "SH" }, { "city" : "BJ" } ]`），不会再出现 `Document{{...}}` 这种非 JSON 调试字符串。此时可以不配 `splitter`。
+  - 若下游只需要某个叶子字段，用点号路径（如 `meta.city`）配 `document` 单独取一列，比取整个 `document` 再拆 JSON 更省事。
+* splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。列值为子文档数组时不使用该参数。【选填】
 * query: MongoDB的额外查询条件。【选填】
 
 #### 5 类型转换
@@ -163,6 +165,8 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 | Date     | date  |
 | Boolean  | boolean |
 | Bytes    | bytes |
+
+嵌套文档（`document`）与子文档数组（`document.array`）同样落在 DataX 的 `String` 列上，内容为扩展 JSON 字符串。
 
 
 #### 6 TLS 证书准备（sslMode 相关）
