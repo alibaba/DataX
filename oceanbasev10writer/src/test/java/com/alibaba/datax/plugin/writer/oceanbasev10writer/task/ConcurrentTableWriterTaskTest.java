@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.writer.oceanbasev10writer.task;
 
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.Config;
@@ -16,11 +17,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -84,6 +87,43 @@ class ConcurrentTableWriterTaskTest {
         writer.addBatchRecords(batch);
         assertWorkerFailure(producer.submit(task::waitTaskFinish), failure);
         assertEquals(0, writer.getFinishTaskCount());
+    }
+
+    @Test
+    void failedWorkerWakesWriterWaitingForMoreInput() throws Exception {
+        startJdbcWorker();
+        ReflectionTestUtils.setField(task, "groupInsertValues", new HashMap<>());
+        ReflectionTestUtils.setField(task, "batchSize", 1);
+        ReflectionTestUtils.setField(task, "columnNumber", 1);
+        when(batch.get(0).getColumnNumber()).thenReturn(1);
+        CountDownLatch waitingForInput = new CountDownLatch(1);
+        CountDownLatch readerFinished = new CountDownLatch(1);
+        RecordReceiver receiver = mock(RecordReceiver.class);
+        when(receiver.getFromReader()).thenReturn(batch.get(0)).thenAnswer(call -> {
+            waitingForInput.countDown();
+            try {
+                readerFinished.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException("input interrupted", e);
+            }
+            return null;
+        });
+        RuntimeException failure = new IndexOutOfBoundsException("column index 5");
+        doAnswer(call -> {
+            assertTrue(waitingForInput.await(5, TimeUnit.SECONDS));
+            throw failure;
+        }).when(task).doOneInsert(connection, batch);
+
+        try {
+            Future<?> result = producer.submit(() -> {
+                try (MockedStatic<ColumnMetaCache> ignored = mockStatic(ColumnMetaCache.class)) {
+                    task.startWriteWithConnection(receiver, null, connection);
+                }
+            });
+            assertWorkerFailure(result, failure);
+        } finally {
+            readerFinished.countDown();
+        }
     }
 
     @Test

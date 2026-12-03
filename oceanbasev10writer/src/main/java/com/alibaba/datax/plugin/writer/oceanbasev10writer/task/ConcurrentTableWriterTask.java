@@ -33,7 +33,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
@@ -66,7 +65,9 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
     private ConcurrentTableWriter concurrentWriter = null;
     private AbstractConnHolder connHolder;
     private volatile boolean allTaskInQueue;
-    private final AtomicReference<Throwable> firstFailure = new AtomicReference<>();
+    private volatile Throwable firstFailure;
+    private final Object receiveLock = new Object();
+    private Thread receivingThread;
     private Lock lock = new ReentrantLock();
     private Condition condition = lock.newCondition();
     private long startTime;
@@ -208,7 +209,7 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
         try {
             Record record;
             startTime = System.currentTimeMillis();
-            while ((record = recordReceiver.getFromReader()) != null) {
+            while ((record = receiveRecord(recordReceiver)) != null) {
                 checkWorkerFailure();
                 if (record.getColumnNumber() != this.columnNumber) {
                     // 源头读取字段列数与目的表字段写入列数不相等，直接报错
@@ -230,6 +231,28 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
                     DBUtilErrorCode.WRITE_DATA_ERROR, e);
         } finally {
             DBUtil.closeDBResources(null, null, connection);
+        }
+    }
+
+    private Record receiveRecord(RecordReceiver receiver) {
+        synchronized (receiveLock) {
+            checkWorkerFailure();
+            receivingThread = Thread.currentThread();
+        }
+        try {
+            return receiver.getFromReader();
+        } catch (RuntimeException e) {
+            // The channel can wrap the wake-up interrupt in its own exception.
+            checkWorkerFailure();
+            throw e;
+        } finally {
+            synchronized (receiveLock) {
+                receivingThread = null;
+                if (firstFailure != null) {
+                    // A buffered read may return without consuming our interrupt.
+                    Thread.interrupted();
+                }
+            }
         }
     }
 
@@ -355,14 +378,21 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
     }
 
     void reportWorkerFailure(Throwable failure) {
-        if (firstFailure.compareAndSet(null, failure)) {
-            concurrentWriter.stopWorkers();
-            singalTaskFinish();
+        synchronized (receiveLock) {
+            if (firstFailure != null) {
+                return;
+            }
+            firstFailure = failure;
+            if (receivingThread != null) {
+                receivingThread.interrupt();
+            }
         }
+        concurrentWriter.stopWorkers();
+        singalTaskFinish();
     }
 
     private void checkWorkerFailure() {
-        Throwable failure = firstFailure.get();
+        Throwable failure = firstFailure;
         if (failure != null) {
             throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, failure);
         }
