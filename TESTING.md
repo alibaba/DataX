@@ -150,7 +150,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `mongodbwriter` | `MongodbTlsRoundTripIntegrationTest` | 真实 MongoDB + TLS：同一个容器上先用 `mongodbreader` 读出源集合，再把 Record 交给 `mongodbwriter` 写入目标集合，回查内容一致（验证整条 TLS 链路，而不只是单侧插件） |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
 | `dorisreader` | `DorisReaderIntegrationTest` | 真实 Doris 4.1（all-in-one 镜像）：全表读取、`where` 过滤、`splitPk` 切分后各分片并集不重不漏 |
-| `doriswriter` | `DorisWriterIntegrationTest` | 真实 Doris 4.1：Stream Load 分支判定、`DorisWriterManager` 写入落库、`DorisWriter.Task.startWrite` 端到端、CSV/JSON 行编码器 |
+| `iotdbreader` | `IoTDBReaderIntegrationTest` | 真实 IoTDB 1.3.3（`apache/iotdb:1.3.3-standalone`，原生 session/Thrift 6667）：全类型列映射（BOOLEAN/INT32/INT64/FLOAT/DOUBLE/TEXT + DATE）、`where` 过滤、`querySqls` 并行切分后并集不重不漏、不存在的 device 返回空集 |
+| `iotdbwriter` | `IoTDBWriterIntegrationTest` | 真实 IoTDB 1.3.3：全类型下发、`batchSize` 分批提交、NULL 列、DATE 列（epoch millis → `LocalDate`）、`preSql` 在 `Task.prepare` 阶段生效（严格脏数据收集器） |
 | `ftpreader` | `FtpReaderIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpReader.Job.init/prepare/split` + `Task.startRead`，csv/text 解析、目录递归、gzip 解压、空目录报错、`privateKey`/`connectPattern` 配置校验 |
 | `ftpwriter` | `FtpWriterIntegrationTest` | 真实 vsftpd 与 OpenSSH sftp：`FtpWriter.Job.init/prepare/split` + `Task.startWrite`，text/csv 写出、csv 转义、gzip/bzip2 压缩、`truncate`/`nonConflict` 分支、`privateKey` 配置校验 |
 
@@ -248,10 +249,10 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**13 个模块共 62 个用例全部真实拉起容器并通过**
-（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP/Doris）。其中 MongoDB 19 个
+实测（Podman 4.3.1 / API 1.41）：**15 个模块共 74 个用例全部真实拉起容器并通过**
+（MySQL/PG/TDengine/MongoDB/Neo4j/FTP/SFTP/Doris/IoTDB）。其中 MongoDB 19 个
 （明文读写 6 + TLS 单侧 11 + TLS 读写端到端 2），Doris 6 个（`dorisreader` / `doriswriter`
-各 3 个，单独跑与 `mvn -T 1C` 并行跑下均全绿）。
+各 3 个），IoTDB 12 个（`iotdbreader` 5 个 / `iotdbwriter` 7 个）。
 
 Podman 4.3 有两点与 Docker 不同，Doris 用例已针对性处理：
 - 不解析镜像里的 `HEALTHCHECK`（`inspect` 的 `Config.Healthcheck` 为 null），
@@ -311,11 +312,11 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 
 | Job | 命令 | 典型耗时 | 作用 |
 | --- | --- | --- | --- |
-| `Tests`（唯一 job） | `mvn -B -T 1C clean test` | ~1–3 分钟 | 88 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑） |
+| `Tests`（唯一 job） | `mvn -B -T 1C clean test` | ~1–3 分钟 | 86 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑） |
 
 **为什么只有一个 job**：
 
-- `mvn test` 不带 `-pl` 就覆盖全部 88 个模块，编译错误无处可藏；且 `test` 天然包含
+- `mvn test` 不带 `-pl` 就覆盖全部 86 个模块，编译错误无处可藏；且 `test` 天然包含
   `compile` / `test-compile`，不需要单独的编译 job。
 - `-T 1C` 按 CPU 核数并行构建模块依赖图；surefire 默认 `forkCount=1`，**每个模块一个独立 JVM**，
   因此 `CommonRdbmsWriter.BASIC_MESSAGE`、`OriginalConfPretreatmentUtil.DATABASE_TYPE`
