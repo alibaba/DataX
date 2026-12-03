@@ -146,7 +146,10 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 * keyStorePwd: 密钥库密码。JKS 下需与生成密钥对时的口令一致，否则 JDK8 会抛 `UnrecoverableKeyException`。【选填】
 * column：MongoDB的文档列名。【必填】
 * name：Column的名字。【必填】
-* type：Column的类型。【选填】
+* type：Column的类型。【选填】。可选 `string`/`int`/`long`/`double`/`bool`/`bytes`/`date`/`array`/`document`/`document.array`。
+  - `document`：嵌套文档会以字符串形式读入，形态是 bson `Document#toString()` 的结果（例如 `Document{{name=张, age=25}}`），**不是合法 JSON**
+  - `document.array`：内嵌文档数组，按 `splitter` 拼接为字符串
+  - 如下游需要 JSON，建议把嵌套字段拆成叶子路径（`meta.city`）分别取标量，而不是取整个 `document`
 * splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。【选填】
 * query: MongoDB的额外查询条件。【选填】
 

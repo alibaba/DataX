@@ -130,12 +130,14 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 
 * **fileType**
 
-	* 描述：文件的类型，目前只支持用户配置为"text"、"orc"、"rc"、"seq"、"csv"。 <br />
+	* 描述：文件的类型，支持配置为"text"、"orc"、"parquet"、"rc"、"seq"、"csv"。 <br />
 
 		text表示textfile文件格式
 
 		orc表示orcfile文件格式
-		
+
+		parquet表示parquet文件格式
+
 		rc表示rcfile文件格式
 		
 		seq表示sequence file文件格式
