@@ -178,11 +178,13 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 
 * **fileType**
 
-	* 描述：文件的类型，目前只支持用户配置为"text"或"orc"。 <br />
+	* 描述：文件的类型，支持配置为"text"、"orc"或"parquet"。 <br />
 
 		text表示textfile文件格式
 
 		orc表示orcfile文件格式
+
+		parquet表示parquet文件格式（写入时会自动补 `.parquet` 后缀）
 
 	* 必选：是 <br />
 

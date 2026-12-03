@@ -106,7 +106,7 @@ public class MongoDBReader extends Reader {
                     MongoDBReaderErrorCode.ILLEGAL_VALUE.getDescription());
             }
             MongoDatabase db = mongoClient.getDatabase(database);
-            MongoCollection col = db.getCollection(this.collection);
+            MongoCollection<Document> col = db.getCollection(this.collection);
 
             MongoCursor<Document> dbCursor = null;
             Document filter = new Document();
@@ -187,7 +187,7 @@ public class MongoDBReader extends Reader {
                                 record.addColumn(new StringColumn(tempArrayStr));
                             }
                         } else {
-                            record.addColumn(new StringColumn(tempCol.toString()));
+                            record.addColumn(new StringColumn(docValueToJson(tempCol)));
                         }
                     }
                 }
@@ -216,6 +216,28 @@ public class MongoDBReader extends Reader {
         @Override
         public void destroy() {
 
+        }
+
+        /**
+         * 把嵌套文档序列化成扩展 JSON 下发。
+         *
+         * <p>历史上这里用的是 {@code tempCol.toString()}：{@code org.bson.Document} 的
+         * toString() 返回的是 {@code Document{{a=1}}} 这种调试字符串，不是合法 JSON，
+         * 写端用 {@code JSON.parse} 解析时会失败；而 {@code BasicDBObject} 的 toString()
+         * 恰好是合法 JSON——同一个字段的下发形态取决于驱动运行时返回哪个实现类，
+         * 这对下游是不可依赖的。</p>
+         *
+         * <p>因此这里显式走 {@code toJson()}，让 {@code Document} 与 {@code BasicDBObject}
+         * 输出一致的扩展 JSON（{@code { "a" : 1 }}）。非文档值保持原有 toString() 行为。</p>
+         */
+        private String docValueToJson(Object value) {
+            if (value instanceof Document) {
+                return ((Document) value).toJson();
+            }
+            if (value instanceof org.bson.BsonDocument) {
+                return ((org.bson.BsonDocument) value).toJson();
+            }
+            return value.toString();
         }
 
     }
