@@ -147,6 +147,7 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
 | `mongodbwriter` | `MongodbWriterIntegrationTest` | 真实 MongoDB：全类型写入、`writeMode.isReplace` upsert、`preSql=drop` |
 | `mongodbreader` | `MongodbReaderTlsIntegrationTest` | 真实 MongoDB + TLS（`--tlsMode requireTLS`）：`sslMode` 的 two-way / client-authentication / no-authentication 三种取值均能建连读取，TLS 下 `split` 分片不重不漏，缺少证书库与非法 `sslMode` 时报参数错误 |
 | `mongodbwriter` | `MongodbWriterTlsIntegrationTest` | 真实 MongoDB + TLS：三种 `sslMode` 下 Job（切分）与 Task（写入）都能建连并正确落库，缺少证书库与非法 `sslMode` 时报参数错误 |
+| `mongodbwriter` | `MongodbTlsRoundTripIntegrationTest` | 真实 MongoDB + TLS：同一个容器上先用 `mongodbreader` 读出源集合，再把 Record 交给 `mongodbwriter` 写入目标集合，回查内容一致（验证整条 TLS 链路，而不只是单侧插件） |
 | `neo4jwriter` | `Neo4jWriterIntegrationTest` | 真实 Neo4j 5.x：全类型属性节点、关系、借助 apoc 的动态 Label（未加载 apoc 时自动跳过） |
 
 要点：
@@ -194,7 +195,8 @@ Mockito / Testcontainers 由需要的模块显式声明，版本仍由根 pom �
   SMALLINT/TINYINT/INTEGER/BIGINT/FLOAT/DOUBLE/BOOLEAN/TIMESTAMP/BINARY/NCHAR 内。
 - **MongoDB**：插件主依赖是 `mongo-java-driver 3.2.2`（只支持到 wire version 4），因此镜像固定
   `mongo:4.4`；MongoDB 5.0+ 会在握手阶段拒绝。Writer 的库名键是 `dbName`（不是 `database`）。
-- **MongoDB TLS**：`Mongodb*TlsIntegrationTest` 以 `--tlsMode requireTLS` 启动容器，并额外加
+- **MongoDB TLS**：`Mongodb*TlsIntegrationTest` 与 `MongodbTlsRoundTripIntegrationTest` 以
+  `--tlsMode requireTLS` 启动容器，并额外加
   `--tlsAllowConnectionsWithoutCertificates`——否则 `no-authentication` /
   `client-authentication` 这两种"客户端不提交证书"的模式会被 mongod 在握手阶段直接拒绝。
   自签证书夹具在仓库根目录 `test-resources/mongo-tls/`（reader 与 writer 共用一份），由该目录下的
@@ -216,7 +218,8 @@ mvn -pl mysqlreader,mysqlwriter,postgresqlreader,postgresqlwriter -am test \
     -Dtest='**/*IntegrationTest'
 ```
 
-实测（Podman 4.3.1 / API 1.41）：**9 个模块共 23 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j）。
+实测（Podman 4.3.1 / API 1.41）：**9 个模块共 36 个用例全部真实拉起容器并通过**（MySQL/PG/TDengine/MongoDB/Neo4j），
+其中 MongoDB 占 16 个（明文读写 6 + TLS 单侧 11 + TLS 读写端到端 2，读/写两侧各有一套 7 个 TLS 配置解析单测）。
 
 #### 镜像拉取报 `unexpected EOF` 的原因与解决
 
@@ -255,8 +258,10 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 | `server.pem` | 服务端证书+私钥+CA 链，挂载给 mongod 的 `--tlsCertificateKeyFile` |
 | `generate.sh` | 重新生成全部夹具（口令固定 `changeit`） |
 
-证书仅用于测试，私钥随仓库提供没有安全影响。测试通过 `user.dir` 向上查找仓库根目录定位夹具，
-因此必须以模块目录为工作目录运行（Maven 默认如此）；打成 jar 后运行不支持。
+证书仅用于测试，含私钥的文件不入库：`generate.sh` 与文档入库，其余（`ca.*`、`client.*`、
+`server.*`）由 `.gitignore` 排除，首次跑测试时 `MongoTlsFixtures` 自动执行 `generate.sh` 生成。
+测试通过 `user.dir` 向上查找仓库根目录定位夹具，因此必须以模块目录为工作目录运行
+（Maven 默认如此）；打成 jar 后运行不支持。
 
 
 ---
@@ -284,8 +289,8 @@ export TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX=docker.m.daocloud.io/
 不再承担 CI 分流职责。无 Docker 时靠 `@Testcontainers(disabledWithoutDocker = true)`
 自动跳过；CI 侧另有守卫校验"集成测试不能全部被跳过"，防止假绿。
 
-本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、48 个测试类、**250 个用例全绿**，
-Wall Clock **1 分 17 秒**；其中 9 个模块 23 个集成用例 `skipped=0`。
+本机实测（12 核）：`mvn -B -T 1C clean test` → 88 模块、49 个测试类、**252 个用例全绿**，
+Wall Clock **1 分 17 秒**；其中 9 个模块 36 个集成用例 `skipped=0`。
 
 Job 在 `always()` 条件下上传 `**/target/surefire-reports/`，失败时还会上传 Testcontainers 日志。
 

@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileLock;
 
 /**
  * TLS 集成测试的公共夹具：拉起"只接受 TLS 连接"的 mongod，并对外提供证书库路径。
@@ -101,16 +103,14 @@ final class MongoTlsFixtures {
 
     /**
      * 夹具缺失或不完整时执行 generate.sh。需要 openssl 与 keytool（JDK 自带）。
+     *
+     * <p>reader 与 writer 两个模块共用同一个夹具目录，CI 的 {@code mvn -T 1C} 与本地并行跑模块时
+     * 两个 JVM 会同时发现夹具缺失。{@code generate.sh} 内部先删后建（{@code rm -f ca.jks} 等），
+     * 并发执行会互相删掉对方刚写出的文件，因此这里用文件锁串行化，并在拿到锁后重新检查一次
+     * 夹具是否已被别的进程生成好。</p>
      */
     private static void ensureFixtures(File dir) {
-        boolean complete = true;
-        for (String name : REQUIRED_FILES) {
-            if (!new File(dir, name).isFile()) {
-                complete = false;
-                break;
-            }
-        }
-        if (complete) {
+        if (fixturesComplete(dir)) {
             return;
         }
 
@@ -118,6 +118,37 @@ final class MongoTlsFixtures {
         if (!script.isFile()) {
             throw new IllegalStateException("TLS 夹具缺失且找不到生成脚本: " + script.getAbsolutePath());
         }
+
+        // 锁文件放在夹具目录外的临时目录，避免被 generate.sh 的 rm 与 .gitignore 之外的通配影响
+        File lockFile = new File(System.getProperty("java.io.tmpdir"),
+                "datax-mongo-tls-fixtures-" + Integer.toHexString(dir.getAbsolutePath().hashCode()) + ".lock");
+        RandomAccessFileLock lock = new RandomAccessFileLock(lockFile);
+        try {
+            lock.acquire();
+            // 双重检查：可能已经有别的进程（另一个模块的测试）在等锁期间把夹具生成好了
+            if (fixturesComplete(dir)) {
+                return;
+            }
+            runGenerateScript(dir, script);
+        } finally {
+            lock.release();
+        }
+
+        if (!fixturesComplete(dir)) {
+            throw new IllegalStateException("执行 generate.sh 后 TLS 夹具仍不完整，目录: " + dir.getAbsolutePath());
+        }
+    }
+
+    private static boolean fixturesComplete(File dir) {
+        for (String name : REQUIRED_FILES) {
+            if (!new File(dir, name).isFile()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static void runGenerateScript(File dir, File script) {
         ProcessBuilder builder = new ProcessBuilder("bash", script.getAbsolutePath());
         builder.directory(dir);
         builder.redirectErrorStream(true);
@@ -133,6 +164,50 @@ final class MongoTlsFixtures {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("生成 TLS 夹具时被中断", e);
+        }
+    }
+
+    /**
+     * 跨进程文件锁的极简封装：{@link FileLock} 是 JVM 级的，同一主机上的两个 Maven 模块
+     * 是两个独立 JVM，必须靠文件锁互斥。
+     */
+    private static final class RandomAccessFileLock {
+
+        private final File file;
+        private RandomAccessFile handle;
+        private FileLock lock;
+
+        private RandomAccessFileLock(File file) {
+            this.file = file;
+        }
+
+        private void acquire() {
+            try {
+                handle = new RandomAccessFile(file, "rw");
+                lock = handle.getChannel().lock();
+            } catch (IOException e) {
+                throw new IllegalStateException("无法获取 TLS 夹具生成锁: " + file.getAbsolutePath(), e);
+            }
+        }
+
+        private void release() {
+            try {
+                if (lock != null && lock.isValid()) {
+                    lock.release();
+                }
+            } catch (IOException e) {
+                // 解锁失败不影响测试结果，最多让后续进程多等一会儿
+            } finally {
+                lock = null;
+                if (handle != null) {
+                    try {
+                        handle.close();
+                    } catch (IOException e) {
+                        // 同上
+                    }
+                    handle = null;
+                }
+            }
         }
     }
 
