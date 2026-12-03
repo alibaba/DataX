@@ -14,10 +14,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # 单 job 完成：88 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
+  # 单 job 完成：86 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
   #
   # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
-  # - mvn test 不带 -pl 即覆盖全部 88 个模块，编译错误无处可藏；
+  # - mvn test 不带 -pl 即覆盖全部 86 个模块，编译错误无处可藏；
   # - mvn test 天然包含 compile 与 test-compile，无需单独的编译 job；
   # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
   #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
@@ -58,8 +58,8 @@ jobs:
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
-          if [ "${#reports[@]}" -lt 11 ]; then
-            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 11 份（每个模块一份）"
+          if [ "${#reports[@]}" -lt 15 ]; then
+            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 15 份（每个模块一份）"
             exit 1
           fi
           if [ "$total" -eq 0 ]; then
