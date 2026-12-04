@@ -1,0 +1,27 @@
+{
+    "name": "paimonwriter",
+    "parameter": {
+        "catalogType": "file",
+        "catalogPath": "file:///tmp/paimon_warehouse",
+        "databaseName": "paimon",
+        "tableName": "test",
+        "writeOption": "batch_insert",
+        "overwrite": false,
+        "primaryKey": "id",
+        "partitionFields": "",
+        "column": [
+            {
+                "name": "id",
+                "type": "bigint"
+            },
+            {
+                "name": "name",
+                "type": "string"
+            }
+        ],
+        "paimonConfig": {
+            "bucket": "2",
+            "file.format": "parquet"
+        }
+    }
+}
