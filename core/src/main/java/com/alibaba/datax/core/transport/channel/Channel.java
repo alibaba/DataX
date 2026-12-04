@@ -141,14 +141,27 @@ public abstract class Channel {
 
     public Record pull() {
         Record record = this.doPull();
-        this.statPull(1L, record.getByteSize());
+        // TerminateRecord 是 reader 结束生产的哨兵，不是真实数据，不计入写入统计
+        if (!isTerminateRecord(record)) {
+            this.statPull(1L, record.getByteSize());
+        }
         return record;
     }
 
     public void pullAll(final Collection<Record> rs) {
         Validate.notNull(rs);
         this.doPullAll(rs);
-        this.statPull(rs.size(), this.getByteSize(rs));
+        long recordSize = 0;
+        long byteSize = 0;
+        for (final Record each : rs) {
+            // TerminateRecord 是 reader 结束生产的哨兵，不是真实数据，不计入写入统计
+            if (isTerminateRecord(each)) {
+                continue;
+            }
+            recordSize++;
+            byteSize += each.getByteSize();
+        }
+        this.statPull(recordSize, byteSize);
     }
 
     protected abstract void doPush(Record r);
@@ -171,6 +184,16 @@ public abstract class Channel {
             size += each.getByteSize();
         }
         return size;
+    }
+
+    /**
+     * 判断一条记录是否为 reader 结束生产的哨兵。
+     * <p/>
+     * 哨兵只用来通知 writer 收尾，不是一条数据，不能计入读写统计，
+     * 否则 writeReceivedRecords / writeSucceedRecords 会比真实数据多出 task 数。
+     */
+    private static boolean isTerminateRecord(final Record record) {
+        return record instanceof TerminateRecord;
     }
 
     private void statPush(long recordSize, long byteSize) {

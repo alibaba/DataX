@@ -115,6 +115,50 @@ public class MemoryChannelTest {
     }
 
     @Test
+    @DisplayName("pull 到的结束哨兵 TerminateRecord 不计入写入统计")
+    public void testTerminateRecordNotCountedInWriteStatistics() {
+        MemoryChannel channel = new MemoryChannel(channelConfig(10, 1024 * 1024));
+        Communication communication = new Communication();
+        channel.setCommunication(communication);
+
+        channel.push(record("abcd"));
+        channel.close();
+
+        assertEquals("abcd", channel.pull().getColumn(0).asString());
+        assertSame(TerminateRecord.get(), channel.pull());
+
+        // 读侧只有 1 条真实记录，结束哨兵走 pushTerminate 不计数
+        assertEquals(1L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS));
+        assertEquals(4L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_BYTES));
+        // 写侧同样只算真实数据，结束哨兵不是一条写入记录
+        assertEquals(1L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_RECORDS));
+        assertEquals(4L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_BYTES));
+    }
+
+    @Test
+    @DisplayName("pullAll 批量拉取时结束哨兵不计入写入统计")
+    public void testTerminateRecordNotCountedInPullAllStatistics() {
+        MemoryChannel channel = new MemoryChannel(channelConfig(10, 1024 * 1024));
+        Communication communication = new Communication();
+        channel.setCommunication(communication);
+
+        List<Record> buffer = new ArrayList<Record>();
+        buffer.add(record("a"));
+        buffer.add(record("bb"));
+        channel.pushAll(buffer);
+        channel.close();
+
+        List<Record> pulled = new ArrayList<Record>();
+        channel.pullAll(pulled);
+        assertEquals(3, pulled.size());
+        assertSame(TerminateRecord.get(), pulled.get(2));
+
+        assertEquals(2L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS));
+        assertEquals(2L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_RECORDS));
+        assertEquals(3L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_BYTES));
+    }
+
+    @Test
     @DisplayName("clear 清空队列内容")
     public void testClear() {
         MemoryChannel channel = new MemoryChannel(channelConfig(10, 1024 * 1024));
