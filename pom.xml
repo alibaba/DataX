@@ -6,10 +6,36 @@
     <artifactId>datax-all</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <dependencies>
+        <!--
+          lib/ 已经包含这几个公共库：统一以 provided 继承给所有模块 ——
+          编译期可见，打包时不会被 assembly 再拷进 plugin/**/libs。
+          各处插件 pom 里未声明版本的，版本由 dependencyManagement 统一管理。
+        -->
+        <dependency>
+            <groupId>com.alibaba.fastjson2</groupId>
+            <artifactId>fastjson2</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-lang3</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>commons-io</groupId>
+            <artifactId>commons-io</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.hamcrest</groupId>
             <artifactId>hamcrest-core</artifactId>
             <version>1.3</version>
+            <scope>test</scope>
         </dependency>
         <!--
           所有子模块统一继承 JUnit 5 测试栈：

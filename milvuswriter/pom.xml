@@ -26,6 +26,7 @@
             <groupId>com.alibaba.datax</groupId>
             <artifactId>datax-common</artifactId>
             <version>${datax-project-version}</version>
+            <scope>provided</scope>
             <exclusions>
                 <exclusion>
                     <artifactId>slf4j-log4j12</artifactId>
@@ -39,14 +40,15 @@
             <version>1.18.30</version>
         </dependency>
         <dependency>
-            <artifactId>guava</artifactId>
-            <groupId>com.google.guava</groupId>
-            <version>32.0.1-jre</version>
-        </dependency>
-        <dependency>
             <groupId>io.milvus</groupId>
             <artifactId>milvus-sdk-java</artifactId>
             <version>2.5.2</version>
+        </dependency>
+        <!-- 显式钉住 guava 的 -jre 变体：milvus-sdk-java 传递的是 32.0.1-android，避免插件里混入 android 变体 -->
+        <dependency>
+            <artifactId>guava</artifactId>
+            <groupId>com.google.guava</groupId>
+            <version>32.0.1-jre</version>
         </dependency>
         <dependency>
             <groupId>org.mockito</groupId>
