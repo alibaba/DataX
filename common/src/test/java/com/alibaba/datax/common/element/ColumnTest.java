@@ -96,6 +96,27 @@ public class ColumnTest {
     }
 
     @Test
+    @DisplayName("StringColumn 按列编码统计字节数")
+    public void testStringColumnByteSize() {
+        String value = "A中文😀";
+        assertEquals(11, new StringColumn(value).getByteSize());
+        assertEquals(0, new StringColumn("").getByteSize());
+
+        Configuration config = Configuration.newDefault();
+        String previousEncoding = StringCast.encoding.name();
+        try {
+            config.set("common.column.encoding", "UTF-16LE");
+            ColumnCast.bind(config);
+            StringColumn column = new StringColumn(value);
+            assertEquals(10, column.getByteSize());
+            assertEquals(column.asBytes().length, column.getByteSize());
+        } finally {
+            config.set("common.column.encoding", previousEncoding);
+            ColumnCast.bind(config);
+        }
+    }
+
+    @Test
     @DisplayName("LongColumn 构造与各类型转换")
     public void testLongColumn() {
         LongColumn column = new LongColumn("100");

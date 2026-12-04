@@ -7,6 +7,8 @@ import org.apache.commons.lang3.time.DateFormatUtils;
 import org.apache.commons.lang3.time.FastDateFormat;
 
 import java.io.UnsupportedEncodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.text.ParseException;
 import java.util.*;
 
@@ -30,7 +32,7 @@ public final class ColumnCast {
 
 	public static byte[] string2Bytes(final StringColumn column)
 			throws UnsupportedEncodingException {
-		return StringCast.asBytes(column);
+		return StringCast.asBytes(column.asString());
 	}
 
 	public static String date2String(final DateColumn column) {
@@ -62,7 +64,7 @@ class StringCast {
 
 	static TimeZone timeZoner;
 
-	static String encoding = "UTF-8";
+	static Charset encoding = StandardCharsets.UTF_8;
 
 	static void init(final Configuration configuration) {
 		StringCast.datetimeFormat = configuration.getString(
@@ -85,8 +87,8 @@ class StringCast {
 		StringCast.timeFormatter = FastDateFormat.getInstance(
 				StringCast.timeFormat, StringCast.timeZoner);
 
-		StringCast.encoding = configuration.getString("common.column.encoding",
-				StringCast.encoding);
+		StringCast.encoding = Charset.forName(configuration.getString(
+				"common.column.encoding", StringCast.encoding.name()));
 	}
 
 	static Date asDate(final StringColumn column) throws ParseException {
@@ -131,13 +133,8 @@ class StringCast {
 		throw e;
 	}
 
-	static byte[] asBytes(final StringColumn column)
-			throws UnsupportedEncodingException {
-		if (null == column.asString()) {
-			return null;
-		}
-
-		return column.asString().getBytes(StringCast.encoding);
+	static byte[] asBytes(final String value) {
+		return value == null ? null : value.getBytes(encoding);
 	}
 }
 
