@@ -337,14 +337,4 @@ public class MongoUtil {
             throw DataXException.asDataXException(MongoDBWriterErrorCode.ILLEGAL_ADDRESS,"不合法的地址");
         }
     }
-
-    public static void main(String[] args) {
-        try {
-            ArrayList hostAddress = new ArrayList();
-            hostAddress.add("127.0.0.1:27017");
-            System.out.println(MongoUtil.isHostPortPattern(hostAddress));
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
 }
