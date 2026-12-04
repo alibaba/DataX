@@ -29,6 +29,7 @@
             <groupId>com.alibaba.datax</groupId>
             <artifactId>datax-common</artifactId>
             <version>${datax-project-version}</version>
+            <scope>provided</scope>
             <exclusions>
                 <exclusion>
                     <artifactId>slf4j-log4j12</artifactId>
@@ -46,6 +47,17 @@
             <groupId>org.apache.iotdb</groupId>
             <artifactId>node-commons</artifactId>
             <version>${iotdb.session.version}</version>
+            <exclusions>
+                <!-- 日志实现由发行包 lib/ 提供，不要随插件再带一份（且 iotdb 会拖入 logback-core 1.3.14） -->
+                <exclusion>
+                    <groupId>ch.qos.logback</groupId>
+                    <artifactId>logback-core</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>ch.qos.logback</groupId>
+                    <artifactId>logback-classic</artifactId>
+                </exclusion>
+            </exclusions>
         </dependency>
 
         <!-- Stage-2 集成测试：Testcontainers（版本统一由根 pom 管理） -->

@@ -23,21 +23,27 @@
             <groupId>com.alibaba.datax</groupId>
             <artifactId>datax-example-core</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers</artifactId>
             <version>${test.container.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>com.alibaba.datax</groupId>
             <artifactId>neo4jwriter</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
+        <!-- 测试 job 的 reader 是 streamreader，插件由 ExampleConfigParser 扫描测试类路径下的
+             plugin.json 注册；test scope 的依赖不会传递，所以要显式声明 -->
         <dependency>
             <groupId>com.alibaba.datax</groupId>
-            <artifactId>datax-example-streamreader</artifactId>
+            <artifactId>streamreader</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 </project>
