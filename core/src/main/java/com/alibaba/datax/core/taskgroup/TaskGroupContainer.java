@@ -141,7 +141,9 @@ public class TaskGroupContainer extends AbstractContainer {
             Map<Integer, Long> taskStartTimeMap = new HashMap<Integer, Long>(); //任务开始时间
 
             long lastReportTimeStamp = 0;
-            Communication lastTaskGroupContainerCommunication = new Communication();
+            // taskGroup 起点的基线：收尾汇报以它为参照算速率，得到的是整个 taskGroup 的平均吞吐
+            Communication taskGroupStartCommunication = new Communication();
+            Communication lastTaskGroupContainerCommunication = taskGroupStartCommunication;
 
             while (true) {
             	//1.判断task状态
@@ -276,7 +278,9 @@ public class TaskGroupContainer extends AbstractContainer {
             }
 
             //6.最后还要汇报一次
-            reportTaskGroupCommunication(lastTaskGroupContainerCommunication, taskCountInThisTaskGroup);
+            //   速率以 taskGroup 起点为基线计算：收尾这一刻没有新数据流入，
+            //   若沿用"上一次汇报"当基线，区间内增量为 0，速率会被覆盖成 0
+            reportTaskGroupCommunication(taskGroupStartCommunication, taskCountInThisTaskGroup);
 
 
         } catch (Throwable e) {
