@@ -227,12 +227,12 @@ A：老版本把 `tableBucket` 当成了桶编号。当前版本按表结构计�
 
 ## 7 测试
 
-`paimonwrite` 的集成测试用 Testcontainers 拉起 MySQL 8.0 作为数据源，Paimon warehouse 落在临时目录：
+`paimonwriter` 的集成测试用 Testcontainers 拉起 MySQL 8.0 作为数据源，Paimon warehouse 落在临时目录：
 
 ```bash
 export JAVA_HOME=~/app/java/jdk8u442-b06
 export PATH=$JAVA_HOME/bin:~/app/java/apache-maven-3.9.9/bin:$PATH
-mvn -pl paimonwrite -am test -Dtest=PaimonWriterIT -Dsurefire.failIfNoSpecifiedTests=false
+mvn -pl paimonwriter -am test -Dtest=PaimonWriterIT -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 覆盖 4 个用例：
