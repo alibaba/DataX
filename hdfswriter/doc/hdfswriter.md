@@ -13,11 +13,11 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 * (1)、目前HdfsWriter仅支持textfile和orcfile两种格式的文件，且文件内容存放的必须是一张逻辑意义上的二维表;
 * (2)、由于HDFS是文件系统，不存在schema的概念，因此不支持对部分列写入;
 * (3)、目前仅支持与以下Hive数据类型：
-数值型：TINYINT,SMALLINT,INT,BIGINT,FLOAT,DOUBLE
+数值型：TINYINT,SMALLINT,INT,BIGINT,FLOAT,DOUBLE,DECIMAL(precision,scale)
 字符串类型：STRING,VARCHAR,CHAR
 布尔类型：BOOLEAN
 时间类型：DATE,TIMESTAMP
-**目前不支持：decimal、binary、arrays、maps、structs、union类型**;
+**目前不支持：binary、arrays、maps、structs、union类型**;
 * (4)、对于Hive分区表目前仅支持一次写入单个分区;
 * (5)、对于textfile需用户保证写入hdfs文件的分隔符**与在Hive上创建表时的分隔符一致**,从而实现写入hdfs数据与Hive表字段关联;
 * (6)、HdfsWriter实现过程是：首先根据用户指定的path，创建一个hdfs文件系统上不存在的临时目录，创建规则：path_随机；然后将读取的文件写入这个临时目录；全部写入后再将这个临时目录下的文件移动到用户指定目录（在创建文件时保证文件名不重复）; 最后删除临时目录。如果在中间过程发生网络中断等情况造成无法与hdfs建立连接，需要用户手动删除已经写入的文件和临时目录。
@@ -178,11 +178,13 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 
 * **fileType**
 
-	* 描述：文件的类型，目前只支持用户配置为"text"或"orc"。 <br />
+	* 描述：文件的类型，支持配置为"text"、"orc"或"parquet"。 <br />
 
 		text表示textfile文件格式
 
 		orc表示orcfile文件格式
+
+		parquet表示parquet文件格式（写入时会自动补 `.parquet` 后缀）
 
 	* 必选：是 <br />
 
@@ -206,6 +208,10 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 
 	* 描述：写入数据的字段，不支持对部分列写入。为与hive中表关联，需要指定表中所有字段名和字段类型，其中：name指定字段名，type指定字段类型。 <br />
 
+		**需要精确表示小数时请使用 `DECIMAL(precision,scale)`，不要用 `DOUBLE`。** `DOUBLE` 只有 15~16 位有效数字，`DECIMAL(17,2)` 这类大数值会出现末位偏差（例如 `99999999999999.99` 被写成 `99999999999999.98`）。`DECIMAL` 必须带精度声明，精度范围 1~38，`scale` 不能大于 `precision`。 <br />
+
+		`VARCHAR`/`CHAR`/`DECIMAL` 均支持 Hive 的括号写法，例如 `VARCHAR(100)`、`DECIMAL(20,4)`。 <br />
+
 		用户可以指定Column字段信息，配置如下：
 
 		```json
@@ -218,6 +224,10 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
                             {
                                 "name": "age",
                                 "type": "long"
+                            },
+                            {
+                                "name": "amount",
+                                "type": "DECIMAL(17,2)"
                             }
                  ]
 		```
@@ -319,6 +329,13 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 | String   |STRING,VARCHAR,CHAR |
 | Boolean  |BOOLEAN |
 | Date     |DATE,TIMESTAMP |
+| 任意数值 |DECIMAL(precision,scale) |
+
+关于 `DECIMAL`：
+
+* 取值路径不经过 `double`，全程按十进制字符串无损转换，可精确承载 38 位有效数字。
+* 小数位按目标 `scale` 四舍五入；整数位超出 `precision - scale` 时该行会被当作脏数据，不会静默写成 `NULL`。
+* `DECIMAL` 列必须写成 `DECIMAL(precision,scale)`，裸写 `DECIMAL` 会在任务启动时报参数错误。
 
 
 ## 4 配置步骤

@@ -57,9 +57,11 @@ public class OssWriter extends Writer {
             }
         }
 
-        int lastDirSeparator = eachPath.lastIndexOf(IOUtils.DIR_SEPARATOR) + 1;
+        // OSS 对象键固定用 '/' 分隔，与运行平台的本地文件分隔符无关。
+        // 用 IOUtils.DIR_SEPARATOR 会在 Windows（'\\'）上切错位置。
+        int lastDirSeparator = eachPath.lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX) + 1;
         if (endMark < eachPath.length()) {
-            lastDirSeparator = eachPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR) + 1;
+            lastDirSeparator = eachPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX) + 1;
         }
         return lastDirSeparator;
     }

@@ -71,20 +71,19 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>1.8.5</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.powermock</groupId>
-            <artifactId>powermock-api-mockito</artifactId>
-            <version>1.4.10</version>
             <scope>test</scope>
         </dependency>
 
         <dependency>
-            <groupId>org.powermock</groupId>
-            <artifactId>powermock-module-junit4</artifactId>
-            <version>1.4.10</version>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 允许对插件加载等静态工具类做 mockStatic，避免真实拉起插件 jar -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-inline</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -100,11 +99,26 @@
     </dependencies>
 
     <build>
+        <!--
+          子模块声明 <resources> 会整体覆盖父 pom 的同名配置，所以版本号注入
+          必须在这里再声明一次（父 pom 的那份只对其他模块生效）。
+        -->
         <resources>
           <resource>
             <directory>src/main/java</directory>
+            <excludes>
+              <exclude>**/LocalStrings.properties</exclude>
+            </excludes>
             <includes>
               <include>**/*.properties</include>
+            </includes>
+          </resource>
+          <!-- 仅这一份开启过滤，把 ${datax.version} 换成实际发布版本号 -->
+          <resource>
+            <directory>src/main/java</directory>
+            <filtering>true</filtering>
+            <includes>
+              <include>**/LocalStrings.properties</include>
             </includes>
           </resource>
         </resources>

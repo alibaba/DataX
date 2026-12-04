@@ -2,6 +2,7 @@ package com.alibaba.datax.core.util;
 
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.core.util.container.CoreConstant;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang.StringUtils;
@@ -19,6 +20,11 @@ import java.util.Set;
 
 public final class ConfigParser {
     private static final Logger LOG = LoggerFactory.getLogger(ConfigParser.class);
+    private static MessageSource messageSource() {
+        // 懒加载：bundle 不能在静态初始化阶段就绑定，否则
+        // Engine 里的 MessageSource.init() 还没跑，locale 就被冻结成 JVM 默认值。
+        return MessageSource.loadResourceBundle(ConfigParser.class);
+    }
     /**
      * 指定Job配置路径，ConfigParser会解析Job、Plugin、Core全部信息，并以Configuration返回
      */
@@ -54,7 +60,8 @@ public final class ConfigParser {
             configuration.merge(parsePluginConfig(new ArrayList<String>(pluginList)), false);
         }catch (Exception e){
             //吞掉异常，保持log干净。这里message足够。
-            LOG.warn(String.format("插件[%s,%s]加载失败，1s后重试... Exception:%s ", readerPluginName, writerPluginName, e.getMessage()));
+            LOG.warn(messageSource().message("configparser.plugin_load_retry",
+                    readerPluginName, writerPluginName, e.getMessage()));
             try {
                 Thread.sleep(1000);
             } catch (InterruptedException e1) {
@@ -98,19 +105,22 @@ public final class ConfigParser {
 
                 jobContent = httpClientUtil.executeAndGetWithFailedRetry(httpGet, 1, 1000l);
             } catch (Exception e) {
-                throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR, "获取作业配置信息失败:" + jobResource, e);
+                throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
+                        messageSource().message("configparser.get_job_config_failed", jobResource), e);
             }
         } else {
             // jobResource 是本地文件绝对路径
             try {
                 jobContent = FileUtils.readFileToString(new File(jobResource));
             } catch (IOException e) {
-                throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR, "获取作业配置信息失败:" + jobResource, e);
+                throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
+                        messageSource().message("configparser.get_job_config_failed", jobResource), e);
             }
         }
 
         if (jobContent == null) {
-            throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR, "获取作业配置信息失败:" + jobResource);
+            throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
+                    messageSource().message("configparser.get_job_config_failed", jobResource));
         }
         return jobContent;
     }
@@ -139,7 +149,8 @@ public final class ConfigParser {
         }
 
         if (wantPluginNames != null && wantPluginNames.size() > 0 && wantPluginNames.size() != complete) {
-            throw DataXException.asDataXException(FrameworkErrorCode.PLUGIN_INIT_ERROR, "插件加载失败，未完成指定插件加载:" + wantPluginNames);
+            throw DataXException.asDataXException(FrameworkErrorCode.PLUGIN_INIT_ERROR,
+                    messageSource().message("configparser.plugin_not_loaded", wantPluginNames));
         }
 
         return configuration;
@@ -157,7 +168,8 @@ public final class ConfigParser {
         if(!pluginSet.contains(pluginName)) {
             pluginSet.add(pluginName);
         } else {
-            throw DataXException.asDataXException(FrameworkErrorCode.PLUGIN_INIT_ERROR, "插件加载失败,存在重复插件:" + filePath);
+            throw DataXException.asDataXException(FrameworkErrorCode.PLUGIN_INIT_ERROR,
+                    messageSource().message("configparser.duplicate_plugin", filePath));
         }
 
         //不是想要的插件，返回null

@@ -6,7 +6,6 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.plugin.unstructuredstorage.util.ColumnTypeUtil;
 import com.alibaba.datax.plugin.unstructuredstorage.util.HdfsUtil;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
@@ -20,6 +19,8 @@ import org.apache.hadoop.hive.ql.io.orc.OrcSerde;
 import org.apache.hadoop.hive.serde2.objectinspector.ObjectInspector;
 import org.apache.hadoop.hive.serde2.objectinspector.ObjectInspectorFactory;
 import org.apache.hadoop.hive.serde2.objectinspector.StructObjectInspector;
+import org.apache.hadoop.hive.serde2.objectinspector.primitive.PrimitiveObjectInspectorFactory;
+import org.apache.hadoop.hive.serde2.typeinfo.DecimalTypeInfo;
 import org.apache.hadoop.io.NullWritable;
 import org.apache.hadoop.io.Text;
 import org.apache.hadoop.io.compress.CompressionCodec;
@@ -31,6 +32,7 @@ import parquet.hadoop.metadata.CompressionCodecName;
 import parquet.schema.*;
 
 import java.io.IOException;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
@@ -196,7 +198,34 @@ public  class HdfsHelper {
         }
     }
 
-    public void deleteDir(Path path){
+    /**
+     * 临时目录名由 HdfsWriter.buildTmpFilePath 生成，形如
+     * "用户path__uuid/"，即用户目录名后接 "__" 加 32 位 uuid（uuid 去掉 '-'）。
+     *
+     * <p>这里的删除是递归删除（{@code fileSystem.delete(path, true)}），而调用方
+     * 传进来的是 {@code new Path(fileName).getParent()}。Hadoop 的 {@link Path}
+     * 只把 '/' 当作目录分隔符，所以一旦 fileName 里混入 '\'（例如在 Windows 上
+     * 由本地路径拼接而来），getParent() 会跳过真正的临时目录一层，直接返回用户的
+     * 目标目录；该目录再被判定为"临时目录"就会被整棵删掉，包括同库的其它表。
+     *
+     * <p>因此不信任调用方传入的层级关系，改为**只删除名字形如 tmp 目录的路径**：
+     * 名末段必须是 "__" + uuid 的形式，否则拒绝删除并记录错误。这样即使上层路径
+     * 拼接异常，也不会越级删到用户目录。
+     *
+     * @return true 表示已删除或无需删除；false 表示因路径不像临时目录而跳过
+     */
+    public boolean deleteDir(Path path){
+        if (path == null) {
+            return false;
+        }
+        String name = path.getName();
+        if (!isTmpDirName(name)) {
+            LOG.error(String.format(
+                    "拒绝删除目录[%s]：名字不匹配临时目录规则(形如 <path>__<uuid>)，"
+                            + "为避免误删用户目录已跳过。请检查是否在 Windows 上拼接了含反斜杠的路径。",
+                    path.toString()));
+            return false;
+        }
         LOG.info(String.format("start delete tmp dir [%s] .",path.toString()));
         try {
             if(isPathexists(path.toString())) {
@@ -208,6 +237,35 @@ public  class HdfsHelper {
             throw DataXException.asDataXException(HdfsWriterErrorCode.CONNECT_HDFS_IO_ERROR, e);
         }
         LOG.info(String.format("finish delete tmp dir [%s] .",path.toString()));
+        return true;
+    }
+
+    /**
+     * 判断目录名是否是 buildTmpFilePath 生成的临时目录名。
+     * 规则：包含 "__"，且其后的后缀是 32 位 [0-9a-f]（uuid 去掉 '-' 后的形式）。
+     */
+    private static boolean isTmpDirName(String name) {
+        if (name == null) {
+            return false;
+        }
+        int idx = name.lastIndexOf("__");
+        if (idx < 0 || idx + "__".length() >= name.length()) {
+            return false;
+        }
+        String suffix = name.substring(idx + "__".length());
+        if (suffix.length() != 32) {
+            return false;
+        }
+        for (int i = 0; i < suffix.length(); i++) {
+            if (!isHexLower(suffix.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isHexLower(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
     }
 
     public void renameFile(HashSet<String> tmpFiles, HashSet<String> endFiles){
@@ -411,6 +469,25 @@ public  class HdfsHelper {
     }
 
     /**
+     * 解析配置里的列类型。
+     *
+     * <p>DECIMAL 需要带精度，例如 {@code DECIMAL(17,2)}，因此不能直接用
+     * {@link SupportHiveDataType#valueOf(String)} 解析——那样会把括号一起当成枚举名。
+     */
+    private static SupportHiveDataType resolveColumnType(Configuration columnConf){
+        String type = columnConf.getString(Key.TYPE).trim();
+        if (DecimalTypeSupport.isDecimalType(type)) {
+            return SupportHiveDataType.DECIMAL;
+        }
+        // Hive DDL 里 VARCHAR(100)/CHAR(10) 很常见，这里的枚举名不带括号
+        int bracket = type.indexOf('(');
+        if (bracket > 0) {
+            type = type.substring(0, bracket);
+        }
+        return SupportHiveDataType.valueOf(type.toUpperCase().trim());
+    }
+
+    /**
      * 根据writer配置的字段类型，构建inspector
      * @param columns
      * @return
@@ -418,7 +495,7 @@ public  class HdfsHelper {
     public List<ObjectInspector>  getColumnTypeInspectors(List<Configuration> columns){
         List<ObjectInspector>  columnTypeInspectors = Lists.newArrayList();
         for (Configuration eachColumnConf : columns) {
-            SupportHiveDataType columnType = SupportHiveDataType.valueOf(eachColumnConf.getString(Key.TYPE).toUpperCase());
+            SupportHiveDataType columnType = resolveColumnType(eachColumnConf);
             ObjectInspector objectInspector = null;
             switch (columnType) {
                 case TINYINT:
@@ -440,7 +517,7 @@ public  class HdfsHelper {
                     objectInspector = ObjectInspectorFactory.getReflectionObjectInspector(Double.class, ObjectInspectorFactory.ObjectInspectorOptions.JAVA);
                     break;
                 case TIMESTAMP:
-                    objectInspector = ObjectInspectorFactory.getReflectionObjectInspector(java.sql.Timestamp.class, ObjectInspectorFactory.ObjectInspectorOptions.JAVA);
+                    objectInspector = ObjectInspectorFactory.getReflectionObjectInspector(org.apache.hadoop.hive.common.type.Timestamp.class, ObjectInspectorFactory.ObjectInspectorOptions.JAVA);
                     break;
                 case DATE:
                     objectInspector = ObjectInspectorFactory.getReflectionObjectInspector(java.sql.Date.class, ObjectInspectorFactory.ObjectInspectorOptions.JAVA);
@@ -452,6 +529,14 @@ public  class HdfsHelper {
                     break;
                 case BOOLEAN:
                     objectInspector = ObjectInspectorFactory.getReflectionObjectInspector(Boolean.class, ObjectInspectorFactory.ObjectInspectorOptions.JAVA);
+                    break;
+                case DECIMAL:
+                    // 必须使用配置声明的精度：反射 inspector 会把 HiveDecimal 当成 decimal(38,18)，
+                    // 整数位只剩 20 位，用户建的是 DECIMAL(38,0) 时会被静默写成 null。
+                    DecimalTypeSupport.DecimalInfo decimalInfo = DecimalTypeSupport.parseDecimalInfo(
+                            eachColumnConf.getString(Key.TYPE), eachColumnConf.getString(Key.NAME));
+                    objectInspector = PrimitiveObjectInspectorFactory.getPrimitiveJavaObjectInspector(
+                            new DecimalTypeInfo(decimalInfo.getPrecision(), decimalInfo.getScale()));
                     break;
                 default:
                     throw DataXException
@@ -498,8 +583,7 @@ public  class HdfsHelper {
                 //todo as method
                 if (null != column.getRawData()) {
                     String rowData = column.getRawData().toString();
-                    SupportHiveDataType columnType = SupportHiveDataType.valueOf(
-                            columnsConfiguration.get(i).getString(Key.TYPE).toUpperCase());
+                    SupportHiveDataType columnType = resolveColumnType(columnsConfiguration.get(i));
                     //根据writer端类型配置做类型转换
                     try {
                         switch (columnType) {
@@ -521,6 +605,13 @@ public  class HdfsHelper {
                             case DOUBLE:
                                 recordList.add(column.asDouble());
                                 break;
+                            case DECIMAL:
+                                // 走 asBigDecimal 而不是 asDouble，避免大数值被 double 截断
+                                recordList.add(DecimalTypeSupport.toHiveDecimal(column,
+                                        DecimalTypeSupport.parseDecimalInfo(
+                                                columnsConfiguration.get(i).getString(Key.TYPE),
+                                                columnsConfiguration.get(i).getString(Key.NAME))));
+                                break;
                             case STRING:
                             case VARCHAR:
                             case CHAR:
@@ -533,7 +624,13 @@ public  class HdfsHelper {
                                 recordList.add(new java.sql.Date(column.asDate().getTime()));
                                 break;
                             case TIMESTAMP:
-                                recordList.add(new java.sql.Timestamp(column.asDate().getTime()));
+                                Date date = column.asDate();
+                                if (date == null) {
+                                    recordList.add(null);
+                                } else {
+                                    Timestamp ts = new Timestamp(date.getTime());
+                                    recordList.add(org.apache.hadoop.hive.common.type.Timestamp.ofEpochMilli(ts.getTime(), ts.getNanos()));
+                                }
                                 break;
                             default:
                                 throw DataXException
@@ -565,8 +662,6 @@ public  class HdfsHelper {
 
 
     public static String generateParquetSchemaFromColumnAndType(List<Configuration> columns) {
-        Map<String, ColumnTypeUtil.DecimalInfo> decimalColInfo = new HashMap<>(16);
-        ColumnTypeUtil.DecimalInfo PARQUET_DEFAULT_DECIMAL_INFO = new ColumnTypeUtil.DecimalInfo(10, 2);
         Types.MessageTypeBuilder typeBuilder = Types.buildMessage();
         for (Configuration column : columns) {
             String name = column.getString("name");
@@ -607,16 +702,15 @@ public  class HdfsHelper {
                     typeBuilder.optional(PrimitiveType.PrimitiveTypeName.INT32).as(OriginalType.DATE).named(name);
                     break;
                 default:
-                    if (ColumnTypeUtil.isDecimalType(colType)) {
-                        ColumnTypeUtil.DecimalInfo decimalInfo = ColumnTypeUtil.getDecimalInfo(colType, PARQUET_DEFAULT_DECIMAL_INFO);
+                    if (DecimalTypeSupport.isDecimalType(colType)) {
+                        // 必须带精度，避免裸 DECIMAL 静默退化成某个默认值
+                        DecimalTypeSupport.DecimalInfo decimalInfo = DecimalTypeSupport.parseDecimalInfo(colType, name);
                         typeBuilder.optional(PrimitiveType.PrimitiveTypeName.FIXED_LEN_BYTE_ARRAY)
                                 .as(OriginalType.DECIMAL)
                                 .precision(decimalInfo.getPrecision())
                                 .scale(decimalInfo.getScale())
                                 .length(HdfsUtil.computeMinBytesForPrecision(decimalInfo.getPrecision()))
                                 .named(name);
-
-                        decimalColInfo.put(name, decimalInfo);
                     } else {
                         typeBuilder.optional(PrimitiveType.PrimitiveTypeName.BINARY).named(name);
                     }
@@ -630,7 +724,14 @@ public  class HdfsHelper {
         MessageType messageType = null;
         ParquetFileProccessor proccessor = null;
         Path outputPath = new Path(fileName);
-        String schema = config.getString(Key.PARQUET_SCHEMA);
+        String schema = config.getString(Key.PARQUET_SCHEMA, null);
+        if (schema == null) {
+            List<Configuration> columns = config.getListConfiguration(Key.COLUMN);
+            if (columns == null || columns.isEmpty()) {
+                throw DataXException.asDataXException("parquetSchema or column can't be blank!");
+            }
+            schema = HdfsHelper.generateParquetSchemaFromColumnAndType(columns);
+        }
         try {
             messageType = MessageTypeParser.parseMessageType(schema);
         } catch (Exception e) {

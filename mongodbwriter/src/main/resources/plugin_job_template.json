@@ -4,12 +4,18 @@
         "address": [],
         "userName": "",
         "userPassword": "",
+        "authDb": "",
         "dbName": "",
         "collectionName": "",
+        "sslMode": "",
+        "trustStorePath": "",
+        "trustStorePwd": "",
+        "keyStorePath": "",
+        "keyStorePwd": "",
         "column": [],
-        "upsertInfo": {
-            "isUpsert": "",
-            "upsertKey": ""
+        "writeMode": {
+            "isReplace": "",
+            "replaceKey": ""
         }
     }
 }

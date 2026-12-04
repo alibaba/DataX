@@ -1,0 +1,173 @@
+name: Release
+
+# 发版流程：推一个 datax_vYYYYMM 的 tag，在 GitHub 托管 runner 上构建，
+# 把产物作为 asset 上传到同名的 GitHub Release。
+#
+# 版本号是两套并存的体系（见 README「版本说明」）：
+#   - git tag：datax_vYYYYMM，标记代码在时间轴上的位置，保持历史习惯不变
+#   - 对外版本：3.0.x，写进 Release 标题，并注入到构建产物里
+# 这样 `bin/datax.py` 打印的横幅和用户下载到的文件是对得上的。
+on:
+  push:
+    tags:
+      - 'datax_v*'
+  # 允许手动补发历史版本（例如给已经存在的 tag 补 asset）
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag，例如 datax_v202403'
+        required: true
+        type: string
+      version:
+        description: '对外版本号，例如 3.0.9'
+        required: true
+        type: string
+
+permissions:
+  # 创建 Release / 上传 asset 需要 contents:write
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build and publish release assets
+    runs-on: ubuntu-latest
+    # 全量编译 86 个模块约 10 分钟，打包 + 去重约 10 分钟，留足余量
+    timeout-minutes: 90
+    steps:
+      - name: Resolve tag and version
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+            version="${{ inputs.version }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+            version=""
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "resolved tag=$tag version=${version:-<from pom>}"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试；
+      # -T 1C 按核数并行构建模块依赖图，显著缩短全量打包时间。
+      # 根 pom 是 <packaging>pom</packaging>，只在子模块里声明了
+      # maven-assembly-plugin，所以 `package` 不会给聚合 POM 产出 tar.gz，
+      # 必须显式再跑一次 assembly:assembly —— 这与 README / userGuid.md
+      # 里给用户的构建命令一致。
+      #
+      # 不能用 -T 1C：maven-assembly-plugin 是 2.2-beta-5 的老版本，
+      # 并行构建时会去 ls 一个还没创建完的 target 目录，随机报
+      # "Failed to retrieve numeric file attributes"。串行构建稳定。
+      - name: Build
+        run: |
+          set -euo pipefail
+          version_args=""
+          if [ -n "${{ steps.meta.outputs.version }}" ]; then
+            version_args="-Ddatax.version=${{ steps.meta.outputs.version }}"
+          fi
+          mvn -B -DskipTests -Dmaven.test.skip=true $version_args package
+          mvn -B -DskipTests -Dmaven.test.skip=true $version_args assembly:assembly
+
+      # 把每个插件 libs 下重复的 jar 收敛成一份，再用硬链接铺回原位。
+      #
+      # 原因：3875 个 jar 按内容去重后只剩 854 个（2.4 GiB -> 0.7 GiB），
+      # 重复最多的是 fastjson2（78 份）、commons-math3（75 份）等公共依赖。
+      # gzip 的匹配窗口只有 32 KiB，看不到几十 MB 之外的重复副本，
+      # 所以必须在打包前就在文件系统层面去掉重复，压缩器才有机会变小。
+      #
+      # 用硬链接而不是软链接：Windows 上解压后软链接会变成一堆打不开的
+      # 断链，硬链接在所有平台的 tar 里都表现为"内容相同的普通文件"。
+      - name: Deduplicate plugin jars with hard links
+        run: |
+          set -euo pipefail
+          cd target/datax/datax
+          mkdir -p jars
+          find . -path ./jars -prune -o -name '*.jar' -print0 \
+            | while IFS= read -r -d '' jar; do
+                base=$(basename "$jar")
+                hash=$(sha256sum "$jar" | cut -c1-16)
+                pool="jars/${hash}-${base}"
+                if [ -e "$pool" ]; then
+                  rm -f "$jar"
+                else
+                  mv "$jar" "$pool"
+                fi
+                ln "$pool" "$jar"
+              done
+          echo "去重后 jar 数: $(ls jars | wc -l)"
+          du -sh --apparent-size .
+          du -sh .
+
+      # 根 pom 的 maven-assembly-plugin 同时产出 target/datax.tar.gz 和
+      # target/datax/datax/ 目录。直接上传前者会超过 GitHub Release
+      # 单文件 2 GiB 的限制（实测 2.23 GiB），所以丢掉它，用去重后的目录重新打包。
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          cd target
+          rm -f datax.tar.gz
+          # 不加 -h / --hard-dereference：那会把硬链接展开成完整副本，
+          # 包体从 0.62 GiB 涨回 2.85 GiB。
+          tar -czf datax.tar.gz datax
+          ls -l datax.tar.gz
+          size=$(stat -c %s datax.tar.gz)
+          echo "package size: ${size} bytes"
+          # GitHub Release 单文件上限 2 GiB，超过就在这里失败而不是上传时报错
+          if [ "$size" -ge $((2 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::datax.tar.gz 超过 GitHub Release 单文件 2 GiB 上限（${size} 字节）"
+            exit 1
+          fi
+          sha256sum datax.tar.gz > datax.tar.gz.sha256
+
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          version="${{ steps.meta.outputs.version }}"
+          assets="target/datax.tar.gz target/datax.tar.gz.sha256"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $tag 已存在，追加/覆盖 asset"
+            gh release upload "$tag" $assets --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "创建 release $tag"
+            title="$tag"
+            if [ -n "$version" ]; then
+              title="DataX $version"
+            fi
+            gh release create "$tag" $assets \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "$title" \
+              --generate-notes
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release ${{ steps.meta.outputs.tag }}"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| tag | \`${{ steps.meta.outputs.tag }}\` |"
+            echo "| 版本号 | \`${{ steps.meta.outputs.version || '3.0（pom 默认）' }}\` |"
+            echo "| datax.tar.gz | $(du -h target/datax.tar.gz | cut -f1) |"
+            echo "| sha256 | \`$(cut -d' ' -f1 target/datax.tar.gz.sha256)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -43,6 +43,18 @@
             <version>${mysql.driver.version}</version>
         </dependency>
 
+		<!-- Stage-2 集成测试：拉起真实 Doris 容器 -->
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
+
 
 	</dependencies>
 

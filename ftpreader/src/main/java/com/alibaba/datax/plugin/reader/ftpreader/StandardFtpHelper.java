@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.UnknownHostException;
 import java.util.HashSet;
+import java.util.Map;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.net.ftp.FTP;
@@ -23,7 +24,7 @@ public class StandardFtpHelper extends FtpHelper {
 
 	@Override
 	public void loginFtpServer(String host, String username, String password, int port, int timeout,
-			String connectMode) {
+			String connectMode, Map<String, Object> extendParams) {
 		ftpClient = new FTPClient();
 		try {
 			// 连接
@@ -156,10 +157,11 @@ public class StandardFtpHelper extends FtpHelper {
 				}
 			} else if (isDirExist(directoryPath)) {
 				// path是目录
-				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR) {
+				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR_UNIX) {
 					parentPath = directoryPath;
 				} else {
-					parentPath = directoryPath + IOUtils.DIR_SEPARATOR;
+					// FTP/SFTP 服务端路径固定用 '/'，不是本地文件分隔符
+					parentPath = directoryPath + IOUtils.DIR_SEPARATOR_UNIX;
 				}
 			} else if (isFileExist(directoryPath)) {
 				// path指向具体文件

@@ -9,6 +9,7 @@ import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.statistics.PerfTrace;
 import com.alibaba.datax.common.statistics.VMInfo;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.common.util.StrUtil;
 import com.alibaba.datax.core.AbstractContainer;
 import com.alibaba.datax.core.Engine;
@@ -17,6 +18,7 @@ import com.alibaba.datax.core.container.util.JobAssignUtil;
 import com.alibaba.datax.core.job.scheduler.AbstractScheduler;
 import com.alibaba.datax.core.job.scheduler.processinner.StandAloneScheduler;
 import com.alibaba.datax.core.statistics.communication.Communication;
+import com.alibaba.datax.core.statistics.communication.LocalTGCommunicationManager;
 import com.alibaba.datax.core.statistics.communication.CommunicationTool;
 import com.alibaba.datax.core.statistics.container.communicator.AbstractContainerCommunicator;
 import com.alibaba.datax.core.statistics.container.communicator.job.StandAloneJobContainerCommunicator;
@@ -46,6 +48,11 @@ import java.util.List;
 public class JobContainer extends AbstractContainer {
     private static final Logger LOG = LoggerFactory
             .getLogger(JobContainer.class);
+    private static MessageSource messageSource() {
+        // 懒加载：bundle 不能在静态初始化阶段就绑定，否则
+        // Engine 里的 MessageSource.init() 还没跑，locale 就被冻结成 JVM 默认值。
+        return MessageSource.loadResourceBundle(JobContainer.class);
+    }
 
     private static final SimpleDateFormat dateFormat = new SimpleDateFormat(
             "yyyy-MM-dd HH:mm:ss");
@@ -54,6 +61,12 @@ public class JobContainer extends AbstractContainer {
             .newCurrentThreadClassLoaderSwapper();
 
     private long jobId;
+
+    /**
+     * 本次运行的唯一标识，用于在同一个 JVM 内隔离统计。
+     * jobId 缺省全是 0，不能用作隔离键。
+     */
+    private final String runScope = java.util.UUID.randomUUID().toString();
 
     private String readerPluginName;
 
@@ -178,6 +191,8 @@ public class JobContainer extends AbstractContainer {
                     this.logStatistics();
                 }
             }
+            // 释放本次运行的统计，避免同一个 JVM 内后续 job 累加到残留数据
+            LocalTGCommunicationManager.clear(this.runScope);
         }
     }
 
@@ -190,7 +205,7 @@ public class JobContainer extends AbstractContainer {
         }
         this.preCheckReader();
         this.preCheckWriter();
-        LOG.info("PreCheck通过");
+        LOG.info(messageSource().message("jobcontainer.precheck_passed"));
     }
 
     private void preCheckInit() {
@@ -203,6 +218,8 @@ public class JobContainer extends AbstractContainer {
             this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_ID,
                     this.jobId);
         }
+
+        this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE, this.runScope);
 
         Thread.currentThread().setName("job-" + this.jobId);
 
@@ -294,6 +311,8 @@ public class JobContainer extends AbstractContainer {
             this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_ID,
                     this.jobId);
         }
+
+        this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE, this.runScope);
 
         Thread.currentThread().setName("job-" + this.jobId);
 
@@ -536,7 +555,7 @@ public class JobContainer extends AbstractContainer {
 
             this.endTransferTimeStamp = System.currentTimeMillis();
         } catch (Exception e) {
-            LOG.error("运行scheduler 模式[{}]出错.", executeMode);
+            LOG.error(messageSource().message("jobcontainer.scheduler_mode_error", executeMode));
             this.endTransferTimeStamp = System.currentTimeMillis();
             throw DataXException.asDataXException(
                     FrameworkErrorCode.RUNTIME_ERROR, e);
@@ -608,22 +627,23 @@ public class JobContainer extends AbstractContainer {
                 "\n" + "%-26s: %-18s\n" + "%-26s: %-18s\n" + "%-26s: %19s\n"
                         + "%-26s: %19s\n" + "%-26s: %19s\n" + "%-26s: %19s\n"
                         + "%-26s: %19s\n",
-                "任务启动时刻",
+                messageSource().message("label.job.start_time"),
                 dateFormat.format(startTimeStamp),
 
-                "任务结束时刻",
+                messageSource().message("label.job.end_time"),
                 dateFormat.format(endTimeStamp),
 
-                "任务总计耗时",
+                messageSource().message("label.job.total_cost"),
                 String.valueOf(totalCosts) + "s",
-                "任务平均流量",
+                messageSource().message("label.job.average_flow"),
                 StrUtil.stringify(byteSpeedPerSecond)
                         + "/s",
-                "记录写入速度",
+                messageSource().message("label.job.record_speed"),
                 String.valueOf(recordSpeedPerSecond)
-                        + "rec/s", "读出记录总数",
+                        + "rec/s",
+                messageSource().message("label.job.total_read_records"),
                 String.valueOf(CommunicationTool.getTotalReadRecords(communication)),
-                "读写失败总数",
+                messageSource().message("label.job.total_error_records"),
                 String.valueOf(CommunicationTool.getTotalErrorRecords(communication))
         ));
 
@@ -632,13 +652,13 @@ public class JobContainer extends AbstractContainer {
                 || communication.getLongCounter(CommunicationTool.TRANSFORMER_FILTER_RECORDS) > 0) {
             LOG.info(String.format(
                     "\n" + "%-26s: %19s\n" + "%-26s: %19s\n" + "%-26s: %19s\n",
-                    "Transformer成功记录总数",
+                    messageSource().message("label.job.transformer_succeed"),
                     communication.getLongCounter(CommunicationTool.TRANSFORMER_SUCCEED_RECORDS),
 
-                    "Transformer失败记录总数",
+                    messageSource().message("label.job.transformer_failed"),
                     communication.getLongCounter(CommunicationTool.TRANSFORMER_FAILED_RECORDS),
 
-                    "Transformer过滤记录总数",
+                    messageSource().message("label.job.transformer_filter"),
                     communication.getLongCounter(CommunicationTool.TRANSFORMER_FILTER_RECORDS)
             ));
         }

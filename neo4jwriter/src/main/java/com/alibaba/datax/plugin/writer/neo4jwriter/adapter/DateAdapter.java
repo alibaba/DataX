@@ -2,12 +2,12 @@ package com.alibaba.datax.plugin.writer.neo4jwriter.adapter;
 
 
 import com.alibaba.datax.plugin.writer.neo4jwriter.config.Neo4jProperty;
-import org.testcontainers.shaded.com.google.common.base.Supplier;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Supplier;
 
 /**
  * @author fuyouj

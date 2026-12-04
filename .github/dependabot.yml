@@ -1,0 +1,52 @@
+# Dependabot 版本更新配置。
+#
+# 背景：本仓库有 88 个 pom.xml，Dependabot 默认按「每个依赖一个 PR」建更新，
+# 且默认每个工作日扫描一次。实测在高峰时段一次性产生十几个 workflow run，
+# 与组织内其它仓库（CodeQL、其它 CI）共享同一份 GitHub 托管 runner 并发额度，
+# 导致 PR 的 CI 长时间处于 queued。
+#
+# 这里用三个手段降低 run 数量，同时不牺牲依赖覆盖面：
+#   1. directories: "**/*"  —— 递归覆盖全部 pom.xml（单数 directory 不支持通配符）
+#   2. schedule: weekly     —— 扫描频率从每工作日降为每周一次
+#   3. groups               —— 把 minor/patch 更新合并成一个 PR，而不是每个依赖一个
+#   4. open-pull-requests-limit —— 限制同时打开的版本更新 PR 数
+#
+# 注意：Dependabot security updates 的并发上限固定为 10，不受
+# open-pull-requests-limit 控制；安全更新仍然会照常提出，不会被本配置削弱。
+version: 2
+updates:
+  - package-ecosystem: "maven"
+    directories:
+      - "**/*"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      # 低风险更新合并成一个 PR：一次 CI 覆盖多个依赖升级
+      maven-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # 这些依赖的大版本升级会破坏 JDK 8 兼容性或插件运行时行为，
+      # 需要人工评估后单独升级，不由 Dependabot 自动提出。
+      - dependency-name: "org.mockito:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.junit*:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.testcontainers:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "mysql:mysql-connector-java"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.mongodb:mongo-java-driver"
+        update-types: ["version-update:semver-major"]

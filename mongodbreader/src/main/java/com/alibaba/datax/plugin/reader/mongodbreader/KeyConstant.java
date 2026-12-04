@@ -78,6 +78,12 @@ public class KeyConstant {
      */
     public static final String MONGO_PRIMARY_ID = "_id";
     /**
+     * 游标超时时间（毫秒）。小于 0 表示关闭游标超时（noCursorTimeout）
+     */
+    public static final String CURSOR_TIMEOUT_MS = "cursorTimeoutInMs";
+    public static final int DEFAULT_CURSOR_TIMEOUT_MS = 1000 * 60 * 10;
+
+    /**
      * MongoDB的错误码
      */
     public static final int MONGO_UNAUTHORIZED_ERR_CODE = 13;
@@ -94,4 +100,25 @@ public class KeyConstant {
     public static boolean isDocumentType(String type) {
         return type.startsWith(DOCUMENT_TYPE);
     }
+
+    /**
+     * sslMode: two-way | client-authentication | no-authentication
+     */
+    public static final String SSL_MODE = "sslMode";
+    /**
+     * trustStore path
+     */
+    public static final String TRUST_STORE_PATH = "trustStorePath";
+    /**
+     * trustStore password
+     */
+    public static final String TRUST_STORE_PWD = "trustStorePwd";
+    /**
+     * keyStore path
+     */
+    public static final String KEY_STORE_PATH = "keyStorePath";
+    /**
+     * keyStore password
+     */
+    public static final String KEY_STORE_PWD = "keyStorePwd";
 }

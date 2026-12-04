@@ -8,16 +8,19 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 # System Requirements
 
-- Linux
+- Linux 或 Windows
 - [JDK(1.8以上，推荐1.8) ](http://www.oracle.com/technetwork/cn/java/javase/downloads/index.html) 
 - [Python(2或3都可以) ](https://www.python.org/downloads/)
+  - Windows 上需自行把 `python` 加入 PATH；`bin/datax.py` 在 Python 2 和 3 下行为一致
+  - 尚未提供 `datax.sh` / `datax.bat` 包装脚本（见 [#2437](https://github.com/alibaba/DataX/issues/2437)）
 - [Apache Maven 3.x](https://maven.apache.org/download.cgi) (Compile DataX)
 
 # Quick Start
 
 * 工具部署
   
-  * 方法一、直接下载DataX工具包：[DataX下载地址](https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/202309/datax.tar.gz)
+  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`
+    （历史版本仍可从 `https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/<版本目录>/datax.tar.gz` 获取）
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     
@@ -174,6 +177,38 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     读出记录总数                    :                  50
     读写失败总数                    :                   0
     ```
+
+# 日志语言 / Log language
+
+DataX 的日志与错误提示默认是中文（`zh_CN`）。如果希望输出英文，任选一种方式：
+
+**方式一：启动时加系统属性**（推荐，不用改 job.json）
+
+``` shell
+$ python datax.py --jvm="-Ddatax.locale=en_US" ./your_job.json
+```
+
+**方式二：在 job.json 里配置**
+
+``` json
+{
+    "common": {
+        "column": {
+            "locale": "en_US"
+        }
+    },
+    "job": { ... }
+}
+```
+
+两者的优先级是 `-Ddatax.locale` > `job.json` 里的 `common.column.locale` > 内置默认 `zh_CN`。
+
+可用的 locale 取决于各模块的 `LocalStrings_*.properties` 资源，目前框架层提供
+`en_US` / `ja_JP` / `zh_CN` / `zh_HK` / `zh_TW`；插件未提供对应 locale 时会逐级回退
+（例如 `zh_TW` → `zh_HK` → `zh_CN` → 基础 `LocalStrings.properties`）。
+
+> 注：部分插件（如 `hdfsreader`、`mysqlreader` 等）的错误码描述尚未接入 i18n，
+> 这些提示在任何 locale 下都是中文。
 
 # Contact us
 

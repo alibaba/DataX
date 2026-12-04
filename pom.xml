@@ -11,6 +11,23 @@
             <artifactId>hamcrest-core</artifactId>
             <version>1.3</version>
         </dependency>
+        <!--
+          所有子模块统一继承 JUnit 5 测试栈：
+          1. junit-jupiter 用于新编写的单元测试；
+          2. junit-vintage-engine 让仓库中已有的 JUnit4 用例继续生效。
+          Mockito 由于历史版本差异较大（mockito-all/mockito-core 1.x 混用），
+          统一在 dependencyManagement 中管理版本，由需要的模块显式声明。
+        -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.vintage</groupId>
+            <artifactId>junit-vintage-engine</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <name>datax-all</name>
@@ -19,7 +36,7 @@
     <properties>
         <jdk-version>1.8</jdk-version>
         <datax-project-version>0.0.1-SNAPSHOT</datax-project-version>
-        <commons-lang3-version>3.3.2</commons-lang3-version>
+        <commons-lang3-version>3.18.0</commons-lang3-version>
         <commons-configuration-version>1.10</commons-configuration-version>
         <commons-cli-version>1.2</commons-cli-version>
         <fastjson-version>2.0.23</fastjson-version>
@@ -31,6 +48,11 @@
         <logback-classic-version>1.0.13</logback-classic-version>
         <commons-io-version>2.4</commons-io-version>
         <junit-version>4.13.1</junit-version>
+        <!-- 单元测试与集成测试框架版本。JUnit5 / Mockito 4.x / Testcontainers 1.19.x 均兼容 JDK8 -->
+        <junit5-version>5.10.2</junit5-version>
+        <mockito-version>4.11.0</mockito-version>
+        <testcontainers-version>1.20.6</testcontainers-version>
+        <maven-surefire-plugin-version>3.2.5</maven-surefire-plugin-version>
         <tddl.version>5.1.22-1</tddl.version>
         <swift-version>1.0.0</swift-version>
 
@@ -39,6 +61,14 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <mysql.driver.version>5.1.47</mysql.driver.version>
+        <maven-assembly-plugin-version>2.2-beta-5</maven-assembly-plugin-version>
+
+        <!--
+            对外发布版本号，运行时由 bin/datax.py 打印成 "DataX (DATAX-OPENSOURCE-<版本>)"。
+            发版时由 release workflow 用 -Ddatax.version=x.y.z 覆盖，本地构建保持默认。
+            git tag 仍沿用日期式（datax_vYYYYMM），与版本号是两套体系，见 README「版本说明」。
+        -->
+        <datax.version>3.0</datax.version>
     </properties>
 
     <modules>
@@ -55,6 +85,7 @@
         <module>oraclereader</module>
         <module>cassandrareader</module>
         <module>oceanbasev10reader</module>
+        <module>obhbasereader</module>
         <module>rdbmsreader</module>
 
         <module>odpsreader</module>
@@ -73,6 +104,7 @@
         <module>clickhousereader</module>
 
         <module>mongodbreader</module>
+        <module>iotdbreader</module>
         <module>tdenginereader</module>
         <module>gdbreader</module>
         <module>tsdbreader</module>
@@ -80,6 +112,7 @@
         <module>loghubreader</module>
         <module>datahubreader</module>
         <module>starrocksreader</module>
+        <module>sybasereader</module>
         <module>dorisreader</module>
         <!-- writer -->
         <module>mysqlwriter</module>
@@ -92,6 +125,7 @@
         <module>kingbaseeswriter</module>
         <module>adswriter</module>
         <module>oceanbasev10writer</module>
+        <module>obhbasewriter</module>
         <module>adbpgwriter</module>
         <module>hologresjdbcwriter</module>
         <module>rdbmswriter</module>
@@ -113,6 +147,7 @@
         <module>elasticsearchwriter</module>
         <module>mongodbwriter</module>
         <module>tdenginewriter</module>
+        <module>iotdbwriter</module>
         <module>ocswriter</module>
         <module>tsdbwriter</module>
         <module>gdbwriter</module>
@@ -124,8 +159,9 @@
         <module>doriswriter</module>
         <module>selectdbwriter</module>
         <module>adbmysqlwriter</module>
+        <module>sybasewriter</module>
         <module>neo4jwriter</module>
-
+        <module>milvuswriter</module>
         <!-- common support module -->
         <module>plugin-rdbms-util</module>
         <module>plugin-unstructured-storage-util</module>
@@ -138,6 +174,14 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- JUnit BOM 统一 api/params/engine/platform 的版本，避免被 mockito-junit-jupiter 传递的旧版本覆盖 -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>${junit5-version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>org.apache.commons</groupId>
                 <artifactId>commons-lang3</artifactId>
@@ -203,22 +247,75 @@
                 <version>${junit-version}</version>
             </dependency>
 
+            <!-- JUnit 5（junit-jupiter 聚合包，含 api/params/engine） -->
+            <dependency>
+                <groupId>org.junit.jupiter</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${junit5-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- 让仓库中已有的 JUnit4 用例可以继续在 JUnit Platform 上运行 -->
+            <dependency>
+                <groupId>org.junit.vintage</groupId>
+                <artifactId>junit-vintage-engine</artifactId>
+                <version>${junit5-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Mockito 4.x 是最后一个支持 JDK8 的大版本，5.x 需要 JDK11+ -->
             <dependency>
                 <groupId>org.mockito</groupId>
-                <artifactId>mockito-all</artifactId>
-                <version>1.9.5</version>
+                <artifactId>mockito-core</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-junit-jupiter</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- mockito-inline 提供 mockStatic 能力，用于隔离插件加载等静态工具类 -->
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-inline</artifactId>
+                <version>${mockito-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <!-- Testcontainers：集成测试按需拉起真实数据库 -->
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>junit-jupiter</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>mysql</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${testcontainers-version}</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
                 <groupId>org.apache.logging.log4j</groupId>
                 <artifactId>log4j-api</artifactId>
-                <version>2.17.1</version>
+                <version>2.25.5</version>
             </dependency>
 
             <dependency>
                 <groupId>org.apache.logging.log4j</groupId>
                 <artifactId>log4j-core</artifactId>
-                <version>2.17.1</version>
+                <version>2.25.4</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -266,14 +363,46 @@
         <resources>
             <resource>
                 <directory>src/main/java</directory>
+                <!-- LocalStrings.properties 含 ${datax.version} 占位符，需要过滤，
+                     由下面第二个 resource 单独处理；其余 properties 保持原样拷贝，
+                     避免其中可能存在的 ${...} 字面量被误替换。 -->
+                <excludes>
+                    <exclude>**/LocalStrings.properties</exclude>
+                </excludes>
                 <includes>
                     <include>**/*.properties</include>
                 </includes>
             </resource>
+            <!-- 单独一份只处理 LocalStrings.properties，用于注入构建版本号 -->
+            <resource>
+                <directory>src/main/java</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>**/LocalStrings.properties</include>
+                </includes>
+            </resource>
         </resources>
         <plugins>
+            <!-- 统一 surefire 版本，3.x 才支持 JUnit Platform（JUnit5） -->
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>${maven-surefire-plugin-version}</version>
+                <configuration>
+                    <trimStackTrace>false</trimStackTrace>
+                    <!--
+                      api.version：固定 docker-java 协商的 Docker API 版本。
+                      新版 Docker（29+）要求客户端 API >= 1.40，而 docker-java 默认发送
+                      1.32，在 GitHub 托管 runner 上会导致 Testcontainers 直接判定
+                      "无法找到 Docker 环境"，集成测试被静默跳过。该属性同时兼容旧版 Docker。
+                    -->
+                    <argLine>-Dfile.encoding=UTF-8 -Dapi.version=1.44</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-assembly-plugin</artifactId>
+                <version>${maven-assembly-plugin-version}</version>
                 <configuration>
                     <finalName>datax</finalName>
                     <descriptors>

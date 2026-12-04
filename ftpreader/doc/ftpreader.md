@@ -22,7 +22,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 4. 支持递归读取、支持文件名过滤。
 
-5. 支持文本压缩，现有压缩格式为zip、gzip、bzip2。
+5. 支持文本压缩，现有压缩格式为gzip、bzip2。
 
 6. 多个File可以支持并发读取。
 
@@ -57,6 +57,8 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                         "port": 22,
                         "username": "xx",
                         "password": "xxx",
+                        "privateKey": "/path/to/id_rsa",
+                        "keyPassword": "xxx",
                         "path": [
                             "/home/hanfa.shf/ftpReaderTest/data"
                         ],
@@ -88,7 +90,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                     }
                 },
                 "writer": {
-                    "name": "ftpWriter",
+                    "name": "ftpwriter",
                     "parameter": {
                         "path": "/home/hanfa.shf/ftpReaderTest/result",
                         "fileName": "shihf",
@@ -153,9 +155,27 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 * **password**
 
-	* 描述：ftp服务器访问密码。 <br />
+	* 描述：ftp服务器访问密码。与 privateKey 必须配置一项；配置了 privateKey 时可不填。 <br />
 
-	* 必选：是 <br />
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+* **privateKey**
+
+	* 描述：私钥文件的**本地绝对路径**（不是私钥内容），用于免密登录，仅 sftp 协议支持。与 password 必须配置一项。 <br />
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+	* 注意：私钥需为 PEM 格式（首行 `-----BEGIN RSA PRIVATE KEY-----`）。OpenSSH 7.8 之后 `ssh-keygen` 默认生成的 `-----BEGIN OPENSSH PRIVATE KEY-----` 格式 jsch 不支持，需用 `ssh-keygen -p -m PEM -f <私钥文件>` 转换。 <br />
+
+* **keyPassword**
+
+	* 描述：私钥的 passphrase，仅当私钥文件本身设置了密码时需要配置；配置了 keyPassword 就必须配置 privateKey。 <br />
+
+	* 必选：否 <br />
 
 	* 默认值：无 <br />
 
@@ -216,7 +236,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 * **compress**
 
-	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为zip、gzip、bzip2。 <br />
+	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为gzip、bzip2。 <br />
 
 	* 必选：否 <br />
 
@@ -242,7 +262,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 	* 描述：文本文件中无法使用标准字符串定义null(空指针)，DataX提供nullFormat定义哪些字符串可以表示为null。<br />
 
-		 例如如果用户配置: nullFormat:"\N"，那么如果源头数据是"\N"，DataX视作null字段。
+		 例如如果用户配置: nullFormat:"\\N"，那么如果源头数据是"\N"，DataX视作null字段。
 
  	* 必选：否 <br />
 
@@ -300,7 +320,6 @@ boolean captureRawRecord = true;
 
 | DataX 内部类型| 远程FTP文件 数据类型    |
 | -------- | -----  |
-|
 | Long     |Long |
 | Double   |Double|
 | String   |String|

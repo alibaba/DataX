@@ -3,6 +3,7 @@ package com.alibaba.datax.core.statistics.plugin.task;
 import com.alibaba.datax.common.constant.PluginType;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.core.statistics.communication.Communication;
 import com.alibaba.datax.core.util.container.CoreConstant;
 import com.alibaba.datax.core.statistics.plugin.task.util.DirtyRecord;
@@ -20,6 +21,10 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Created by jingxing on 14-9-9.
  */
 public class StdoutPluginCollector extends AbstractTaskPluginCollector {
+
+    private static MessageSource messageSource() {
+        return MessageSource.loadResourceBundle(StdoutPluginCollector.class);
+    }
     private static final Logger LOG = LoggerFactory
             .getLogger(StdoutPluginCollector.class);
 
@@ -65,8 +70,8 @@ public class StdoutPluginCollector extends AbstractTaskPluginCollector {
             LOG.error("", t);
         }
         if (maxLogNum.intValue() < 0 || currentLogNum.intValue() < maxLogNum.intValue()) {
-            LOG.error("脏数据: \n"
-                    + this.formatDirty(dirtyRecord, t, errorMessage));
+            LOG.error(messageSource().message("jobcontainer.dirty_data",
+                    this.formatDirty(dirtyRecord, t, errorMessage)));
         }
 
         super.collectDirtyRecord(dirtyRecord, t, errorMessage);
