@@ -52,7 +52,7 @@ TxtFileReader实现了从本地文件读取数据并转为DataX协议的功能�
                 "reader": {
                     "name": "txtfilereader",
                     "parameter": {
-                        "path": ["/home/haiwei.luo/case00/data"],
+                        "path": ["/example/case00/data"],
                         "encoding": "UTF-8",
                         "column": [
                             {
@@ -83,7 +83,7 @@ TxtFileReader实现了从本地文件读取数据并转为DataX协议的功能�
                 "writer": {
                     "name": "txtfilewriter",
                     "parameter": {
-                        "path": "/home/haiwei.luo/case00/result",
+                        "path": "/example/case00/result",
                         "fileName": "luohw",
                         "writeMode": "truncate",
                         "format": "yyyy-MM-dd"

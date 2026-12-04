@@ -35,7 +35,7 @@ GDB中点和边不同，读取需要区分点和边点配置。
         "reader": {
           "name": "gdbreader",
           "parameter": {
-            "host": "10.218.145.24",
+            "host": "host.example.com",
             "port": 8182,
             "username": "***",
             "password": "***",
@@ -93,7 +93,7 @@ GDB中点和边不同，读取需要区分点和边点配置。
         "reader": {
           "name": "gdbreader",
           "parameter": {
-            "host": "10.218.145.24",
+            "host": "host.example.com",
             "port": 8182,
             "username": "***",
             "password": "***",

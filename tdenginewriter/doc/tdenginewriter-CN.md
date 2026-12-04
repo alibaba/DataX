@@ -98,7 +98,7 @@ create table test.weather (ts timestamp, temperature int, humidity double) tags(
                 "table": [
                   "weather"
                 ],
-                "jdbcUrl": "jdbc:TAOS-RS://192.168.56.105:6041/test"
+                "jdbcUrl": "jdbc:TAOS-RS://host.example.com:6041/test"
               }
             ],
             "batchSize": 100,

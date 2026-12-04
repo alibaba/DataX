@@ -100,7 +100,7 @@ Write data to TDengine using the following Job configuration:
                 "table": [
                   "weather"
                 ],
-                "jdbcUrl": "jdbc:TAOS-RS://192.168.56.105:6041/test"
+                "jdbcUrl": "jdbc:TAOS-RS://host.example.com:6041/test"
               }
             ],
             "batchSize": 100,

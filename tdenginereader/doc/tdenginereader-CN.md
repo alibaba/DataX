@@ -30,7 +30,7 @@ TDengineReader 通过 TDengine 的 JDBC driver 查询获取数据。
                   "meters"
                 ],
                 "jdbcUrl": [
-                  "jdbc:TAOS-RS://192.168.56.105:6041/test?timestampFormat=TIMESTAMP"
+                  "jdbc:TAOS-RS://host.example.com:6041/test?timestampFormat=TIMESTAMP"
                 ]
               }
             ],
@@ -81,7 +81,7 @@ TDengineReader 通过 TDengine 的 JDBC driver 查询获取数据。
                   "select * from test.meters"
                 ],
                 "jdbcUrl": [
-                  "jdbc:TAOS-RS://192.168.56.105:6041/test?timestampFormat=TIMESTAMP"
+                  "jdbc:TAOS-RS://host.example.com:6041/test?timestampFormat=TIMESTAMP"
                 ]
               }
             ]
