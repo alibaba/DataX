@@ -26,6 +26,7 @@ import org.mockito.MockedStatic;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,6 +52,14 @@ public class TaskGroupContainerTest {
     private static volatile int writerFailTimes = 0;
     /** 标记 writer 是否支持 failover */
     private static volatile boolean writerSupportFailOver = false;
+    /** 标记 reader 是否在 post 阶段（writer 已成功之后）再抛异常 */
+    private static volatile boolean readerShouldFailInPost = false;
+    /** 空转的 taskId：它的 reader 先睡一段时间，用来把 taskGroup 拖住，避免容器提前收敛 */
+    private static final int KEEP_ALIVE_TASK_ID = 1;
+    /** 空转时长（毫秒） */
+    private static final long KEEP_ALIVE_MILLIS = 1500L;
+    /** post 阶段失败前的等待时长（毫秒），要大于容器的轮询间隔 */
+    private static final long POST_FAIL_DELAY_MILLIS = 300L;
 
     /**
      * master 上统计注册表按 runScope 分桶（同一 JVM 跑多个 job 时互不干扰），
@@ -67,6 +76,7 @@ public class TaskGroupContainerTest {
         readerShouldFail = false;
         writerFailTimes = 0;
         writerSupportFailOver = false;
+        readerShouldFailInPost = false;
 
         // 正常应由 JobContainer 在调度前注册 taskGroup 的 Communication
         LocalTGCommunicationManager.registerTaskGroupCommunication(RUN_SCOPE, 0, new Communication());
@@ -110,6 +120,35 @@ public class TaskGroupContainerTest {
                 "    \"reader\": {\"name\": \"fakeReader\", \"parameter\": {}},\n" +
                 "    \"writer\": {\"name\": \"fakeWriter\", \"parameter\": {}}}]}" +
                 (extraSetting == null ? "" : ", " + extraSetting) +
+                "}");
+    }
+
+    /**
+     * 两个 task 的 taskGroup 配置：channel 数为 2，两个 task 同时跑。
+     * taskId=1 的 reader 会先空转 {@link #KEEP_ALIVE_MILLIS}，把 taskGroup 拖住，
+     * 避免容器在另一个 task 失败之前就收敛退出。
+     */
+    private static Configuration twoTaskGroupConfig() {
+        return Configuration.from("{\n" +
+                "  \"core\": {\n" +
+                "    \"container\": {\"job\": {\"id\": 1, \"runScope\": \"" + RUN_SCOPE + "\"}," +
+                " \"taskGroup\": {\"id\": 0, \"channel\": 2,\n" +
+                "      \"sleepInterval\": 5, \"reportInterval\": 20},\n" +
+                "      \"task\": {\"failOver\": {\"maxRetryTimes\": 2, \"retryIntervalInMsec\": 0,\n" +
+                "        \"maxWaitInMsec\": 5000}}},\n" +
+                "    \"transport\": {\"channel\": {\"class\": " +
+                "\"com.alibaba.datax.core.transport.channel.memory.MemoryChannel\",\n" +
+                "      \"capacity\": 16, \"byteCapacity\": 1048576},\n" +
+                "      \"exchanger\": {\"bufferSize\": 4}},\n" +
+                "    \"statistics\": {\"collector\": {\"plugin\": {\"taskClass\": " +
+                "\"com.alibaba.datax.core.statistics.plugin.task.StdoutPluginCollector\"}}}\n" +
+                "  },\n" +
+                "  \"job\": {\"content\": [{\"taskId\": 0,\n" +
+                "    \"reader\": {\"name\": \"fakeReader\", \"parameter\": {}},\n" +
+                "    \"writer\": {\"name\": \"fakeWriter\", \"parameter\": {}}},\n" +
+                "   {\"taskId\": 1,\n" +
+                "    \"reader\": {\"name\": \"fakeReader\", \"parameter\": {}},\n" +
+                "    \"writer\": {\"name\": \"fakeWriter\", \"parameter\": {}}}]}" +
                 "}");
     }
 
@@ -167,6 +206,24 @@ public class TaskGroupContainerTest {
     }
 
     @Test
+    @DisplayName("writer 成功后 reader 再失败：报出真实失败原因，不抛空指针")
+    public void testFailureAfterWriterSucceeded() {
+        // taskId=0 的 reader 正常读完（writer 随即成功），随后在 post 阶段抛异常；
+        // 容器上一轮已按 SUCCEEDED 把该 task 的执行器从 runTasks 里摘掉，
+        // 下一轮再看到 FAILED 时就找不到执行器了。
+        readerShouldFailInPost = true;
+        TaskGroupContainer container = new TaskGroupContainer(twoTaskGroupConfig());
+
+        DataXException e = assertThrows(DataXException.class, container::start);
+        assertEquals(FrameworkErrorCode.PLUGIN_RUNTIME_ERROR, e.getErrorCode());
+        assertTrue(e.getMessage().contains("fake reader post failure"),
+                "应报出 reader 的真实失败原因，实际为：" + e.getMessage());
+        assertFalse(e.getMessage().contains("NullPointerException"),
+                "不应因执行器为空而抛空指针，实际为：" + e.getMessage());
+        assertEquals(State.FAILED, LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0).getState());
+    }
+
+    @Test
     @DisplayName("没有任何 task 时 taskGroup 立即正常结束")
     public void testEmptyTaskGroup() {
         Configuration configuration = Configuration.from("{\n" +
@@ -206,24 +263,41 @@ public class TaskGroupContainerTest {
 
         @Override
         public void startRead(RecordSender recordSender) {
+            if (getTaskId() == KEEP_ALIVE_TASK_ID) {
+                // 空转：把 taskGroup 拖住，让另一个 task 的失败能在容器存活期间被观察到
+                sleep(KEEP_ALIVE_MILLIS);
+            }
             for (int i = 0; i < 3; i++) {
                 Record record = recordSender.createRecord();
                 record.addColumn(new StringColumn("value-" + i));
                 recordSender.sendToWriter(record);
             }
             if (readerShouldFail) {
-                try {
-                    Thread.sleep(300L);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                sleep(300L);
                 throw new IllegalStateException("fake reader failure");
+            }
+        }
+
+        @Override
+        public void post() {
+            if (readerShouldFailInPost) {
+                // writer 此时已经成功，reader 再失败：通信状态会从 SUCCEEDED 变成 FAILED
+                sleep(POST_FAIL_DELAY_MILLIS);
+                throw new IllegalStateException("fake reader post failure");
             }
         }
 
         @Override
         public void destroy() {
             // 内存版插件，无需释放资源
+        }
+
+        private static void sleep(long millis) {
+            try {
+                Thread.sleep(millis);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
