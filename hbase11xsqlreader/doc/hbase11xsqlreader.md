@@ -132,7 +132,7 @@ hbase11xsqlreader插件实现了从Phoenix(HBase SQL)读取数据。在底层实
 
 目前hbase11xsqlreader支持大部分Phoenix类型，但也存在部分个别类型没有支持的情况，请注意检查你的类型。
 
-下面列出MysqlReader针对Mysql类型转换列表:
+下面列出hbase11xsqlreader针对Phoenix类型转换列表:
 
 
 | DataX 内部类型| Phoenix 数据类型    |
@@ -258,7 +258,7 @@ hbase11xsqlreader插件实现了从Phoenix(HBase SQL)读取数据。在底层实
 
 目前hbase11xsqlreader支持大部分Phoenix类型，但也存在部分个别类型没有支持的情况，请注意检查你的类型。
 
-下面列出MysqlReader针对Mysql类型转换列表:
+下面列出hbase11xsqlreader针对Phoenix类型转换列表:
 
 
 | DataX 内部类型| Phoenix 数据类型    |
