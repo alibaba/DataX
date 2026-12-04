@@ -1,6 +1,6 @@
 {
     "name": "paimonwriter",
     "class": "com.alibaba.datax.plugin.writer.paimonwriter.PaimonWriter",
-    "description": "useScene: prod. mechanism: via FileSystem connect Paimon write data concurrent.",
+    "description": "useScene: prod. mechanism: via Paimon file/hive catalog write to data lake, writer-side compaction.",
     "developer": "alibaba"
 }
