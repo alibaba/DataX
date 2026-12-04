@@ -9,6 +9,8 @@ import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.Column.Type;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.common.Table;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.common.TableCache;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.directPath.DirectPathConnection;
@@ -36,7 +38,7 @@ public class DirectPathInsertTask extends AbstractInsertTask {
     protected void write(List<Record> records) {
         Table table = TableCache.getInstance().getTable(connInfo.databaseName, writerTask.getTable());
         if (Table.Status.FAILURE.equals(table.getStatus())) {
-            return;
+            throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, table.getError());
         }
         DirectPathConnection conn = (DirectPathConnection) connHolder.getConn();
         if (records != null && !records.isEmpty()) {
@@ -62,15 +64,15 @@ public class DirectPathInsertTask extends AbstractInsertTask {
                 if (LOG.isDebugEnabled()) {
                     LOG.debug("[{}] Insert {} rows success", Thread.currentThread().getName(), Arrays.stream(result).sum());
                 }
-                calStatistic(System.currentTimeMillis() - startTime);
                 stmt.clearBatch();
             } catch (Throwable ex) {
                 String msg = MessageFormat.format("Insert data into table \"{0}\" failed. Error: {1}", writerTask.getTable(), ex.getMessage());
                 LOG.error(msg, ex);
                 table.setError(ex);
                 table.setStatus(Table.Status.FAILURE);
-                throw new RuntimeException(msg);
+                throw DataXException.asDataXException(DBUtilErrorCode.WRITE_DATA_ERROR, msg, ex);
             }
+            calStatistic(System.currentTimeMillis() - startTime);
         }
     }
 }
