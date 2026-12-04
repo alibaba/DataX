@@ -8,16 +8,19 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 # System Requirements
 
-- Linux
+- Linux 或 Windows
 - [JDK(1.8以上，推荐1.8) ](http://www.oracle.com/technetwork/cn/java/javase/downloads/index.html) 
 - [Python(2或3都可以) ](https://www.python.org/downloads/)
+  - Windows 上需自行把 `python` 加入 PATH；`bin/datax.py` 在 Python 2 和 3 下行为一致
+  - 尚未提供 `datax.sh` / `datax.bat` 包装脚本（见 [#2437](https://github.com/alibaba/DataX/issues/2437)）
 - [Apache Maven 3.x](https://maven.apache.org/download.cgi) (Compile DataX)
 
 # Quick Start
 
 * 工具部署
   
-  * 方法一、直接下载DataX工具包：[DataX下载地址](https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/202309/datax.tar.gz)
+  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`
+    （历史版本仍可从 `https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/<版本目录>/datax.tar.gz` 获取）
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     

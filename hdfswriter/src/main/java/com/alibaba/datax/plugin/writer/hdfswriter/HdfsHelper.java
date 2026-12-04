@@ -198,7 +198,34 @@ public  class HdfsHelper {
         }
     }
 
-    public void deleteDir(Path path){
+    /**
+     * 临时目录名由 HdfsWriter.buildTmpFilePath 生成，形如
+     * "用户path__uuid/"，即用户目录名后接 "__" 加 32 位 uuid（uuid 去掉 '-'）。
+     *
+     * <p>这里的删除是递归删除（{@code fileSystem.delete(path, true)}），而调用方
+     * 传进来的是 {@code new Path(fileName).getParent()}。Hadoop 的 {@link Path}
+     * 只把 '/' 当作目录分隔符，所以一旦 fileName 里混入 '\'（例如在 Windows 上
+     * 由本地路径拼接而来），getParent() 会跳过真正的临时目录一层，直接返回用户的
+     * 目标目录；该目录再被判定为"临时目录"就会被整棵删掉，包括同库的其它表。
+     *
+     * <p>因此不信任调用方传入的层级关系，改为**只删除名字形如 tmp 目录的路径**：
+     * 名末段必须是 "__" + uuid 的形式，否则拒绝删除并记录错误。这样即使上层路径
+     * 拼接异常，也不会越级删到用户目录。
+     *
+     * @return true 表示已删除或无需删除；false 表示因路径不像临时目录而跳过
+     */
+    public boolean deleteDir(Path path){
+        if (path == null) {
+            return false;
+        }
+        String name = path.getName();
+        if (!isTmpDirName(name)) {
+            LOG.error(String.format(
+                    "拒绝删除目录[%s]：名字不匹配临时目录规则(形如 <path>__<uuid>)，"
+                            + "为避免误删用户目录已跳过。请检查是否在 Windows 上拼接了含反斜杠的路径。",
+                    path.toString()));
+            return false;
+        }
         LOG.info(String.format("start delete tmp dir [%s] .",path.toString()));
         try {
             if(isPathexists(path.toString())) {
@@ -210,6 +237,35 @@ public  class HdfsHelper {
             throw DataXException.asDataXException(HdfsWriterErrorCode.CONNECT_HDFS_IO_ERROR, e);
         }
         LOG.info(String.format("finish delete tmp dir [%s] .",path.toString()));
+        return true;
+    }
+
+    /**
+     * 判断目录名是否是 buildTmpFilePath 生成的临时目录名。
+     * 规则：包含 "__"，且其后的后缀是 32 位 [0-9a-f]（uuid 去掉 '-' 后的形式）。
+     */
+    private static boolean isTmpDirName(String name) {
+        if (name == null) {
+            return false;
+        }
+        int idx = name.lastIndexOf("__");
+        if (idx < 0 || idx + "__".length() >= name.length()) {
+            return false;
+        }
+        String suffix = name.substring(idx + "__".length());
+        if (suffix.length() != 32) {
+            return false;
+        }
+        for (int i = 0; i < suffix.length(); i++) {
+            if (!isHexLower(suffix.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isHexLower(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
     }
 
     public void renameFile(HashSet<String> tmpFiles, HashSet<String> endFiles){

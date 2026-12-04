@@ -185,10 +185,11 @@ public class SftpHelper extends FtpHelper {
 	
 			} else if (isDirExist(directoryPath)) {
 				// path是目录
-				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR) {
+				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR_UNIX) {
 					parentPath = directoryPath;
 				} else {
-					parentPath = directoryPath + IOUtils.DIR_SEPARATOR;
+					// FTP/SFTP 服务端路径固定用 '/'，不是本地文件分隔符
+					parentPath = directoryPath + IOUtils.DIR_SEPARATOR_UNIX;
 				}
 			} else if(isSymbolicLink(directoryPath)){
 				//path是链接文件
