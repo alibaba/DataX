@@ -43,7 +43,7 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
                 "reader": {
                     "name": "txtfilereader",
                     "parameter": {
-                        "path": ["/Users/shf/workplace/txtWorkplace/job/dataorcfull.txt"],
+                        "path": ["/example/workplace/txtWorkplace/job/dataorcfull.txt"],
                         "encoding": "UTF-8",
                         "column": [
                             {

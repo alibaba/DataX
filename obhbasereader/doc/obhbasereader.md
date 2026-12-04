@@ -88,7 +88,7 @@ obhbasereader插件支持sql和hbase api两种读取方式，两种方式存在�
         "writer": {
           "name": "txtfilewriter",
           "parameter": {
-            "path": "/Users/xujing/datax/txtfile",
+            "path": "/example/datax/txtfile",
             "charset": "UTF-8",
             "fieldDelimiter": ",",
             "fileName": "hbase",

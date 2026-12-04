@@ -177,7 +177,7 @@ ROW                                   COLUMN+CELL
                 "writer": {
                     "name": "txtfilewriter",
                     "parameter": {
-                        "path": "/Users/shf/workplace/datax_test/hbase11xreader/result",
+                        "path": "/example/workplace/datax_test/hbase11xreader/result",
                         "fileName": "qiran",
                         "writeMode": "truncate"
                     }
@@ -250,7 +250,7 @@ ROW                                   COLUMN+CELL
         "writer": {
           "name": "txtfilewriter",
           "parameter": {
-            "path": "/Users/shf/workplace/datax_test/hbase11xreader/result",
+            "path": "/example/workplace/datax_test/hbase11xreader/result",
             "fileName": "qiran",
             "writeMode": "truncate"
           }

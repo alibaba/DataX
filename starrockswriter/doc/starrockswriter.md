@@ -67,11 +67,11 @@ StarRocksWriter 插件实现了写入数据到 StarRocks 主库的目的表的�
                         "connection": [
                             {
                                 "table": ["xxx"],
-                                "jdbcUrl": "jdbc:mysql://172.28.17.100:9030/",
+                                "jdbcUrl": "jdbc:mysql://host.example.com:9030/",
                                 "selectedDatabase": "xxxx"
                             }
                         ],
-                        "loadUrl": ["172.28.17.100:8030", "172.28.17.100:8030"],
+                        "loadUrl": ["host1.example.com:8030", "host2.example.com:8030"],
                         "loadProps": {}
                     }
                 }

@@ -36,7 +36,7 @@ HBase11xsqlwriter实现了向hbase中的SQL表(phoenix)批量导入数据的功�
         "reader": {
           "name": "txtfilereader",
           "parameter": {
-            "path": "/Users/shf/workplace/datax_test/hbase11xsqlwriter/txt/normal.txt",
+            "path": "/example/workplace/datax_test/hbase11xsqlwriter/txt/normal.txt",
             "charset": "UTF-8",
             "column": [
               {

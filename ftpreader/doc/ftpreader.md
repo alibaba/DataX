@@ -60,7 +60,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                         "privateKey": "/path/to/id_rsa",
                         "keyPassword": "xxx",
                         "path": [
-                            "/home/hanfa.shf/ftpReaderTest/data"
+                            "/example/ftpReaderTest/data"
                         ],
                         "column": [
                             {
@@ -92,7 +92,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                 "writer": {
                     "name": "ftpwriter",
                     "parameter": {
-                        "path": "/home/hanfa.shf/ftpReaderTest/result",
+                        "path": "/example/ftpReaderTest/result",
                         "fileName": "shihf",
                         "writeMode": "truncate",
                         "format": "yyyy-MM-dd"

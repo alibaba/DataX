@@ -48,7 +48,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
                 "reader": {
                     "name": "txtfilereader",
                     "parameter": {
-                        "path": ["/home/haiwei.luo/case00/data"],
+                        "path": ["/example/case00/data"],
                         "encoding": "UTF-8",
                         "column": [
                             {
@@ -79,7 +79,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
                 "writer": {
                     "name": "txtfilewriter",
                     "parameter": {
-                        "path": "/home/haiwei.luo/case00/result",
+                        "path": "/example/case00/result",
                         "fileName": "luohw",
                         "writeMode": "truncate",
                         "dateFormat": "yyyy-MM-dd"

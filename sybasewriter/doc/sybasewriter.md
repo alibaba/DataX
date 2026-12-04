@@ -86,7 +86,7 @@ SybaseWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
                         ],
                         "connection": [
                             {
-                                "jdbcUrl":"jdbc:sybase:Tds:192.168.1.92:5000/tempdb?charset=cp936",
+                                "jdbcUrl":"jdbc:sybase:Tds:host.example.com:5000/tempdb?charset=cp936",
                                 "table": [
                                     "test"
                                 ]

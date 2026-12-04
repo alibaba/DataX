@@ -93,7 +93,7 @@ HbaseWriter 插件实现了从向Hbase中写取数据。在底层实现上，Hba
         "reader": {
           "name": "txtfilereader",
           "parameter": {
-            "path": "/Users/shf/workplace/datax_test/hbase11xwriter/txt/normal.txt",
+            "path": "/example/workplace/datax_test/hbase11xwriter/txt/normal.txt",
             "charset": "UTF-8",
             "column": [
               {

@@ -35,7 +35,7 @@ DorisWriter 通过Doris原生支持Stream load方式导入数据， DorisWriter�
                 "writer": {
                     "name": "doriswriter",
                     "parameter": {
-                        "loadUrl": ["172.16.0.13:8030"],
+                        "loadUrl": ["host.example.com:8030"],
                         "column": ["emp_no", "birth_date", "first_name","last_name","gender","hire_date"],
                         "username": "root",
                         "password": "xxxxxx",
@@ -44,7 +44,7 @@ DorisWriter 通过Doris原生支持Stream load方式导入数据， DorisWriter�
                         "flushInterval":30000,
                         "connection": [
                           {
-                            "jdbcUrl": "jdbc:mysql://172.16.0.13:9030/demo",
+                            "jdbcUrl": "jdbc:mysql://host.example.com:9030/demo",
                             "selectedDatabase": "demo",
                             "table": ["all_employees_info"]
                           }
@@ -76,7 +76,7 @@ DorisWriter 通过Doris原生支持Stream load方式导入数据， DorisWriter�
 
 * **loadUrl**
 
-  - 描述：作为 Stream Load 的连接目标。格式为 "ip:port"。其中 IP 是 FE 节点 IP，port 是 FE 节点的 http_port。可以填写多个"ip:port"，多个"ip:port"之间使用英文状态的逗号`,`隔开，doriswriter 将以轮询的方式访问。例如："loadUrl": ["172.202.34.44:8030","172.202.34.55:8030","172.202.34.66:8030"]。
+  - 描述：作为 Stream Load 的连接目标。格式为 "ip:port"。其中 IP 是 FE 节点 IP，port 是 FE 节点的 http_port。可以填写多个"ip:port"，多个"ip:port"之间使用英文状态的逗号`,`隔开，doriswriter 将以轮询的方式访问。例如："loadUrl": ["host1.example.com:8030","host2.example.com:8030","host3.example.com:8030"]。
   - 必选：是
   - 默认值：无
 
