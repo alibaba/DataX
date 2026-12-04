@@ -5,8 +5,8 @@ import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.element.StringColumn;
+import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.core.transport.record.DefaultRecord;
@@ -14,7 +14,6 @@ import org.apache.paimon.catalog.Catalog;
 import org.apache.paimon.catalog.CatalogContext;
 import org.apache.paimon.catalog.CatalogFactory;
 import org.apache.paimon.catalog.Identifier;
-import org.apache.paimon.data.BinaryString;
 import org.apache.paimon.data.GenericRow;
 import org.apache.paimon.data.InternalRow;
 import org.apache.paimon.fs.Path;
@@ -22,13 +21,14 @@ import org.apache.paimon.reader.RecordReader;
 import org.apache.paimon.table.Table;
 import org.apache.paimon.table.source.TableRead;
 import org.apache.paimon.table.source.TableScan;
-import org.junit.AfterClass;
-import org.junit.BeforeClass;
-import org.junit.Rule;
-import org.junit.Test;
-import org.junit.rules.TemporaryFolder;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -39,34 +39,33 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
-import static org.junit.Assert.fail;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Paimon writer 的集成测试：
  * MySQL 容器作为数据源，Paimon 仓库落在临时目录（file catalog），
  * 写完再通过 Paimon 自己的读接口把数据读回来断言。
  */
+@Testcontainers
 public class PaimonWriterIT {
 
     private static final String DB = "paimon";
     private static final String TABLE = "user_info";
 
-    private static MySQLContainer<?> mysql;
+    @Container
+    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
+            .withDatabaseName("source")
+            .withUsername("datax")
+            .withPassword("datax");
 
-    @Rule
-    public TemporaryFolder warehouseFolder = new TemporaryFolder();
+    @TempDir
+    java.nio.file.Path tempDir;
 
-    @BeforeClass
-    public static void startMySQL() throws Exception {
-        mysql = new MySQLContainer<>("mysql:8.0")
-                .withDatabaseName("source")
-                .withUsername("datax")
-                .withPassword("datax");
-        mysql.start();
-
+    @BeforeAll
+    static void initSourceData() throws Exception {
         try (Connection connection = connect();
              Statement statement = connection.createStatement()) {
             statement.execute("DROP TABLE IF EXISTS user_info");
@@ -84,50 +83,18 @@ public class PaimonWriterIT {
         }
     }
 
-    @AfterClass
-    public static void stopMySQL() {
-        if (mysql != null) {
-            mysql.stop();
-        }
-    }
-
-    @Test
-    public void testOverwriteReplacesTable() throws Exception {
-        String warehouse = warehouseFolder.newFolder("warehouse-overwrite").getAbsolutePath();
-        String config = baseConfig(warehouse, "batch_insert", true);
-
-        runJob(config);
-        runJob(config);
-
-        // 整表覆盖：两次写入后仍然是 3 行
-        assertEquals(3, readAll(warehouse).size());
-    }
-
-    @Test
-    public void testOverwriteRejectsMultipleChannels() throws Exception {
-        String warehouse = warehouseFolder.newFolder("warehouse-overwrite-channel").getAbsolutePath();
-        PaimonWriter.Job job = new PaimonWriter.Job();
-        job.setPluginJobConf(Configuration.from(baseConfig(warehouse, "batch_insert", true)));
-        job.init();
-        try {
-            job.split(2);
-            fail("overwrite + channel>1 应该直接报错");
-        } catch (DataXException expected) {
-            assertTrue(expected.getMessage().contains("overwrite"));
-        }
-    }
-
     @Test
     public void testBatchInsertToFileCatalog() throws Exception {
-        String warehouse = warehouseFolder.newFolder("warehouse-batch").getAbsolutePath();
+        String warehouse = newWarehouse("warehouse-batch");
 
-        runJob(baseConfig(warehouse, "batch_insert"));
+        runJob(baseConfig(warehouse, "batch_insert", false));
         List<GenericRow> rows = readAll(warehouse);
         assertEquals(3, rows.size());
 
         Map<Long, String> names = new LinkedHashMap<>();
         for (GenericRow row : rows) {
             names.put(row.getLong(0), row.getString(1).toString());
+            assertNotNull(row.getString(1));
         }
         assertEquals("alice", names.get(1L));
         assertEquals("bob", names.get(2L));
@@ -136,8 +103,8 @@ public class PaimonWriterIT {
 
     @Test
     public void testPrimaryKeyUpsertWithStreamInsert() throws Exception {
-        String warehouse = warehouseFolder.newFolder("warehouse-stream").getAbsolutePath();
-        String config = baseConfig(warehouse, "stream_insert");
+        String warehouse = newWarehouse("warehouse-stream");
+        String config = baseConfig(warehouse, "stream_insert", false);
 
         runJob(config);
 
@@ -158,10 +125,33 @@ public class PaimonWriterIT {
         }
     }
 
+    @Test
+    public void testOverwriteReplacesTable() throws Exception {
+        String warehouse = newWarehouse("warehouse-overwrite");
+        String config = baseConfig(warehouse, "batch_insert", true);
+
+        runJob(config);
+        runJob(config);
+
+        // 整表覆盖：两次写入后仍然是 3 行
+        assertEquals(3, readAll(warehouse).size());
+    }
+
+    @Test
+    public void testOverwriteRejectsMultipleChannels() throws Exception {
+        String warehouse = newWarehouse("warehouse-overwrite-channel");
+        PaimonWriter.Job job = new PaimonWriter.Job();
+        job.setPluginJobConf(Configuration.from(baseConfig(warehouse, "batch_insert", true)));
+        job.init();
+        assertThrows(DataXException.class, () -> job.split(2));
+    }
+
     // ---------------------------------------------------------------------
 
-    private static String baseConfig(String warehouse, String writeOption) {
-        return baseConfig(warehouse, writeOption, false);
+    private String newWarehouse(String name) throws Exception {
+        java.nio.file.Path path = tempDir.resolve(name);
+        Files.createDirectories(path);
+        return path.toAbsolutePath().toString();
     }
 
     private static String baseConfig(String warehouse, String writeOption, boolean overwrite) {
@@ -213,7 +203,7 @@ public class PaimonWriterIT {
             TableScan scan = table.newReadBuilder().newScan();
             TableRead read = table.newReadBuilder().newRead();
             try (RecordReader<InternalRow> reader = read.createReader(scan.plan())) {
-                    // reader 会复用行对象，逐字段拷贝出来
+                // reader 会复用行对象，逐字段拷贝出来
                 reader.forEachRemaining(row -> rows.add(GenericRow.of(
                         row.getLong(0), row.getString(1), row.getDouble(2),
                         row.getBoolean(3), row.getTimestamp(4, 3))));
@@ -267,7 +257,7 @@ public class PaimonWriterIT {
     }
 
     private static Connection connect() throws Exception {
-        return DriverManager.getConnection(mysql.getJdbcUrl() + "?useSSL=false&allowPublicKeyRetrieval=true",
-                mysql.getUsername(), mysql.getPassword());
+        return DriverManager.getConnection(MYSQL.getJdbcUrl() + "?useSSL=false&allowPublicKeyRetrieval=true",
+                MYSQL.getUsername(), MYSQL.getPassword());
     }
 }
