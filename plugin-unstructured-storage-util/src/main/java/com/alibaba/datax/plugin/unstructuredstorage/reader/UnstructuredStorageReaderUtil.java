@@ -657,7 +657,8 @@ public class UnstructuredStorageReaderUtil {
 				break;
 			}
 		}
-		int lastDirSeparator = regexPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR);
+		// FTP/SFTP/HDFS 远端路径固定用 '/' 分隔，不用本地文件分隔符
+		int lastDirSeparator = regexPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX);
 		String parentPath  = regexPath.substring(0,lastDirSeparator + 1);
 
 		return  parentPath;
@@ -673,7 +674,8 @@ public class UnstructuredStorageReaderUtil {
 	 * @throws
 	 */
 	public static String getRegexPathParentPath(String regexPath){
-		int lastDirSeparator = regexPath.lastIndexOf(IOUtils.DIR_SEPARATOR);
+		// 调用方是 ftpreader 的 SFTP/FTP 实现，远端路径固定用 '/' 分隔
+		int lastDirSeparator = regexPath.lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX);
 		String parentPath = "";
 		parentPath = regexPath.substring(0,lastDirSeparator + 1);
 		if(parentPath.contains("*") || parentPath.contains("?")){
@@ -740,7 +742,9 @@ public class UnstructuredStorageReaderUtil {
 			}
 
 			String subPath = filePath.substring(index + 1);
-			int firstSeparatorIndex = subPath.indexOf(File.separator);
+			// 入参是 HDFS 上的路径（见 hdfsreader/DFSUtil 的调用点），HDFS 永远用 '/'
+			// 分隔；用 File.separator 在 Windows 上会拿到 '\\'，导致切不出分区值。
+			int firstSeparatorIndex = subPath.indexOf('/');
 			if (firstSeparatorIndex > 0) {
 				subPath = subPath.substring(0, firstSeparatorIndex);
 			}

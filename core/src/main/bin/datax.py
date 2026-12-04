@@ -11,10 +11,12 @@ import socket
 import subprocess
 import sys
 import time
+import zipfile
 from optparse import OptionGroup
 from optparse import OptionParser
 from string import Template
 
+# 保留：历史脚本/用户自建封装可能引用了这个名字。当前实现已不再依赖分支。
 ispy2 = sys.version_info.major == 2
 
 def isWindows():
@@ -23,7 +25,40 @@ def isWindows():
 
 DATAX_HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-DATAX_VERSION = 'DATAX-OPENSOURCE-3.0'
+
+def resolveDataxVersion():
+    """构建期由 maven 资源过滤把 ${datax.version} 写进 core 的
+    LocalStrings.properties，运行时从 datax-core-*.jar 里读回来，
+    这样发版号与用户看到的横幅始终一致；读不到就退回历史上一直用的 3.0。
+
+    不引 ConfigParser：该文件没有 [section] 头，且含大量 \\uXXXX 转义，
+    ConfigParser 会直接抛 MissingSectionHeaderError。这里只需要匹配一行。
+    """
+    fallback = '3.0'
+    libDir = os.path.join(DATAX_HOME, 'lib')
+    if not os.path.isdir(libDir):
+        return fallback
+    for name in sorted(os.listdir(libDir)):
+        if not (name.startswith('datax-core-') and name.endswith('.jar')):
+            continue
+        try:
+            with zipfile.ZipFile(os.path.join(libDir, name)) as zf:
+                raw = zf.read('com/alibaba/datax/core/util/LocalStrings.properties')
+        except Exception:
+            continue
+        if not isinstance(raw, str):
+            raw = raw.decode('utf-8', 'replace')
+        for line in raw.splitlines():
+            line = line.strip()
+            if line.startswith('datax.version='):
+                value = line[len('datax.version='):].strip()
+                if value and '$' not in value:
+                    return value
+    return fallback
+
+
+DATAX_VERSION = 'DATAX-OPENSOURCE-' + resolveDataxVersion()
+
 if isWindows():
     codecs.register(lambda name: name == 'cp65001' and codecs.lookup('utf-8') or None)
     CLASS_PATH = ("%s/lib/*") % (DATAX_HOME)
@@ -31,8 +66,12 @@ else:
     CLASS_PATH = ("%s/lib/*:.") % (DATAX_HOME)
 LOGBACK_FILE = ("%s/conf/logback.xml") % (DATAX_HOME)
 DEFAULT_JVM = "-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=%s/log" % (DATAX_HOME)
-DEFAULT_PROPERTY_CONF = "-Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener -Djava.security.egd=file:///dev/urandom -Ddatax.home=%s -Dlogback.configurationFile=%s" % (
-    DATAX_HOME, LOGBACK_FILE)
+# -Djava.security.egd 指向 /dev/urandom，Windows 上这个路径不存在。
+# 之前一直挂着也没报错（JVM 会忽略无效的 egd 路径），但会污染启动参数，
+# 这里按平台决定是否追加。
+SECURITY_EGD = "" if isWindows() else " -Djava.security.egd=file:///dev/urandom"
+DEFAULT_PROPERTY_CONF = "-Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener%s -Ddatax.home=%s -Dlogback.configurationFile=%s" % (
+    SECURITY_EGD, DATAX_HOME, LOGBACK_FILE)
 ENGINE_COMMAND = "java -server ${jvm} %s -classpath %s  ${params} com.alibaba.datax.core.Engine -mode ${mode} -jobid ${jobid} -job ${job}" % (
     DEFAULT_PROPERTY_CONF, CLASS_PATH)
 REMOTE_DEBUG_CONFIG = "-Xdebug -Xrunjdwp:transport=dt_socket,server=y,address=9999"
@@ -55,19 +94,13 @@ def getLocalIp():
 
 def suicide(signum, e):
     global child_process
-    if ispy2:
-        print >> sys.stderr, "[Error] DataX receive unexpected signal %d, starts to suicide." % (signum)
-    else:
-        print("[Error] DataX receive unexpected signal %d, starts to suicide." % (signum), sys.stderr)
+    sys.stderr.write("[Error] DataX receive unexpected signal %d, starts to suicide.\n" % (signum))
 
     if child_process:
         child_process.send_signal(signal.SIGQUIT)
         time.sleep(1)
         child_process.kill()
-    if ispy2:
-        print >> sys.stderr, "DataX Process was killed ! you did ?"
-    else:
-        print("DataX Process was killed ! you did ?", sys.stderr)
+    sys.stderr.write("DataX Process was killed ! you did ?\n")
     sys.exit(RET_STATE["KILL"])
 
 
@@ -197,7 +230,9 @@ def buildStartCommand(options, args):
         if jobResource.lower().startswith("file://"):
             jobResource = jobResource[len("file://"):]
 
-    jobParams = ("-Dlog.file.name=%s") % (jobResource[-20:].replace('/', '_').replace('.', '_'))
+    # Windows 下 os.path.abspath 返回的是反斜杠路径，只替换 '/' 会让
+    # 日志文件名变成 '\job\a_json' 这种带反斜杠的形式。
+    jobParams = ("-Dlog.file.name=%s") % (jobResource[-20:].replace('\\', '_').replace('/', '_').replace('.', '_'))
     if options.params:
         jobParams = jobParams + " " + options.params
 

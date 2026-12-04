@@ -62,6 +62,13 @@
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <mysql.driver.version>5.1.47</mysql.driver.version>
         <maven-assembly-plugin-version>2.2-beta-5</maven-assembly-plugin-version>
+
+        <!--
+            对外发布版本号，运行时由 bin/datax.py 打印成 "DataX (DATAX-OPENSOURCE-<版本>)"。
+            发版时由 release workflow 用 -Ddatax.version=x.y.z 覆盖，本地构建保持默认。
+            git tag 仍沿用日期式（datax_vYYYYMM），与版本号是两套体系，见 README「版本说明」。
+        -->
+        <datax.version>3.0</datax.version>
     </properties>
 
     <modules>
@@ -355,8 +362,22 @@
         <resources>
             <resource>
                 <directory>src/main/java</directory>
+                <!-- LocalStrings.properties 含 ${datax.version} 占位符，需要过滤，
+                     由下面第二个 resource 单独处理；其余 properties 保持原样拷贝，
+                     避免其中可能存在的 ${...} 字面量被误替换。 -->
+                <excludes>
+                    <exclude>**/LocalStrings.properties</exclude>
+                </excludes>
                 <includes>
                     <include>**/*.properties</include>
+                </includes>
+            </resource>
+            <!-- 单独一份只处理 LocalStrings.properties，用于注入构建版本号 -->
+            <resource>
+                <directory>src/main/java</directory>
+                <filtering>true</filtering>
+                <includes>
+                    <include>**/LocalStrings.properties</include>
                 </includes>
             </resource>
         </resources>

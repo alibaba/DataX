@@ -99,11 +99,26 @@
     </dependencies>
 
     <build>
+        <!--
+          子模块声明 <resources> 会整体覆盖父 pom 的同名配置，所以版本号注入
+          必须在这里再声明一次（父 pom 的那份只对其他模块生效）。
+        -->
         <resources>
           <resource>
             <directory>src/main/java</directory>
+            <excludes>
+              <exclude>**/LocalStrings.properties</exclude>
+            </excludes>
             <includes>
               <include>**/*.properties</include>
+            </includes>
+          </resource>
+          <!-- 仅这一份开启过滤，把 ${datax.version} 换成实际发布版本号 -->
+          <resource>
+            <directory>src/main/java</directory>
+            <filtering>true</filtering>
+            <includes>
+              <include>**/LocalStrings.properties</include>
             </includes>
           </resource>
         </resources>

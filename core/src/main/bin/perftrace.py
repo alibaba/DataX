@@ -15,8 +15,12 @@ import signal
 import time
 import subprocess
 from optparse import OptionParser
-reload(sys)
-sys.setdefaultencoding('utf8')
+
+# Python 3 里 reload 已移到 importlib，且 setdefaultencoding 早已被移除
+# （Python 3 默认就是 UTF-8）。这里只在 Python 2 下做原来的设置。
+if sys.version_info.major == 2:
+    reload(sys)
+    sys.setdefaultencoding('utf8')
 
 ##begin cli & help logic
 def getOptionParser():
@@ -91,16 +95,18 @@ warn: test write performance will write data into your table, you can use a temp
 
 def printCopyright():
     DATAX_VERSION = 'UNKNOWN_DATAX_VERSION'
-    print '''
+    print('''
 DataX Util Tools (%s), From Alibaba !
-Copyright (C) 2010-2016, Alibaba Group. All Rights Reserved.''' % DATAX_VERSION
+Copyright (C) 2010-2016, Alibaba Group. All Rights Reserved.''' % DATAX_VERSION)
     sys.stdout.flush()
 
 
 def yesNoChoice():
     yes = set(['yes','y', 'ye', ''])
     no = set(['no','n'])
-    choice = raw_input().lower()
+    # Python 3 把 raw_input 改名为 input
+    readline = raw_input if sys.version_info.major == 2 else input
+    choice = readline().lower()
     if choice in yes:
         return True
     elif choice in no:
@@ -113,12 +119,12 @@ def yesNoChoice():
 ##begin process logic
 def suicide(signum, e):
     global childProcess
-    print >> sys.stderr, "[Error] Receive unexpected signal %d, starts to suicide." % (signum)
+    sys.stderr.write("[Error] Receive unexpected signal %d, starts to suicide.\n" % (signum))
     if childProcess:
         childProcess.send_signal(signal.SIGQUIT)
         time.sleep(1)
         childProcess.kill()
-    print >> sys.stderr, "DataX Process was killed ! you did ?"
+    sys.stderr.write("DataX Process was killed ! you did ?\n")
     sys.exit(-1)
 
 
@@ -303,11 +309,11 @@ def readJobJsonFromRemote(jobConfigPath):
 def parseJson(strConfig, context):
     try:
         return json.loads(strConfig)
-    except Exception, e:
+    except Exception as e:
         import traceback
         traceback.print_exc()
         sys.stdout.flush()
-        print >> sys.stderr, '%s %s need in line with json syntax' % (context, strConfig)
+        sys.stderr.write('%s %s need in line with json syntax\n' % (context, strConfig))
         sys.exit(-1)
 
 def convert(options, args):
@@ -358,7 +364,7 @@ def convert(options, args):
         traceWriterDict = parseJson(options.writer, 'writer config')
         return renderDataXJson(traceWriterDict, 'writer', options.channel)
     else:
-        print getUsage()
+        print(getUsage())
         sys.exit(-1)
     #dataxParams = {}
     #for opt, value in options.__dict__.items():
@@ -378,24 +384,24 @@ if __name__ == "__main__":
     dataxJobPath = os.path.join(os.getcwd(), "perftrace-" + str(uuid.uuid1()))
     jobConfigOk = True
     if os.path.exists(dataxJobPath):
-        print "file already exists, truncate and rewrite it? %s" % dataxJobPath
+        print("file already exists, truncate and rewrite it? %s" % dataxJobPath)
         if yesNoChoice():
             jobConfigOk = True
         else:
-            print "exit failed, because of file conflict"
+            print("exit failed, because of file conflict")
             sys.exit(-1)
     fileWriter = open(dataxJobPath, 'w')
     fileWriter.write(dataxTraceJobJson)
     fileWriter.close()
 
 
-    print "trace environments:"
-    print "dataxJobPath:  %s" % dataxJobPath
+    print("trace environments:")
+    print("dataxJobPath:  %s" % dataxJobPath)
     dataxHomePath = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    print "dataxHomePath: %s" % dataxHomePath
+    print("dataxHomePath: %s" % dataxHomePath)
 
     dataxCommand = "%s %s" % (os.path.join(dataxHomePath, "bin", "datax.py"), dataxJobPath)
-    print "dataxCommand:  %s" % dataxCommand
+    print("dataxCommand:  %s" % dataxCommand)
 
     returncode = fork(dataxCommand, True)
     if options.delete == 'true':
