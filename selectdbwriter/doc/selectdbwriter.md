@@ -255,7 +255,7 @@ c.再次尝试编译。
               "dr"
             ],
             "username":"admin",
-            "password":"SelectDB2022",
+            "password":"",
             "postSql":[
 
             ],
