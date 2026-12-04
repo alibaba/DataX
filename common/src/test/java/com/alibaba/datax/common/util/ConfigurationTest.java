@@ -64,6 +64,29 @@ public class ConfigurationTest {
     }
 
     @Test
+    @DisplayName("缺失 key 的查找直接返回 null，内部不再抛异常（issue #537）")
+    public void testMissingKeyLookupDoesNotThrow() {
+        Configuration conf = Configuration.from("{\"a\": {\"b\": 1}, \"nul\": null}");
+
+        // 叶子 key 缺失：查找直接返回 null，不抛异常
+        assertNull(conf.findObject("a.missing"));
+        // 中间节点缺失：后续路径必然也不存在，直接返回 null
+        assertNull(conf.findObject("a.missing.deeper"));
+        // 顶层 key 缺失
+        assertNull(conf.findObject("missing"));
+        // key 存在但值为 null
+        assertNull(conf.findObject("nul"));
+
+        // 节点类型不匹配（b 是数字而非 Map）时，公开 API 的行为不变：返回 null
+        assertNull(conf.get("a.b.c"));
+
+        // 公开 API 的行为不变：缺失 path 返回 null，取默认值
+        assertNull(conf.get("a.missing"));
+        assertNull(conf.getString("a.missing"));
+        assertEquals("fallback", conf.getString("a.missing", "fallback"));
+    }
+
+    @Test
     @DisplayName("获取子 Configuration、List 与 Map 视图")
     public void testGetCompositeValues() {
         Configuration job = configuration.getConfiguration("job");
