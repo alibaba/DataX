@@ -172,26 +172,39 @@ mvn dependency:copy-dependencies -DincludeArtifactIds=hadoop-aws,aws-java-sdk-bu
 | `boolean` | BOOL |
 | `tinyint` / `smallint` / `int` / `bigint` | LONG（截断到目标宽度） |
 | `float` / `double` | DOUBLE |
-| `decimal(p,s)` | DOUBLE / STRING 按 `BigDecimal` 解析 |
+| `decimal(p,s)` | DOUBLE / STRING 按 `BigDecimal` 解析，超出精度会**报错**（不会截断写成 NULL） |
 | `char(n)` / `varchar(n)` / `string` | STRING |
 | `binary` / `varbinary` | BYTES |
 | `date` | DATE（写成 epoch day） |
 | `time` | STRING，格式 `HH:mm:ss` |
-| `timestamp(p)` / `timestamp_ltz(p)` | DATE / DATETIME（毫秒精度） |
+| `timestamp(p)`（无时区） | DATE / DATETIME，按本地**墙钟**解释（不做时区换算） |
+| `timestamp_ltz(p)`（带时区） | DATE / DATETIME，转成瞬时 epoch 毫秒写入 |
+
+写入时还有以下校验：
+
+- `tinyint` / `smallint` / `int`：越界**报错**（不再静默截断）；
+- `varchar(n)` / `char(n)`：超长**报错**；
+- `decimal(p,s)`：超出精度**报错**（不会变 NULL）；
+- 列数与表结构不一致：报错；
+- 列名与已存在表结构不一致：`Job` 初始化阶段报错。
 
 不支持 `array`、`map`、`row`、`variant` 等复杂类型；`column.type` 里写了不支持的类型会在 Job 初始化阶段报错。
 
 ## 4 性能建议
 
-- `channel` 与 `paimonConfig.bucket` 配合：bucket 决定并发写入的分桶数，`channel` 不超过 bucket 数时
-  每个 writer 各占一个桶，冲突最少；`bucket=-1` 为 Paimon 的动态分桶模式（需要较新版本的表格式）。
+- `channel` 与 `paimonConfig.bucket` 配合：`bucket` 决定表的桶数（必须是正整数），
+  每个 channel 写入时由 Paimon 按主键 hash 算桶，**不是**一 writer 一桶的简单对应。
+  桶数多些可以更好地摊平多 channel 写入。
+  **`bucket=-1`（Paimon 的动态分桶）暂不支持**：当前写入按主键 hash 算桶，动态分桶需要
+  另一种 `write(row, bucket)` 调用。若配置了 `bucket=-1`，Job 初始化阶段会直接报错。
 - `stream_insert` + 较大的 `batchSize` 可以减小提交频率，但会拉长未提交数据的可见延迟。
 - 目标端是 S3 时，`s3a` 的 `fs.s3a.fast.upload`、`fs.s3a.multipart.size` 对吞吐影响较大。
 
 ## 5 约束限制
 
-1. **`catalogPath` 必须带 scheme**。`/app/hive/warehouse` 这种写法会被识别为本地磁盘，
-   不会写到 HDFS。
+1. **`catalogPath` 必须带 scheme 才安全**。没 scheme 时按当前 JVM 的 `fs.defaultFS` 决定存到哪
+   —— 默认是本地磁盘；但环境变量/同 JVM 其它组件设置了 `fs.defaultFS=hdfs://...` 时会写到 HDFS。
+   为避免歧义请务必显式写 `file://` / `hdfs://` / `s3a://` 前缀。
 2. **`paimonConfig` 只在建表时生效**。表已存在时插件不会 `alter table`，只打一条 WARN；
    需要改表属性请在 Paimon/Spark/Flink 侧执行。
 3. **`overwrite=true` 是整表覆盖**，且要求 `channel=1`：多个 channel 各提交一次整表覆盖，
@@ -199,10 +212,17 @@ mvn dependency:copy-dependencies -DincludeArtifactIds=hadoop-aws,aws-java-sdk-bu
 4. **compaction 依赖写任务**。任务结束后不会再有 compaction 线程，长期只靠 DataX 写入的表
    建议另外配置 Paimon 的 compaction 作业（Flink/Spark action），或使用 `stream_insert`
    并靠 `paimonConfig` 的 `compaction.*` 调优。
-5. **Hive catalog 需要 Hive 客户端依赖**。插件已带 `hive-jdbc`；若目标 HMS 版本差异较大，
-   可将匹配的 Hive jar 放进 `plugin/writer/paimonwriter/libs`。
-6. **Kerberos 是进程级设置**。`UserGroupInformation.loginUserFromKeytab` 影响整个 DataX
-   task JVM，一个 JVM 内不要混用多个 Kerberos 身份。
+5. **`overwrite=true` 只支持 `batch_insert`**。`stream_insert` 是多次提交，没有整表覆盖语义，
+   两者同配会在 Job 初始化阶段报错。
+6. **空源 + `overwrite=true` 会被拒绝**。源端失效（查询条件写错、过滤条件为空等）产生的 0 行写入
+   不能拿来覆盖目标表，这种配置会直接报错而不是把表清空。
+7. **Kerberos 与 `hdfsUser` 都是进程级设置**。
+   - `UserGroupInformation.loginUserFromKeytab`（kerberos 分支）会覆盖整个 JVM 的身份。
+   - `hadoopConfig.hdfsUser` 通过 `System.setProperty("HADOOP_USER_NAME", ...)` 生效，同样影响整个 JVM。
+   需要不同身份时请拆成多个 DataX 进程运行，不要在一个 JVM 里混用。
+8. **Hive catalog 需要 Hive 客户端依赖**。插件已带 `hive-metastore` + `hive-common`；若目标 HMS
+   版本差异较大，可将匹配的 Hive jar 放进 `plugin/writer/paimonwriter/libs`。
+9. **`.pom` / `-tests.jar` 不会被打进 libs**。assembly 已显式排除，避免把测试件带发生产。
 
 ## 6 FAQ
 
@@ -222,25 +242,35 @@ A：不会。提交过的数据都在 snapshot 里；compaction 是后台合并�
 其输出文件会成为孤儿文件，由 Paimon 的 orphan 清理回收。
 
 **Q：为什么写完发现目录是 `bucket-2` 而不是按主键分散？**
-A：老版本把 `tableBucket` 当成了桶编号。当前版本按表结构计算桶（`bucket` 是桶数量，写在
-`paimonConfig` 里），不再接受固定的桶编号。
+A：当前版本按表结构（`paimonConfig.bucket` 指定的桶数）由主键 hash 计算桶编号，
+每个 channel 都可能写多个桶，这是 Paimon 的设计。早期版本把 `tableBucket` 当成桶编号固定写入，
+那种行为已经没有了。
 
 ## 7 测试
 
-`paimonwriter` 的集成测试用 Testcontainers 拉起 MySQL 8.0 作为数据源，Paimon warehouse 落在临时目录：
+`paimonwriter` 的测试分两层：
+
+**单元测试 `PaimonRowConverterTest`**（不需要容器）：覆盖类型转换边界——
+TIMESTAMP 墙钟语义、DECIMAL 精度溢出报错、INT 越界报错、VARCHAR 长度校验、列错位拦截。
+
+**集成测试 `PaimonWriterIntegrationTest`**（Testcontainers 拉起 MySQL 8.0）：
 
 ```bash
 export JAVA_HOME=~/app/java/jdk8u442-b06
 export PATH=$JAVA_HOME/bin:~/app/java/apache-maven-3.9.9/bin:$PATH
-mvn -pl paimonwriter -am test -Dtest=PaimonWriterIT -Dsurefire.failIfNoSpecifiedTests=false
+mvn -pl paimonwriter test -Dtest=PaimonWriterIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-覆盖 4 个用例：
+集成用例清单：
 
 1. file catalog 批量写入（`batch_insert`）后读回校验；
 2. 主键 upsert（`stream_insert` 写同一主键，表里仍是 3 行且值被更新）；
-3. `overwrite=true` 连续跑两次，表里仍是 3 行（整表覆盖生效）；
-4. `overwrite=true` + `channel>1` 在 `split` 阶段直接报错。
+3. `overwrite=true`：先写 id 1~3，再替换源数据为 id 4~6 后再 overwrite，
+   断言读回只有 4/5/6（换主键才能区分「覆盖」与「主键去重」）；
+4. `overwrite=true` + `channel>1` 在 `split` 阶段直接报错；
+5. `overwrite=true` + `stream_insert` 在 Job 初始化阶段直接报错；
+6. `overwrite=true` + 空源：拒绝提交，目标表数据保持不变（不会清空）；
+7. `paimonConfig.bucket=-1`（动态分桶）在 Job 初始化阶段直接报错。
 
 对象存储（S3A）路径未被容器测试覆盖：本机镜像仓库拉不到 MinIO，仅做了配置项与代码路径校验。
 `hadoop-aws` 也不在默认依赖里（见 3.3 节），因此 S3A 属于「自行补依赖后使用」的能力。

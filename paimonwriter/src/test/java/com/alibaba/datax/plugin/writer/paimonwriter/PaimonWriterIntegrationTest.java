@@ -50,7 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 写完再通过 Paimon 自己的读接口把数据读回来断言。
  */
 @Testcontainers
-public class PaimonWriterIT {
+public class PaimonWriterIntegrationTest {
 
     private static final String DB = "paimon";
     private static final String TABLE = "user_info";
@@ -130,11 +130,30 @@ public class PaimonWriterIT {
         String warehouse = newWarehouse("warehouse-overwrite");
         String config = baseConfig(warehouse, "batch_insert", true);
 
-        runJob(config);
-        runJob(config);
+        try {
+            runJob(config);
+            assertEquals(3, readAll(warehouse).size());
 
-        // 整表覆盖：两次写入后仍然是 3 行
-        assertEquals(3, readAll(warehouse).size());
+            // 换一批不同的主键：append 会得到 6 行，overwrite 应该只保留 4/5/6
+            try (Connection connection = connect();
+                 Statement statement = connection.createStatement()) {
+                statement.execute("DELETE FROM user_info");
+                statement.execute("INSERT INTO user_info VALUES "
+                        + "(4,'dan',70.0,1,'2024-03-03 09:00:00'),"
+                        + "(5,'eve',80.0,0,'2024-03-04 09:30:00'),"
+                        + "(6,'frank',90.0,1,'2024-03-05 10:00:00')");
+            }
+            runJob(config);
+
+            List<GenericRow> rows = readAll(warehouse);
+            assertEquals(3, rows.size());
+            for (GenericRow row : rows) {
+                long id = row.getLong(0);
+                assertTrue(id >= 4 && id <= 6, "overwrite 后不应该还残留 id=1~3 的行，实际读到 id=" + id);
+            }
+        } finally {
+            restoreSourceData();
+        }
     }
 
     @Test
@@ -144,6 +163,56 @@ public class PaimonWriterIT {
         job.setPluginJobConf(Configuration.from(baseConfig(warehouse, "batch_insert", true)));
         job.init();
         assertThrows(DataXException.class, () -> job.split(2));
+    }
+
+    @Test
+    public void testOverwriteWithStreamInsertIsRejected() throws Exception {
+        String warehouse = newWarehouse("warehouse-overwrite-stream");
+        PaimonWriter.Job job = new PaimonWriter.Job();
+        job.setPluginJobConf(Configuration.from(baseConfig(warehouse, "stream_insert", true)));
+        assertThrows(DataXException.class, job::init);
+    }
+
+    @Test
+    public void testEmptySourceWithOverwriteDoesNotTruncate() throws Exception {
+        String warehouse = newWarehouse("warehouse-overwrite-empty");
+        String appendConfig = baseConfig(warehouse, "batch_insert", false);
+        String overwriteConfig = baseConfig(warehouse, "batch_insert", true);
+        try {
+            runJob(appendConfig);
+            assertEquals(3, readAll(warehouse).size());
+
+            // 源表清空后再跑 overwrite：必须报错且不清空表
+            try (Connection connection = connect();
+                 Statement statement = connection.createStatement()) {
+                statement.execute("DELETE FROM user_info");
+            }
+            assertThrows(DataXException.class, () -> runJob(overwriteConfig));
+            assertEquals(3, readAll(warehouse).size());
+        } finally {
+            restoreSourceData();
+        }
+    }
+
+    @Test
+    public void testDynamicBucketRejected() throws Exception {
+        String warehouse = newWarehouse("warehouse-dynamic-bucket");
+        String config = baseConfig(warehouse, "batch_insert", false)
+                .replace("\"bucket\":\"2\"", "\"bucket\":\"-1\"");
+        PaimonWriter.Job job = new PaimonWriter.Job();
+        job.setPluginJobConf(Configuration.from(config));
+        assertThrows(DataXException.class, job::init);
+    }
+
+    private static void restoreSourceData() throws Exception {
+        try (Connection connection = connect();
+             Statement statement = connection.createStatement()) {
+            statement.execute("DELETE FROM user_info");
+            statement.execute("INSERT INTO user_info VALUES "
+                    + "(1,'alice',95.5,1,'2024-03-01 10:00:00'),"
+                    + "(2,'bob',88.0,0,'2024-03-02 11:30:00'),"
+                    + "(3,'cindy',61.5,1,NULL)");
+        }
     }
 
     // ---------------------------------------------------------------------

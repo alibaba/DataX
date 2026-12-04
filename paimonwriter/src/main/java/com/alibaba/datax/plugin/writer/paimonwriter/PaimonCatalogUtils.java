@@ -21,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -108,14 +109,18 @@ final class PaimonCatalogUtils {
         if (hadoopConfig != null && !hadoopConfig.getKeys().isEmpty()) {
             JSONObject json = JSON.parseObject(conf.getString(HADOOP_CONFIG));
             Set<String> keys = hadoopConfig.getKeys();
+            // core-site/hdfs-site 必须先加载，不能被 fs.defaultFS 等键的顺序影响
+            for (String key : Arrays.asList(CORE_SITE_PATH, HDFS_SITE_PATH)) {
+                if (keys.contains(key) && StringUtils.isNotBlank(json.getString(key))) {
+                    addHadoopResource(hadoopConf, new org.apache.hadoop.fs.Path(json.getString(key)));
+                }
+            }
             for (String key : keys) {
                 String value = json.getString(key);
                 if (HDFS_USER.equals(key)) {
                     System.setProperty("HADOOP_USER_NAME", value);
-                } else if (CORE_SITE_PATH.equals(key)) {
-                    addHadoopResource(hadoopConf, new org.apache.hadoop.fs.Path(value));
-                } else if (HDFS_SITE_PATH.equals(key)) {
-                    addHadoopResource(hadoopConf, new org.apache.hadoop.fs.Path(value));
+                } else if (CORE_SITE_PATH.equals(key) || HDFS_SITE_PATH.equals(key)) {
+                    // 上面已经处理过
                 } else {
                     hadoopConf.set(key, value);
                 }
@@ -140,15 +145,14 @@ final class PaimonCatalogUtils {
         return hadoopConf;
     }
 
+    /**
+     * 这些 XML 一定是本机文件，不能用 Path.getFileSystem(conf) 判断存在性：
+     * 该方法会沿 fs.defaultFS 走到 namenode 上去查，结果必然 false 或被异常吞掉。
+     */
     private static void addHadoopResource(org.apache.hadoop.conf.Configuration hadoopConf,
                                           org.apache.hadoop.fs.Path resource) {
-        boolean exists;
-        try {
-            exists = resource.getFileSystem(hadoopConf).exists(resource);
-        } catch (Exception e) {
-            exists = false;
-        }
-        if (!exists) {
+        java.io.File local = new java.io.File(resource.toUri().getPath());
+        if (!local.exists() || !local.isFile()) {
             LOG.warn("Hadoop 配置文件 {} 不存在或不可读，已跳过。", resource);
             return;
         }
@@ -171,9 +175,17 @@ final class PaimonCatalogUtils {
                                        String databaseName, String tableName) {
         Identifier identifier = Identifier.create(databaseName, tableName);
         try {
-            catalog.getTable(identifier);
-            LOG.info("Paimon 表 {}.{} 已存在，跳过建表；paimonConfig 中的参数不会作用于已存在的表。",
+            org.apache.paimon.table.Table existing = catalog.getTable(identifier);
+            LOG.warn("Paimon 表 {}.{} 已存在，跳过建表；paimonConfig 中的参数不会作用于已存在的表。",
                     databaseName, tableName);
+            // 只比列数不够：列错位/改名后类型可能对得上，结果静默写错列
+            List<String> actual = existing.rowType().getFieldNames();
+            List<String> configured = configuredColumnNames(conf);
+            if (!actual.equals(configured)) {
+                throw DataXException.asDataXException(PAIMON_ERROR_TABLE,
+                        String.format("表 [%s.%s] 的列(%s)与作业 column 配置(%s)不一致，请改配置或先 alter 表。",
+                                databaseName, tableName, actual, configured));
+            }
             return false;
         } catch (Catalog.TableNotExistException e) {
             // 表不存在，继续建表
@@ -230,6 +242,27 @@ final class PaimonCatalogUtils {
             }
         }
         return builder.build();
+    }
+
+    static List<String> configuredColumnNames(Configuration conf) {
+        List<Configuration> columns = conf.getListConfiguration(COLUMN);
+        if (columns == null || columns.isEmpty()) {
+            throw DataXException.asDataXException(PAIMON_PARAM_LOST, String.format("[%s] 不能为空。", COLUMN));
+        }
+        List<String> names = new ArrayList<>(columns.size());
+        for (Configuration column : columns) {
+            names.add(column.getNecessaryValue(COLUMN_NAME, PAIMON_PARAM_LOST));
+        }
+        return names;
+    }
+
+    static String bucketOption(Configuration conf) {
+        Configuration paimonConfig = conf.getConfiguration(PAIMON_CONFIG);
+        if (paimonConfig == null) {
+            return null;
+        }
+        JSONObject json = JSON.parseObject(conf.getString(PAIMON_CONFIG));
+        return json.getString("bucket");
     }
 
     static List<String> splitFields(String value) {

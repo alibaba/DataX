@@ -1,7 +1,7 @@
 <assembly
 	xmlns="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.0"
 	xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-	xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.0 http://maven.apache.org/xsd/assembly-1.1.0.xsd">
+	xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.0 http://maven.apache.org/xsd/maven-assembly-plugin-1.1.0.xsd">
 	<id></id>
 	<formats>
 		<format>dir</format>
@@ -30,6 +30,10 @@
 			<useProjectArtifact>false</useProjectArtifact>
 			<outputDirectory>plugin/writer/paimonwriter/libs</outputDirectory>
 			<scope>runtime</scope>
+			<excludes>
+				<exclude>*:pom</exclude>
+				<exclude>*:test-jar</exclude>
+			</excludes>
 		</dependencySet>
 	</dependencySets>
 </assembly>

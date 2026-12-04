@@ -70,12 +70,12 @@ public class PaimonRowConverter {
             Column column = record.getColumn(i);
             try {
                 row.setField(i, isNull(column) ? null : converters.get(i).convert(column));
-            } catch (DataXException e) {
-                throw e;
             } catch (Exception e) {
-                throw DataXException.asDataXException(PAIMON_WRITE_ERROR,
+                // 不区分是不是 DataXException：asDataXException 遇到 DataXException 会原样透传，
+                // 反而丢掉列定位信息；这里自己 new 一个，把原始异常作为 cause 带上。
+                throw new DataXException(PAIMON_WRITE_ERROR,
                         String.format("第 %s 列(name=%s, targetType=%s)转换失败：%s",
-                                i, rowType.getFieldNames().get(i), rowType.getTypeAt(i), e.getMessage()), e);
+                                i, rowType.getFieldNames().get(i), rowType.getTypeAt(i), e.getMessage()));
             }
         }
         return row;
@@ -89,13 +89,13 @@ public class PaimonRowConverter {
 
     private static FieldConverter createConverter(DataType type, String fieldName) {
         if (type instanceof TinyIntType) {
-            return column -> column.asLong().byteValue();
+            return column -> checkRange(column, Byte.MIN_VALUE, Byte.MAX_VALUE, "tinyint");
         }
         if (type instanceof SmallIntType) {
-            return column -> column.asLong().shortValue();
+            return column -> checkRange(column, Short.MIN_VALUE, Short.MAX_VALUE, "smallint");
         }
         if (type instanceof IntType) {
-            return column -> column.asLong().intValue();
+            return column -> checkRange(column, Integer.MIN_VALUE, Integer.MAX_VALUE, "int");
         }
         if (type instanceof BigIntType) {
             return Column::asLong;
@@ -110,14 +110,34 @@ public class PaimonRowConverter {
             return Column::asBoolean;
         }
         if (type instanceof VarCharType || type instanceof CharType) {
-            return column -> BinaryString.fromString(column.asString());
+            int maxLength = type instanceof CharType
+                    ? ((CharType) type).getLength() : ((VarCharType) type).getLength();
+            return column -> {
+                String value = column.asString();
+                if (value != null && value.length() > maxLength) {
+                    throw new ArithmeticException(String.format(
+                            "值长度 %d 超出列长度 %s（列名为 %s）。", value.length(), maxLength, fieldName));
+                }
+                return BinaryString.fromString(value);
+            };
         }
         if (type instanceof DecimalType) {
             DecimalType decimalType = (DecimalType) type;
             return column -> {
                 BigDecimal decimal = column.asBigDecimal();
-                return decimal == null ? null
-                        : Decimal.fromBigDecimal(decimal, decimalType.getPrecision(), decimalType.getScale());
+                if (decimal == null) {
+                    return null;
+                }
+                // Paimon 的 fromBigDecimal 在精度超出时**返回 null**（见 Decimal.fromBigDecimal 的字节码）。
+                // 直接返回会把整列静默写成 NULL，这里必须显式报错。
+                Decimal converted = Decimal.fromBigDecimal(decimal,
+                        decimalType.getPrecision(), decimalType.getScale());
+                if (converted == null) {
+                    throw new ArithmeticException(String.format(
+                            "值 %s 超出列精度 decimal(%d,%d)。",
+                            decimal, decimalType.getPrecision(), decimalType.getScale()));
+                }
+                return converted;
             };
         }
         if (type instanceof DateType) {
@@ -127,7 +147,15 @@ public class PaimonRowConverter {
         if (type instanceof TimeType) {
             return column -> DateTimeUtils.toInternal(LocalTime.parse(column.asString()));
         }
-        if (type instanceof TimestampType || type instanceof LocalZonedTimestampType) {
+        if (type instanceof TimestampType) {
+            // TIMESTAMP 无时区：必须按本地墙钟写入。
+            // fromEpochMillis 是 UTC 语义（Paimon 的 toLocalDateTime 用 millisecond / 86400000 拆天），
+            // 在非 UTC 时区会把整列时间写偏移；fromLocalDateTime 才是 Paimon 的 SQL TIMESTAMP 语义。
+            return column -> Timestamp.fromLocalDateTime(
+                    new java.sql.Timestamp(column.asDate().getTime()).toLocalDateTime());
+        }
+        if (type instanceof LocalZonedTimestampType) {
+            // TIMESTAMP_LTZ 存的是瞬时（epoch 毫秒），这里才用 fromEpochMillis。
             return column -> Timestamp.fromEpochMillis(column.asDate().getTime());
         }
         if (type instanceof BinaryType || type instanceof VarBinaryType) {
@@ -135,6 +163,21 @@ public class PaimonRowConverter {
         }
         throw DataXException.asDataXException(PAIMON_TYPE_ERROR,
                 String.format("列 [%s] 的类型 [%s] 暂不支持写入。", fieldName, type));
+    }
+
+    private static Object checkRange(Column column, long min, long max, String targetType)
+            throws Exception {
+        Long value = column.asLong();
+        if (value == null) {
+            return null;
+        }
+        if (value < min || value > max) {
+            throw new ArithmeticException(String.format(
+                    "值 %d 超出 %s 的取值范围[%d, %d]。", value, targetType, min, max));
+        }
+        return targetType.equals("tinyint") ? value.byteValue()
+                : targetType.equals("smallint") ? (Object) value.shortValue()
+                : value.intValue();
     }
 
     private interface FieldConverter {

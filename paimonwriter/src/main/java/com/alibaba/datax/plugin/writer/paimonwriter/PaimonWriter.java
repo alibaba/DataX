@@ -53,8 +53,7 @@ public class PaimonWriter extends Writer {
 
         @Override
         public List<Configuration> split(int mandatoryNumber) {
-            if (originalConfig.getBool(OVERWRITE, false) && mandatoryNumber > 1
-                    && !isStreamWrite(originalConfig)) {
+            if (originalConfig.getBool(OVERWRITE, false) && mandatoryNumber > 1) {
                 throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
                         String.format("%s=true 是整表覆盖，每个 channel 都会覆盖一遍，channel 必须为 1（当前 %s）。"
                                         + "多个 channel 写入请把 %s 设为 false。",
@@ -102,7 +101,7 @@ public class PaimonWriter extends Writer {
             this.tableName = sliceConfig.getNecessaryValue(TABLE_NAME, PAIMON_PARAM_LOST);
             this.streamWrite = isStreamWrite(sliceConfig);
             this.batchSize = sliceConfig.getInt(BATCH_SIZE, 1000);
-            if (batchSize <= 0) {
+            if (streamWrite && batchSize <= 0) {
                 throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
                         String.format("%s 必须大于 0，当前为 %s。", BATCH_SIZE, batchSize));
             }
@@ -150,6 +149,11 @@ public class PaimonWriter extends Writer {
                     tableWrite.write(converter.convert(record));
                     writtenRows++;
                 }
+                if (overwrite && writtenRows == 0) {
+                    throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
+                            String.format("%s=true 但本次没有读到任何数据，已放弃整表覆盖提交，避免清空 %s.%s。",
+                                    OVERWRITE, databaseName, tableName));
+                }
                 // prepareCommit() 会等本批 compaction 结束，合并结果随本次提交一起生效
                 messages = tableWrite.prepareCommit();
                 tableCommit.commit(messages);
@@ -159,7 +163,7 @@ public class PaimonWriter extends Writer {
             } catch (Exception e) {
                 abortQuietly(tableCommit, messages);
                 throw DataXException.asDataXException(PAIMON_WRITE_ERROR,
-                        String.format("写入 {}.{} 失败：%s", databaseName, tableName, e.getMessage()), e);
+                        String.format("写入 %s.%s 失败：%s", databaseName, tableName, e.getMessage()), e);
             } finally {
                 closeQuietly(tableWrite);
                 closeQuietly(tableCommit);
@@ -186,7 +190,7 @@ public class PaimonWriter extends Writer {
                         pendingRows = 0;
                     }
                 }
-                if (pendingRows > 0 || commitIdentifier == 0) {
+                if (pendingRows > 0 || commitIdentifier >= 0) {
                     // 最后一次提交等 compaction 结束，否则收尾时的合并结果没有提交机会
                     messages = tableWrite.prepareCommit(true, ++commitIdentifier);
                     tableCommit.commit(commitIdentifier, messages);
@@ -198,7 +202,7 @@ public class PaimonWriter extends Writer {
             } catch (Exception e) {
                 abortQuietly(tableCommit, messages);
                 throw DataXException.asDataXException(PAIMON_WRITE_ERROR,
-                        String.format("写入 {}.{} 失败：%s", databaseName, tableName, e.getMessage()), e);
+                        String.format("写入 %s.%s 失败：%s", databaseName, tableName, e.getMessage()), e);
             } finally {
                 closeQuietly(tableWrite);
                 closeQuietly(tableCommit);
@@ -244,7 +248,22 @@ public class PaimonWriter extends Writer {
         conf.getNecessaryValue(DATABASE_NAME, PAIMON_PARAM_LOST);
         conf.getNecessaryValue(TABLE_NAME, PAIMON_PARAM_LOST);
         conf.getNecessaryValue(WRITE_OPTION, PAIMON_PARAM_LOST);
-        isStreamWrite(conf);
+        boolean stream = isStreamWrite(conf);
+        if (conf.getBool(OVERWRITE, false) && stream) {
+            throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
+                    String.format("%s=true 只支持 %s=%s（stream_insert 是多次提交，没有整表覆盖语义）。",
+                            OVERWRITE, WRITE_OPTION, WRITE_OPTION_BATCH));
+        }
+        if (conf.getInt(BATCH_SIZE, 1000) <= 0 && stream) {
+            throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
+                    String.format("%s 必须大于 0。", BATCH_SIZE));
+        }
+        // Paimon 的动态分桶（bucket=-1）必须走 write(row, bucket)，当前按主键算桶的路径不支持
+        String bucketOption = PaimonCatalogUtils.bucketOption(conf);
+        if ("-1".equals(bucketOption)) {
+            throw DataXException.asDataXException(PAIMON_PARAM_ERROR,
+                    "paimonConfig.bucket=-1（动态分桶）暂不支持，请改成固定的桶数（正整数）。");
+        }
         // 列配置在 buildSchema 里校验；这里提前跑一次，让配置错误在 Job 阶段就暴露
         PaimonCatalogUtils.buildSchema(conf);
     }
