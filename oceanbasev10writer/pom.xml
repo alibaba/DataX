@@ -107,7 +107,7 @@
 		<dependency>
       		<groupId>org.json</groupId>
       		<artifactId>json</artifactId>
-      		<version>20160810</version>
+      		<version>20260719</version>
 		</dependency>
         <dependency>
             <groupId>org.mockito</groupId>
