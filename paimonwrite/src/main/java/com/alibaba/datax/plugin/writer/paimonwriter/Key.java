@@ -2,58 +2,77 @@ package com.alibaba.datax.plugin.writer.paimonwriter;
 
 public class Key {
 
-    public static final String PAIMON_DB_NAME = "databaseName";
-    public static final String PAIMON_TABLE_NAME = "tableName";
-    public static final String PAIMON_PRIMARY_KEY = "primaryKey";
-    public static final String PAIMON_PARTITION_FIELDS = "partitionFields";
-    public static final String PAIMON_BATCH_SIZE = "batchSize";
-
-    public static final String PAIMON_COLUMN = "column";
+    /**
+     * catalog：file 走纯文件系统（无 metastore），hive 走 Hive Metastore
+     */
+    public static final String CATALOG_TYPE = "catalogType";
+    public static final String CATALOG_TYPE_FILE = "file";
+    public static final String CATALOG_TYPE_HIVE = "hive";
 
     /**
-     * writerOption
+     * warehouse 路径，两种 catalog 都必填。
+     * 带 scheme 才是远端文件系统：hdfs://、s3a://；不带 scheme 是本地磁盘。
      */
-    public static final String PAIMON_WRITE_OPTION = "writeOption";
-    public static final String PAIMON_WRITE_OPTION_BATCH_INSERT = "batch_insert";
-    public static final String PAIMON_WRITE_OPTION_STREAM_INSERT = "stream_insert";
+    public static final String CATALOG_PATH = "catalogPath";
 
-    public static final String PAIMON_CATALOG_TYPE = "catalogType";
+    public static final String DATABASE_NAME = "databaseName";
+    public static final String TABLE_NAME = "tableName";
+
     /**
-     * warehouse path
+     * [{"name":"id","type":"int"}]，建表时用；写入时按表的实际 schema 转换。
      */
-    public static final String PAIMON_CATALOG_PATH = "catalogPath";
-    public static final String PAIMON_TABLE_BUCKET = "tableBucket";
-    public static final String PAIMON_METASTORE_TYPE = "metastoreType";
+    public static final String COLUMN = "column";
+    public static final String COLUMN_NAME = "name";
+    public static final String COLUMN_TYPE = "type";
+
+    public static final String PRIMARY_KEY = "primaryKey";
+    public static final String PARTITION_FIELDS = "partitionFields";
+
+    /**
+     * 建表时透传给 Paimon 的表属性，例如 bucket、file.format、compaction.*。
+     * 表已存在时不会生效，只打警告。
+     */
+    public static final String PAIMON_CONFIG = "paimonConfig";
+
+    /**
+     * writeOption：
+     * batch_insert —— 全部写完一次性提交，提交前会等 compaction 结束
+     * stream_insert —— 每 batchSize 行提交一次
+     */
+    public static final String WRITE_OPTION = "writeOption";
+    public static final String WRITE_OPTION_BATCH = "batch_insert";
+    public static final String WRITE_OPTION_STREAM = "stream_insert";
+    public static final String WRITE_OPTION_BATCH_ALIAS = "batch";
+    public static final String WRITE_OPTION_STREAM_ALIAS = "stream";
+
+    public static final String BATCH_SIZE = "batchSize";
+
+    /**
+     * batch_insert 下是否覆盖写入。默认 false（追加）。
+     * 覆盖是整表覆盖，因此 channel > 1 时直接拒绝。
+     */
+    public static final String OVERWRITE = "overwrite";
+
+    /**
+     * Hadoop 配置。hdfsUser / coreSitePath / hdfsSitePath 有专门语义，
+     * 其余键原样进 Configuration（例如 fs.s3a.endpoint、fs.s3a.access.key）。
+     */
+    public static final String HADOOP_CONFIG = "hadoopConfig";
+    public static final String HDFS_USER = "hdfsUser";
+    public static final String CORE_SITE_PATH = "coreSitePath";
+    public static final String HDFS_SITE_PATH = "hdfsSitePath";
+
+    public static final String HADOOP_CONF_DIR = "hadoopConfDir";
+    public static final String HIVE_CONF_DIR = "hiveConfDir";
+
     /**
      * thrift://<hive-metastore-host-name>:<port>
      */
-    public static final String PAIMON_METASTORE_URI = "metastoreUri";
+    public static final String METASTORE_URI = "metastoreUri";
 
-    public static final String PAIMON_CATALOG_FILE = "file";
-    public static final String PAIMON_CATALOG_HIVE = "hive";
-
-    public static final String PAIMON_HIVE_CONF_DIR = "hiveConfDir";
-    public static final String PAIMON_HADOOP_CONF_DIR = "hadoopConfDir";
-
-    // Kerberos
     public static final String HAVE_KERBEROS = "haveKerberos";
     public static final String KERBEROS_KEYTAB_FILE_PATH = "kerberosKeytabFilePath";
     public static final String KERBEROS_PRINCIPAL = "kerberosPrincipal";
 
     public static final String HADOOP_SECURITY_AUTHENTICATION_KEY = "hadoop.security.authentication";
-
-    // hadoop config
-    public static final String HADOOP_CONFIG = "hadoopConfig";
-
-    //paimon config
-    public static final String PAIMON_CONFIG = "paimonConfig";
-
-    //S3
-    public static final String S3A_SSL = "fs.s3a.connection.ssl.enabled";
-    public static final String S3A_PATH_STYLE_ACCESS = "fs.s3a.path.style.access";
-    public static final String S3A_USER_NAME = "fs.s3a.access.key";
-    public static final String S3A_USER_PWD = "fs.s3a.secret.key";
-    public static final String S3A_ENDPOINT = "fs.s3a.endpoint";
-    public static final String S3A_IMPL = "fs.s3a.impl";
-
 }
