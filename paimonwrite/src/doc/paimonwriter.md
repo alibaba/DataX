@@ -153,6 +153,16 @@ Paimon 的 `TableWrite` 接口（`paimon-bundle`），数据文件和 Paimon 元
 }
 ```
 
+**S3A 需要自己补依赖**：插件默认不带 `hadoop-aws`（它会拖进 268MB 的 `aws-java-sdk-bundle`，
+插件 libs 体积翻倍）。要用 `s3a://` 请把 `hadoop-aws` 及其传递依赖放进
+`plugin/writer/paimonwriter/libs/`，例如：
+
+```bash
+mvn dependency:get -Dartifact=org.apache.hadoop:hadoop-aws:3.3.4
+mvn dependency:copy-dependencies -DincludeArtifactIds=hadoop-aws,aws-java-sdk-bundle \
+    -DoutputDirectory=plugin/writer/paimonwriter/libs
+```
+
 ### 3.4 类型映射
 
 写入时按 **Paimon 表结构**转换 DataX 内部类型，与作业里的 `column.type` 无关（`column.type` 只用于建表）：
@@ -201,8 +211,11 @@ A：老版本插件要求库已存在。当前版本会用 `createDatabase(..., 
 检查 `catalogPath` 是否写对、当前用户对 warehouse 是否有写权限。
 
 **Q：写 S3 报 `ClassNotFound: S3AFileSystem` / 凭据无效？**
-A：确认 `catalogPath` 以 `s3a://` 开头，且 `hadoopConf` 里配了 `fs.s3a.*`（见 3.3 示例）。
-`fs.s3a.path.style.access=true` 用于 MinIO 这类兼容实现。
+A：两个都要检查。
+1. `ClassNotFound: S3AFileSystem` —— 插件默认**不带** `hadoop-aws`，需按 3.3 节把 jar 放进
+   `plugin/writer/paimonwriter/libs/`；
+2. 凭据无效 —— 确认 `catalogPath` 以 `s3a://` 开头，且 `hadoopConf` 里配了 `fs.s3a.*`（见 3.3 示例）。
+   `fs.s3a.path.style.access=true` 用于 MinIO 这类兼容实现。
 
 **Q：作业结束得很快，数据会丢吗？**
 A：不会。提交过的数据都在 snapshot 里；compaction 是后台合并，未完成的合并不影响已提交数据的可读性，
@@ -230,3 +243,4 @@ mvn -pl paimonwrite -am test -Dtest=PaimonWriterIT -Dsurefire.failIfNoSpecifiedT
 4. `overwrite=true` + `channel>1` 在 `split` 阶段直接报错。
 
 对象存储（S3A）路径未被容器测试覆盖：本机镜像仓库拉不到 MinIO，仅做了配置项与代码路径校验。
+`hadoop-aws` 也不在默认依赖里（见 3.3 节），因此 S3A 属于「自行补依赖后使用」的能力。
