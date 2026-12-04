@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import signal
 import socket
 import subprocess
@@ -21,6 +22,21 @@ ispy2 = sys.version_info.major == 2
 
 def isWindows():
     return platform.system() == 'Windows'
+
+
+def quoteShellArg(value):
+    """把值拼进 shell 命令串之前先加一层引用。
+
+    最终命令是交给 shell 解析的（subprocess.Popen(..., shell=True)），
+    路径里只要有空格（Windows 上默认的 "C:\\Program Files\\..."），
+    不加引用就会被 shell 拆成两个参数，后一段还会被当成主类名，
+    报「找不到或无法加载主类 Files\\datax.log」。
+    """
+    if isWindows():
+        # cmd.exe 只认双引号；Windows 路径本身不允许出现双引号
+        return '"%s"' % value
+    # POSIX shell 用单引号，避免空格以及 * ? $ ` " \ 等字符被二次解释
+    return shlex.quote(value)
 
 
 DATAX_HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,17 +77,18 @@ DATAX_VERSION = 'DATAX-OPENSOURCE-' + resolveDataxVersion()
 
 if isWindows():
     codecs.register(lambda name: name == 'cp65001' and codecs.lookup('utf-8') or None)
-    CLASS_PATH = ("%s/lib/*") % (DATAX_HOME)
+    CLASS_PATH = quoteShellArg("%s/lib/*" % (DATAX_HOME))
 else:
-    CLASS_PATH = ("%s/lib/*:.") % (DATAX_HOME)
-LOGBACK_FILE = ("%s/conf/logback.xml") % (DATAX_HOME)
-DEFAULT_JVM = "-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=%s/log" % (DATAX_HOME)
+    CLASS_PATH = quoteShellArg("%s/lib/*:." % (DATAX_HOME))
+LOGBACK_FILE = quoteShellArg("%s/conf/logback.xml" % (DATAX_HOME))
+DEFAULT_JVM = "-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=%s" % (
+    quoteShellArg("%s/log" % (DATAX_HOME)))
 # -Djava.security.egd 指向 /dev/urandom，Windows 上这个路径不存在。
 # 之前一直挂着也没报错（JVM 会忽略无效的 egd 路径），但会污染启动参数，
 # 这里按平台决定是否追加。
 SECURITY_EGD = "" if isWindows() else " -Djava.security.egd=file:///dev/urandom"
 DEFAULT_PROPERTY_CONF = "-Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener%s -Ddatax.home=%s -Dlogback.configurationFile=%s" % (
-    SECURITY_EGD, DATAX_HOME, LOGBACK_FILE)
+    SECURITY_EGD, quoteShellArg(DATAX_HOME), LOGBACK_FILE)
 ENGINE_COMMAND = "java -server ${jvm} %s -classpath %s  ${params} com.alibaba.datax.core.Engine -mode ${mode} -jobid ${jobid} -job ${job}" % (
     DEFAULT_PROPERTY_CONF, CLASS_PATH)
 REMOTE_DEBUG_CONFIG = "-Xdebug -Xrunjdwp:transport=dt_socket,server=y,address=9999"
@@ -232,7 +249,9 @@ def buildStartCommand(options, args):
 
     # Windows 下 os.path.abspath 返回的是反斜杠路径，只替换 '/' 会让
     # 日志文件名变成 '\job\a_json' 这种带反斜杠的形式。
-    jobParams = ("-Dlog.file.name=%s") % (jobResource[-20:].replace('\\', '_').replace('/', '_').replace('.', '_'))
+    logFileName = jobResource[-20:].replace('\\', '_').replace('/', '_').replace('.', '_')
+    # 文件名里可能还带空格，同样要引用，否则会被 shell 拆成两个参数
+    jobParams = ("-Dlog.file.name=%s") % (quoteShellArg(logFileName))
     if options.params:
         jobParams = jobParams + " " + options.params
 
@@ -241,7 +260,8 @@ def buildStartCommand(options, args):
 
     commandMap["jvm"] = tempJVMCommand
     commandMap["params"] = jobParams
-    commandMap["job"] = jobResource
+    # job 可能是 URL，URL 不能加引号；本地路径要引用，否则路径里的空格会被拆开
+    commandMap["job"] = jobResource if isUrl(jobResource) else quoteShellArg(jobResource)
 
     return Template(ENGINE_COMMAND).substitute(**commandMap)
 
