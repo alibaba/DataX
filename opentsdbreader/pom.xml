@@ -22,7 +22,6 @@
 
         <!-- http -->
         <httpclient.version>4.5.13</httpclient.version>
-        <commons-io.version>2.4</commons-io.version>
 
         <!-- opentsdb -->
         <opentsdb.version>2.3.2</opentsdb.version>
@@ -74,11 +73,6 @@
             <groupId>org.apache.httpcomponents</groupId>
             <artifactId>httpclient</artifactId>
             <version>${httpclient.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>commons-io</groupId>
-            <artifactId>commons-io</artifactId>
-            <version>${commons-io.version}</version>
         </dependency>
         <dependency>
             <groupId>org.apache.httpcomponents</groupId>
