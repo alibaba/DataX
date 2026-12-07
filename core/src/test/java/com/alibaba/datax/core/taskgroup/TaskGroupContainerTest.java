@@ -240,6 +240,16 @@ public class TaskGroupContainerTest {
         public void startWrite(RecordReceiver lineReceiver) {
             int initTimes = WRITER_INIT_TIMES.incrementAndGet();
             if (initTimes <= writerFailTimes) {
+                // 与 FakeReaderTask 同理：失败前先短暂等待，是为了让用例落在
+                // "taskGroup 循环检测到 FAILED" 这条路径上（Framework-13）。
+                // 不等待的话，writer 线程可能在 TaskExecutor.doStart() 的存活检查前
+                // 就结束，框架会改走 "启动即发现失败" 的分支并抛 Framework-02，
+                // 用例结果就依赖调度时序（CI 高负载下会偶发失败）。
+                try {
+                    Thread.sleep(300L);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
                 throw new IllegalStateException("fake writer failure, attempt " + initTimes);
             }
             Record record;
