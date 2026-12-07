@@ -113,10 +113,15 @@ jobs:
           cache-dependency-path: '**/pom.xml'
 
       # compile 阶段不触发 assembly，因此这里可以安全使用 -T 1C
+      # 显式用 bash：windows-latest 默认 shell 是 PowerShell，
+      # `-Dtest=A,B` 里的逗号会被当成参数分隔符，报
+      # "Missing argument in parameter list"。Maven 自带 mvn 脚本，Git Bash 可用。
       - name: Compile all modules
+        shell: bash
         run: mvn -B -T 1C -DskipTests compile
 
       - name: Path-sensitive unit tests
+        shell: bash
         run: >
           mvn -B -pl hdfswriter -am test
           -Dtest=TmpDirGuardTest,DecimalTypeSupportTest
