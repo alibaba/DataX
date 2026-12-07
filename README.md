@@ -60,14 +60,20 @@ DataX 的版本号由两部分组成：**大版本 + 日期小版本**。
 之所以不把 tag 改成 `v3.0.x`：已有的 7 个 tag 全部是日期命名，改掉会让历史外链失效；
 而用户真正需要的「我下载的是哪个版本」由版本号和 Release 标题回答即可。
 
-`x` 随每次发布递增。版本号在构建时注入（`-Ddatax.version=3.0.x`），
-因此**从源码自行构建出的横幅可能与官方发布版不同**：
+`x` 随每次发布递增。版本号只有一处来源：根 `pom.xml` 的 `<datax.version>`，
+构建时注入到 `datax-core` 的 `LocalStrings.properties`，运行时由 `bin/datax.py`
+读出来打印。因此从源码构建出的横幅就是该值，与官方发布版一致：
 
 ```bash
-mvn -Ddatax.version=3.0.1 -U clean package assembly:assembly -Dmaven.test.skip=true
+mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+# 输出形如：DataX (DATAX-OPENSOURCE-3.0.1), From Alibaba !
+
+# 需要临时指定其它版本号时再显式覆盖
+mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -Dmaven.test.skip=true
 ```
 
-不带该参数时版本号是 `3.0`，与历史行为一致。
+发版流程由 `.github/workflows/release.yml` 完成：推 `datax_vYYYYMM` tag 即从
+该 tag 的 `pom.xml` 读取版本号构建并上传产物到同名 Release。
 
 - 发布包（含全部插件依赖）从 [Releases](https://github.com/alibaba/DataX/releases) 下载 `datax.tar.gz`；
   需要其它小版本时，切到对应 tag 自行构建：

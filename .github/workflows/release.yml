@@ -6,7 +6,8 @@ name: Release
 # 版本号是两套并存的体系（见 README「版本说明」）：
 #   - git tag：datax_vYYYYMM，标记代码在时间轴上的位置，保持历史习惯不变
 #   - 对外版本：3.0.x，写进 Release 标题，并注入到构建产物里
-# 这样 `bin/datax.py` 打印的横幅和用户下载到的文件是对得上的。
+# 对外版本号的唯一来源是根 pom.xml 的 <datax.version>，本 workflow 从
+# 被构建的 ref 里读它，因此 tag 触发和手动触发得到的版本号一致。
 on:
   push:
     tags:
@@ -15,47 +16,77 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag，例如 datax_v202403'
+        description: '要发布的 tag，例如 datax_v202612'
         required: true
         type: string
       version:
-        description: '对外版本号，例如 3.0.9'
-        required: true
+        description: '对外版本号，留空则取被构建 ref 的 pom.xml <datax.version>'
+        required: false
+        default: ''
         type: string
 
 permissions:
   # 创建 Release / 上传 asset 需要 contents:write
   contents: write
 
+# 分组键必须是「发布目标」，不能是 github.ref：tag 触发时 github.ref 是
+# refs/tags/<tag>，workflow_dispatch（--ref master）时是 refs/heads/master，
+# 两者会落进不同分组从而并发运行，同时对同一个 Release 执行
+# create / upload --clobber 而产生竞态。
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build-and-release:
     name: Build and publish release assets
     runs-on: ubuntu-latest
-    # 全量编译 86 个模块约 10 分钟，打包 + 去重约 10 分钟，留足余量
+    # 全量编译 87 个模块约 10 分钟，打包 + 去重约 10 分钟，留足余量
     timeout-minutes: 90
     steps:
-      - name: Resolve tag and version
+      - name: Resolve tag
         id: meta
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             tag="${{ inputs.tag }}"
-            version="${{ inputs.version }}"
           else
             tag="${GITHUB_REF_NAME}"
-            version=""
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::没有解析到 tag"
+            exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "resolved tag=$tag version=${version:-<from pom>}"
+          echo "resolved tag=$tag"
 
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.meta.outputs.tag }}
+
+      # 版本号必须在 checkout 之后解析：要读被构建的那个 ref 里的 pom.xml。
+      # 这样 tag 触发也能拿到正确版本，不需要额外传参。
+      - name: Resolve version
+        id: ver
+        run: |
+          set -euo pipefail
+          pom_version=$(sed -n 's|.*<datax.version>\([^<]*\)</datax.version>.*|\1|p' pom.xml | head -n 1)
+          if [ -z "$pom_version" ]; then
+            echo "::error::pom.xml 中未找到 <datax.version>"
+            exit 1
+          fi
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version="$pom_version"
+          fi
+          # 只接受 x.y 或 x.y.z，避免把非法值注入到产物横幅里
+          if ! grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$version"; then
+            echo "::error::版本号格式不合法: $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pom_version=$pom_version" >> "$GITHUB_OUTPUT"
+          echo "使用版本号=$version（pom 中为 $pom_version）"
 
       - name: Set up JDK 8
         uses: actions/setup-java@v4
@@ -65,8 +96,7 @@ jobs:
           cache: maven
           cache-dependency-path: '**/pom.xml'
 
-      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试；
-      # -T 1C 按核数并行构建模块依赖图，显著缩短全量打包时间。
+      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试。
       # 根 pom 是 <packaging>pom</packaging>，只在子模块里声明了
       # maven-assembly-plugin，所以 `package` 不会给聚合 POM 产出 tar.gz，
       # 必须显式再跑一次 assembly:assembly —— 这与 README / userGuid.md
@@ -78,12 +108,10 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          version_args=""
-          if [ -n "${{ steps.meta.outputs.version }}" ]; then
-            version_args="-Ddatax.version=${{ steps.meta.outputs.version }}"
-          fi
-          mvn -B -DskipTests -Dmaven.test.skip=true $version_args package
-          mvn -B -DskipTests -Dmaven.test.skip=true $version_args assembly:assembly
+          mvn -B -DskipTests -Dmaven.test.skip=true \
+              -Ddatax.version="${{ steps.ver.outputs.version }}" package
+          mvn -B -DskipTests -Dmaven.test.skip=true \
+              -Ddatax.version="${{ steps.ver.outputs.version }}" assembly:assembly
 
       # 把每个插件 libs 下重复的 jar 收敛成一份，再用硬链接铺回原位。
       #
@@ -154,26 +182,64 @@ jobs:
           fi
           sha256sum datax.tar.gz > datax.tar.gz.sha256
 
+      # 上传前先验证产物本身：结构、横幅版本号、能否真正跑通一个作业。
+      # 这一步就是为了拦住「包能打出来但用户用不了」的情况。
+      - name: Verify package
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf target/datax.tar.gz -C "$work"
+          if [ ! -f "$work/datax/bin/datax.py" ]; then
+            echo "::error::解包后缺少 datax/bin/datax.py"
+            exit 1
+          fi
+          if [ ! -d "$work/datax/plugin" ]; then
+            echo "::error::解包后缺少 datax/plugin 目录"
+            exit 1
+          fi
+
+          expect="${{ steps.ver.outputs.version }}"
+          help_out="$( cd "$work/datax" && python3 bin/datax.py --help 2>&1 || true )"
+          banner="$( printf '%s\n' "$help_out" | grep -m1 'DATAX-OPENSOURCE' || true )"
+          echo "banner: ${banner:-<空>}"
+          if [ -z "$banner" ]; then
+            echo "::error::datax.py --help 没有输出版本横幅"
+            exit 1
+          fi
+          if ! grep -qF "DATAX-OPENSOURCE-$expect" <<< "$banner"; then
+            echo "::error::横幅版本与发布版本不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${banner}"
+            exit 1
+          fi
+
+          # 冒烟作业：streamreader -> streamwriter，不依赖任何外部数据源
+          run_out="$( cd "$work/datax" && python3 bin/datax.py job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -q '读写失败总数' <<< "$run_out"; then
+            echo "::error::冒烟作业没有产出统计信息"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::冒烟作业存在读写失败"
+            exit 1
+          fi
+          echo "产物校验通过"
+
       - name: Upload assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
-          version="${{ steps.meta.outputs.version }}"
+          version="${{ steps.ver.outputs.version }}"
           assets="target/datax.tar.gz target/datax.tar.gz.sha256"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag 已存在，追加/覆盖 asset"
             gh release upload "$tag" $assets --clobber --repo "$GITHUB_REPOSITORY"
           else
             echo "创建 release $tag"
-            title="$tag"
-            if [ -n "$version" ]; then
-              title="DataX $version"
-            fi
             gh release create "$tag" $assets \
               --repo "$GITHUB_REPOSITORY" \
-              --title "$title" \
+              --title "DataX $version" \
               --generate-notes
           fi
 
@@ -185,7 +251,8 @@ jobs:
             echo "| 项 | 值 |"
             echo "|---|---|"
             echo "| tag | \`${{ steps.meta.outputs.tag }}\` |"
-            echo "| 版本号 | \`${{ steps.meta.outputs.version || '3.0（pom 默认）' }}\` |"
+            echo "| 版本号 | \`${{ steps.ver.outputs.version }}\` |"
+            echo "| pom 中的版本 | \`${{ steps.ver.outputs.pom_version }}\` |"
             echo "| datax.tar.gz | $(du -h target/datax.tar.gz | cut -f1) |"
             echo "| sha256 | \`$(cut -d' ' -f1 target/datax.tar.gz.sha256)\` |"
           } >> "$GITHUB_STEP_SUMMARY"
