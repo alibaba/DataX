@@ -130,6 +130,25 @@ public class TaskGroupContainerTest {
     }
 
     @Test
+    @DisplayName("taskGroup 汇报：写入记录数等于真实数据条数（结束哨兵不计入），且带有速率")
+    public void testReportStatisticsExcludeTerminateRecord() {
+        TaskGroupContainer container = new TaskGroupContainer(taskGroupConfig(null));
+
+        container.start();
+
+        Communication communication = LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0);
+        // reader 产生 3 条真实数据，结束哨兵不算一条写入记录
+        assertEquals(3L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS));
+        assertEquals(3L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_RECORDS));
+        assertEquals(3L, CommunicationTool.getWriteSucceedRecords(communication));
+        // 任务收尾时的汇报不应把速率覆盖成 0
+        assertTrue(communication.getLongCounter(CommunicationTool.BYTE_SPEED) > 0,
+                "byteSpeed 应为正数，实际为 " + communication.getLongCounter(CommunicationTool.BYTE_SPEED));
+        assertTrue(communication.getLongCounter(CommunicationTool.RECORD_SPEED) > 0,
+                "recordSpeed 应为正数，实际为 " + communication.getLongCounter(CommunicationTool.RECORD_SPEED));
+    }
+
+    @Test
     @DisplayName("reader 抛异常：taskGroup 失败并抛出 PLUGIN_RUNTIME_ERROR")
     public void testReaderFailure() {
         readerShouldFail = true;
