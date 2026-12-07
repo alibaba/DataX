@@ -14,32 +14,12 @@ import time
 import zipfile
 from optparse import OptionGroup
 from optparse import OptionParser
-from string import Template
 
 # 保留：历史脚本/用户自建封装可能引用了这个名字。当前实现已不再依赖分支。
 ispy2 = sys.version_info.major == 2
 
 def isWindows():
     return platform.system() == 'Windows'
-
-
-def quoteShellArg(value):
-    """把值拼进 shell 命令串之前先加一层引用。
-
-    最终命令是交给 shell 解析的（subprocess.Popen(..., shell=True)），
-    路径里只要有空格（Windows 上默认的 "C:\\Program Files\\..."），
-    不加引用就会被 shell 拆成两个参数，后一段还会被当成主类名，
-    报「找不到或无法加载主类 Files\\datax.log」。
-    """
-    if isWindows():
-        # cmd.exe 只认双引号；Windows 路径本身不允许出现双引号
-        return '"%s"' % value
-    # POSIX shell：用单引号包起来，内部的单引号用 '"'"' 断开再接上。
-    # 规则与 Python 3.3+ 的 shlex.quote 一致，但没有直接用它：
-    # shlex.quote 在 Python 2.7 里不存在（2.7 只有 shlex.split，
-    # 等价物在 pipes.quote），而 bin/datax.py 要在 Python 2 和 3 下
-    # 行为一致，所以这里自己实现，不引入版本相关的 import。
-    return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
 DATAX_HOME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -80,21 +60,39 @@ DATAX_VERSION = 'DATAX-OPENSOURCE-' + resolveDataxVersion()
 
 if isWindows():
     codecs.register(lambda name: name == 'cp65001' and codecs.lookup('utf-8') or None)
-    CLASS_PATH = quoteShellArg("%s/lib/*" % (DATAX_HOME))
+    CLASS_PATH = ("%s/lib/*") % (DATAX_HOME)
 else:
-    CLASS_PATH = quoteShellArg("%s/lib/*:." % (DATAX_HOME))
-LOGBACK_FILE = quoteShellArg("%s/conf/logback.xml" % (DATAX_HOME))
-DEFAULT_JVM = "-Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=%s" % (
-    quoteShellArg("%s/log" % (DATAX_HOME)))
+    CLASS_PATH = ("%s/lib/*:.") % (DATAX_HOME)
+LOGBACK_FILE = ("%s/conf/logback.xml") % (DATAX_HOME)
+# 下面的启动参数都用列表表示：java 命令最终以"参数列表"的方式启动，
+# 不再把整条命令拼成字符串交给 shell 二次解析。
+# 拼字符串的做法会让 -p 传入的内容被 shell 再解释一遍：SQL 里的单引号会被
+# 当成 shell 引号吃掉，空格会把参数拆散（见 issue #1851）。
+DEFAULT_JVM = [
+    "-Xms1g",
+    "-Xmx1g",
+    "-XX:+HeapDumpOnOutOfMemoryError",
+    "-XX:HeapDumpPath=%s/log" % (DATAX_HOME),
+]
 # -Djava.security.egd 指向 /dev/urandom，Windows 上这个路径不存在。
 # 之前一直挂着也没报错（JVM 会忽略无效的 egd 路径），但会污染启动参数，
 # 这里按平台决定是否追加。
-SECURITY_EGD = "" if isWindows() else " -Djava.security.egd=file:///dev/urandom"
-DEFAULT_PROPERTY_CONF = "-Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener%s -Ddatax.home=%s -Dlogback.configurationFile=%s" % (
-    SECURITY_EGD, quoteShellArg(DATAX_HOME), LOGBACK_FILE)
-ENGINE_COMMAND = "java -server ${jvm} %s -classpath %s  ${params} com.alibaba.datax.core.Engine -mode ${mode} -jobid ${jobid} -job ${job}" % (
-    DEFAULT_PROPERTY_CONF, CLASS_PATH)
-REMOTE_DEBUG_CONFIG = "-Xdebug -Xrunjdwp:transport=dt_socket,server=y,address=9999"
+SECURITY_EGD = [] if isWindows() else ["-Djava.security.egd=file:///dev/urandom"]
+DEFAULT_PROPERTY_CONF = [
+    "-Dfile.encoding=UTF-8",
+    "-Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener",
+] + SECURITY_EGD + [
+    "-Ddatax.home=%s" % (DATAX_HOME),
+    "-Dlogback.configurationFile=%s" % (LOGBACK_FILE),
+]
+REMOTE_DEBUG_CONFIG = [
+    "-Xdebug",
+    "-Xrunjdwp:transport=dt_socket,server=y,address=9999",
+]
+
+# 一个 JVM 参数的起始位置：位于行首或空白之后，且以 "-" 加一个字母开头。
+# 这样 "-Xmx1g"、"-Dkey=value" 会被识别成新参数，而 "-1"（负数）不会。
+JVM_PARAM_START_PATTERN = re.compile(r'(?:(?<=\s)|^)(-[A-Za-z])')
 
 RET_STATE = {
     "KILL": 143,
@@ -140,7 +138,7 @@ def getOptionParser():
                                      "Normal user use these options to set jvm parameters, job runtime mode etc. "
                                      "Make sure these options can be used in Product Env.")
     prodEnvOptionGroup.add_option("-j", "--jvm", metavar="<jvm parameters>", dest="jvmParameters", action="store",
-                                  default=DEFAULT_JVM, help="Set jvm parameters if necessary.")
+                                  default=None, help="Set jvm parameters if necessary.")
     prodEnvOptionGroup.add_option("--jobid", metavar="<job unique id>", dest="jobid", action="store", default="-1",
                                   help="Set job unique id when running by Distribute/Local Mode.")
     prodEnvOptionGroup.add_option("-m", "--mode", metavar="<job runtime mode>",
@@ -227,21 +225,45 @@ def isUrl(path):
         return False
 
 
-def buildStartCommand(options, args):
-    commandMap = {}
-    tempJVMCommand = DEFAULT_JVM
+def splitJvmParams(params):
+    """把 -p 传入的参数串切分成一个个 JVM 参数。
+
+    -D<key>=<value> 的 value 一直保留到下一个 JVM 参数之前，因此 value 里的
+    空格、单引号等字符都会原样传给 JVM，不会再被 shell 当成引号或分隔符。
+    """
+    text = params.strip()
+    if not text:
+        return []
+
+    starts = [m.start() for m in JVM_PARAM_START_PATTERN.finditer(text)]
+    if not starts:
+        return [text]
+
+    result = []
+    if starts[0] > 0:
+        result.append(text[:starts[0]].strip())
+    for index, start in enumerate(starts):
+        end = starts[index + 1] if index + 1 < len(starts) else len(text)
+        result.append(text[start:end].strip())
+    return result
+
+
+def buildJavaCommand(options, args):
+    """构造 java 的启动参数列表。
+
+    返回列表而不是拼好的字符串：整条命令交给 shell 解析时，-p 传入的内容会被
+    shell 再解释一遍，SQL 里的单引号会被吃掉、空格会把参数拆散（issue #1851）。
+    """
+    jvmCommand = list(DEFAULT_JVM)
     if options.jvmParameters:
-        tempJVMCommand = tempJVMCommand + " " + options.jvmParameters
+        jvmCommand += options.jvmParameters.split()
 
     if options.remoteDebug:
-        tempJVMCommand = tempJVMCommand + " " + REMOTE_DEBUG_CONFIG
+        jvmCommand += REMOTE_DEBUG_CONFIG
         print('local ip: ', getLocalIp())
 
     if options.loglevel:
-        tempJVMCommand = tempJVMCommand + " " + ("-Dloglevel=%s" % (options.loglevel))
-
-    if options.mode:
-        commandMap["mode"] = options.mode
+        jvmCommand.append("-Dloglevel=%s" % (options.loglevel))
 
     # jobResource 可能是 URL，也可能是本地文件路径（相对,绝对）
     jobResource = args[0]
@@ -252,21 +274,22 @@ def buildStartCommand(options, args):
 
     # Windows 下 os.path.abspath 返回的是反斜杠路径，只替换 '/' 会让
     # 日志文件名变成 '\job\a_json' 这种带反斜杠的形式。
-    logFileName = jobResource[-20:].replace('\\', '_').replace('/', '_').replace('.', '_')
-    # 文件名里可能还带空格，同样要引用，否则会被 shell 拆成两个参数
-    jobParams = ("-Dlog.file.name=%s") % (quoteShellArg(logFileName))
+    jobParams = ["-Dlog.file.name=%s" % (jobResource[-20:].replace('\\', '_').replace('/', '_').replace('.', '_'))]
     if options.params:
-        jobParams = jobParams + " " + options.params
+        jobParams += splitJvmParams(options.params)
 
-    if options.jobid:
-        commandMap["jobid"] = options.jobid
-
-    commandMap["jvm"] = tempJVMCommand
-    commandMap["params"] = jobParams
-    # job 可能是 URL，URL 不能加引号；本地路径要引用，否则路径里的空格会被拆开
-    commandMap["job"] = jobResource if isUrl(jobResource) else quoteShellArg(jobResource)
-
-    return Template(ENGINE_COMMAND).substitute(**commandMap)
+    command = ["java", "-server"]
+    command += jvmCommand
+    command += DEFAULT_PROPERTY_CONF
+    command += ["-classpath", CLASS_PATH]
+    command += jobParams
+    command += [
+        "com.alibaba.datax.core.Engine",
+        "-mode", options.mode or "standalone",
+        "-jobid", options.jobid or "-1",
+        "-job", jobResource,
+    ]
+    return command
 
 
 def printCopyright():
@@ -289,10 +312,11 @@ if __name__ == "__main__":
         parser.print_help()
         sys.exit(RET_STATE['FAIL'])
 
-    startCommand = buildStartCommand(options, args)
+    startCommand = buildJavaCommand(options, args)
     # print startCommand
 
-    child_process = subprocess.Popen(startCommand, shell=True)
+    # 不再经过 shell：-p 传入的内容（含 SQL 里的空格、单引号）原样交给 JVM。
+    child_process = subprocess.Popen(startCommand)
     register_signal()
     (stdout, stderr) = child_process.communicate()
 
