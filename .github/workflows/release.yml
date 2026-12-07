@@ -121,17 +121,35 @@ jobs:
       - name: Package tarball
         run: |
           set -euo pipefail
-          cd target
-          rm -f datax.tar.gz
+          rm -f target/datax.tar.gz
+          # 注意工作目录：assembly 把发行目录放在 target/datax/datax，
+          # 必须在 target/datax 下归档 datax，压缩包根才是 datax/。
+          # 若在 target 下直接 `tar ... datax`，得到的是 datax/datax/... 双层嵌套，
+          # 与历史发布包结构不一致（用户按文档 cd {DATAX_HOME}/bin 会找不到目录）。
+          cd target/datax
           # 不加 -h / --hard-dereference：那会把硬链接展开成完整副本，
           # 包体从 0.62 GiB 涨回 2.85 GiB。
-          tar -czf datax.tar.gz datax
+          tar -czf ../datax.tar.gz datax
+          cd ..
           ls -l datax.tar.gz
           size=$(stat -c %s datax.tar.gz)
           echo "package size: ${size} bytes"
           # GitHub Release 单文件上限 2 GiB，超过就在这里失败而不是上传时报错
           if [ "$size" -ge $((2 * 1024 * 1024 * 1024)) ]; then
             echo "::error::datax.tar.gz 超过 GitHub Release 单文件 2 GiB 上限（${size} 字节）"
+            exit 1
+          fi
+          # 回归护栏：压缩包根必须是 datax/，不能是 datax/datax/。
+          # 先把清单落到文件再检查：`tar ... | head` 会让 tar 收到 SIGPIPE，
+          # 在 `set -o pipefail` 下使整条命令返回非 0，`set -e` 会误杀脚本。
+          tar -tzf datax.tar.gz > /tmp/tar-entries.txt
+          root=$(sed -n '1p' /tmp/tar-entries.txt)
+          if [ "$root" != "datax/" ]; then
+            echo "::error::压缩包根目录应为 datax/，实际为 ${root}"
+            exit 1
+          fi
+          if grep -q '^datax/datax/' /tmp/tar-entries.txt; then
+            echo "::error::压缩包出现 datax/datax/ 双层嵌套"
             exit 1
           fi
           sha256sum datax.tar.gz > datax.tar.gz.sha256
