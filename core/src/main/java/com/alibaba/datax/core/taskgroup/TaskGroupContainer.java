@@ -141,7 +141,9 @@ public class TaskGroupContainer extends AbstractContainer {
             Map<Integer, Long> taskStartTimeMap = new HashMap<Integer, Long>(); //任务开始时间
 
             long lastReportTimeStamp = 0;
-            Communication lastTaskGroupContainerCommunication = new Communication();
+            // taskGroup 起点的基线：收尾汇报以它为参照算速率，得到的是整个 taskGroup 的平均吞吐
+            Communication taskGroupStartCommunication = new Communication();
+            Communication lastTaskGroupContainerCommunication = taskGroupStartCommunication;
 
             while (true) {
             	//1.判断task状态
@@ -160,6 +162,15 @@ public class TaskGroupContainer extends AbstractContainer {
 
                     //失败，看task是否支持failover，重试次数未超过最大限制
             		if(taskCommunication.getState() == State.FAILED){
+                        if (taskExecutor == null) {
+                            //该task的执行器已经不在运行列表中：说明它之前已被本轮循环按成功（或失败）处理过，
+                            //之后插件又把通信状态改成了FAILED。此时再访问执行器会抛空指针，
+                            //还会把插件真正的失败原因盖掉，这里按任务失败处理。
+                            LOG.error("taskGroup[{}] taskId[{}] is in FAILED state but its task executor is no "
+                                    + "longer running, the task is marked as failed", this.taskGroupId, taskId);
+                            failedOrKilled = true;
+                            break;
+                        }
                         taskFailedExecutorMap.put(taskId, taskExecutor);
             			if(taskExecutor.supportFailOver() && taskExecutor.getAttemptCount() < taskMaxRetryTimes){
                             taskExecutor.shutdown(); //关闭老的executor
@@ -276,7 +287,9 @@ public class TaskGroupContainer extends AbstractContainer {
             }
 
             //6.最后还要汇报一次
-            reportTaskGroupCommunication(lastTaskGroupContainerCommunication, taskCountInThisTaskGroup);
+            //   速率以 taskGroup 起点为基线计算：收尾这一刻没有新数据流入，
+            //   若沿用"上一次汇报"当基线，区间内增量为 0，速率会被覆盖成 0
+            reportTaskGroupCommunication(taskGroupStartCommunication, taskCountInThisTaskGroup);
 
 
         } catch (Throwable e) {
