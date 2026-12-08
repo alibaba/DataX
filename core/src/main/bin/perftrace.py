@@ -97,7 +97,7 @@ def printCopyright():
     DATAX_VERSION = 'UNKNOWN_DATAX_VERSION'
     print('''
 DataX Util Tools (%s), From Alibaba !
-Copyright (C) 2010-2016, Alibaba Group. All Rights Reserved.''' % DATAX_VERSION)
+Copyright (C) 2010-2027, Alibaba Group. All Rights Reserved.''' % DATAX_VERSION)
     sys.stdout.flush()
 
 

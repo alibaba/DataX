@@ -20,7 +20,6 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 * 工具部署
   
   * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`
-    （历史版本仍可从 `https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/<版本目录>/datax.tar.gz` 获取）
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     
@@ -45,7 +44,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     (1)、下载DataX源码：
     
     ``` shell
-    $ git clone git@github.com:alibaba/DataX.git
+    $ git clone https://github.com/alibaba/DataX.git
     ```
     
     (2)、通过maven打包：
@@ -71,9 +70,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ``` shell
     $ cd  {DataX_source_code_home}
     $ ls ./target/datax/datax/
-    bin  conf  job  lib  license.txt  log  log_perf  NOTICE  plugin  script  tmp
+    bin  conf  job  lib  license.txt  local_storage  NOTICE  plugin  script  tmp
     ```
 
+    `log/`、`log_perf/` 不在构建产物里，第一次跑作业时由 logback 自动创建。
     从 Releases 下载的包还会多一个 `jars/` 目录，里面是各个插件共用的 jar，不用管它。
 
 
@@ -87,7 +87,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ cd  {YOUR_DATAX_HOME}/bin
     $  python datax.py -r streamreader -w streamwriter
     DataX (DATAX-OPENSOURCE-3.0.2), From Alibaba !
-    Copyright (C) 2010-2015, Alibaba Group. All Rights Reserved.
+    Copyright (C) 2010-2027, Alibaba Group. All Rights Reserved.
     Please refer to the streamreader document:
         https://github.com/alibaba/DataX/blob/master/streamreader/doc/streamreader.md 
     
@@ -130,7 +130,6 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     根据模板配置json如下：
     
     ``` json
-    #stream2stream.json
     {
       "job": {
         "content": [
@@ -215,17 +214,12 @@ $ python datax.py --jvm="-Ddatax.locale=en_US" ./your_job.json
 
 两者的优先级是 `-Ddatax.locale` > `job.json` 里的 `common.column.locale` > 内置默认 `zh_CN`。
 
-可用的 locale 取决于各模块的 `LocalStrings_*.properties` 资源，目前框架层提供
-`en_US` / `ja_JP` / `zh_CN` / `zh_HK` / `zh_TW`；插件未提供对应 locale 时会逐级回退
-（例如 `zh_TW` → `zh_HK` → `zh_CN` → 基础 `LocalStrings.properties`）。
+可用的 locale 取决于各模块的 `LocalStrings_*.properties` 资源。框架层目前提供
+`en_US` / `zh_CN` / `zh_HK` / `zh_TW` 四种。
+
+查找遵循 Java `ResourceBundle` 的标准规则：先找完全匹配的 `LocalStrings_<locale>.properties`，
+找不到再退到不带 locale 的基础 `LocalStrings.properties`。仓库里没有 `LocalStrings_zh.properties`
+这类只带语言的资源，所以 `zh_TW` 没有时不会自动退到 `zh_CN`。
 
 > 注：部分插件（如 `hdfsreader`、`mysqlreader` 等）的错误码描述尚未接入 i18n，
 > 这些提示在任何 locale 下都是中文。
-
-# Contact us
-
-Google Groups: [DataX-user](https://github.com/alibaba/DataX)
-
-
-
-
