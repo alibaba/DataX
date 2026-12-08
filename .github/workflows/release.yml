@@ -1,26 +1,31 @@
 name: Release
 
-# 发版流程：推一个 datax_vYYYYMM 的 tag，在 GitHub 托管 runner 上构建，
+# 发版流程：推一个版本 tag，在 GitHub 托管 runner 上构建，
 # 把产物作为 asset 上传到同名的 GitHub Release。
 #
-# 版本号是两套并存的体系（见 README「版本说明」）：
-#   - git tag：datax_vYYYYMM，标记代码在时间轴上的位置，保持历史习惯不变
-#   - 对外版本：3.0.x，写进 Release 标题，并注入到构建产物里
-# 对外版本号的唯一来源是根 pom.xml 的 <datax.version>，本 workflow 从
-# 被构建的 ref 里读它，因此 tag 触发和手动触发得到的版本号一致。
+# tag 命名有两种，历史版本不改名：
+#   1. 历史（2023 年及更早，以及 3.0.1）：datax_vYYYYMM，tag 内不含版本号
+#        例：datax_v202309、datax_v202612
+#   2. 新风格（自下一个版本起）：v<版本>-<YYYYMMDD>
+#        例：v3.0.2-20261215
+#
+# 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 以它为准，
+# 并要求 pom 的 <datax.version> 与之一致（不一致直接失败，避免横幅与 tag 漂移）。
+# 历史风格的 tag 没有版本号可依，退回到 pom 的 <datax.version>。
 on:
   push:
     tags:
-      - 'datax_v*'
+      - 'datax_v*'   # 历史命名
+      - 'v[0-9]*'    # 新命名 v<版本>-<YYYYMMDD>
   # 允许手动补发历史版本（例如给已经存在的 tag 补 asset）
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag，例如 datax_v202612'
+        description: '要发布的 tag，例如 v3.0.2-20261215 或 datax_v202612'
         required: true
         type: string
       version:
-        description: '对外版本号，留空则取被构建 ref 的 pom.xml <datax.version>'
+        description: '对外版本号，留空则按上面的规则从 tag / pom 推导'
         required: false
         default: ''
         type: string
@@ -65,28 +70,55 @@ jobs:
           ref: ${{ steps.meta.outputs.tag }}
 
       # 版本号必须在 checkout 之后解析：要读被构建的那个 ref 里的 pom.xml。
-      # 这样 tag 触发也能拿到正确版本，不需要额外传参。
       - name: Resolve version
         id: ver
         run: |
           set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
           pom_version=$(sed -n 's|.*<datax.version>\([^<]*\)</datax.version>.*|\1|p' pom.xml | head -n 1)
           if [ -z "$pom_version" ]; then
             echo "::error::pom.xml 中未找到 <datax.version>"
             exit 1
           fi
+
+          # 新风格标签自带版本号；历史风格没有，留空后回退到 pom
+          tag_version=""
+          tag_date=""
+          if [[ "$tag" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-([0-9]{8})$ ]]; then
+            tag_version="${BASH_REMATCH[1]}"
+            tag_date="${BASH_REMATCH[3]}"
+            echo "tag 为新风格：版本 $tag_version，日期 $tag_date"
+          elif [[ "$tag" =~ ^datax_v[0-9]{6}$ ]]; then
+            echo "tag 为历史风格：tag 内不含版本号，将使用 pom 中的值"
+          else
+            echo "::error::无法识别的 tag 命名: $tag（应为 v<版本>-<YYYYMMDD> 或 datax_vYYYYMM）"
+            exit 1
+          fi
+
           version="${{ inputs.version }}"
           if [ -z "$version" ]; then
-            version="$pom_version"
+            version="${tag_version:-$pom_version}"
           fi
-          # 只接受 x.y 或 x.y.z，避免把非法值注入到产物横幅里
           if ! grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$version"; then
             echo "::error::版本号格式不合法: $version"
             exit 1
           fi
+
+          # 版本号以 tag 为准；pom 必须与之一致，否则构建出的横幅会与 tag / Release 标题不符
+          if [ -n "$tag_version" ] && [ "$tag_version" != "$pom_version" ]; then
+            echo "::error::tag 中的版本($tag_version) 与 pom.xml 的 <datax.version>($pom_version) 不一致"
+            echo "::error::请先把 pom.xml 的 <datax.version> 改成 $tag_version 再发版"
+            exit 1
+          fi
+          if [ -n "${{ inputs.version }}" ] && [ -n "$tag_version" ] && [ "${{ inputs.version }}" != "$tag_version" ]; then
+            echo "::error::手动指定的版本(${{ inputs.version }}) 与 tag 中的版本($tag_version) 不一致"
+            exit 1
+          fi
+
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "pom_version=$pom_version" >> "$GITHUB_OUTPUT"
-          echo "使用版本号=$version（pom 中为 $pom_version）"
+          echo "tag_version=$tag_version" >> "$GITHUB_OUTPUT"
+          echo "使用版本号=$version（tag 中为 ${tag_version:-无}，pom 中为 $pom_version）"
 
       - name: Set up JDK 8
         uses: actions/setup-java@v4

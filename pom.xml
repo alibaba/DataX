@@ -92,10 +92,11 @@
         <!--
             对外发布版本号，运行时由 bin/datax.py 打印成 "DataX (DATAX-OPENSOURCE-<版本>)"。
 
-            这里是**唯一来源**：release workflow 从被构建 ref 的 pom.xml 读取该值，
-            所以 tag 触发与手动触发得到的版本号一致，不需要额外传参。
-            每次正式发布前把这一行改成新的 3.0.x 即可（本地构建也默认打印该值）。
-            git tag 仍沿用日期式（datax_vYYYYMM），与版本号是两套体系，见 README「版本说明」。
+            本地构建直接用这个值。正式发布时：
+            - 新风格 tag（v<版本>-<YYYYMMDD>）自带版本号，以 tag 为准，
+              但这里必须与 tag 一致，否则 release workflow 直接失败；
+            - 历史风格 tag（datax_vYYYYMM）内没有版本号，用这里的值。
+            所以每次正式发布前都要把这一行改成新的 3.0.x，详见 README「版本说明」。
         -->
         <datax.version>3.0.1</datax.version>
     </properties>
