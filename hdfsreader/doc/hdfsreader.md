@@ -34,12 +34,11 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 
 9. 支持kerberos认证（注意：如果用户需要进行kerberos认证，那么用户使用的Hadoop集群版本需要和hdfsreader的Hadoop版本保持一致，如果高于hdfsreader的Hadoop版本，不保证kerberos认证有效）
 
+10. 支持 HDFS HA：在 `hadoopConfig` 里配置 `dfs.nameservices` / `dfs.ha.namenodes.<ns>` / `dfs.namenode.rpc-address.<ns>.<nn>` / `dfs.client.failover.proxy.provider.<ns>`，并把 `defaultFS` 写成 `hdfs://<nameservice>`，详见下文 hadoopConfig 参数说明。
+
 我们暂时不能做到：
 
 1. 单个File支持多线程并发读取，这里涉及到单个File内部切分算法。二期考虑支持。
-2. 目前还不支持hdfs HA;
-
-
 
 ## 3 功能说明
 
@@ -259,12 +258,13 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 	* 描述：hadoopConfig里可以配置与Hadoop相关的一些高级参数，比如HA的配置。<br />
 
 		```json
+		"defaultFS": "hdfs://testcluster",
 		"hadoopConfig":{
-		        "dfs.nameservices": "testDfs",
-		        "dfs.ha.namenodes.testDfs": "namenode1,namenode2",
-		        "dfs.namenode.rpc-address.aliDfs.namenode1": "",
-		        "dfs.namenode.rpc-address.aliDfs.namenode2": "",
-		        "dfs.client.failover.proxy.provider.testDfs": "org.apache.hadoop.hdfs.server.namenode.ha.ConfiguredFailoverProxyProvider"
+		        "dfs.nameservices": "testcluster",
+		        "dfs.ha.namenodes.testcluster": "namenode1,namenode2",
+		        "dfs.namenode.rpc-address.testcluster.namenode1": "host1:8020",
+		        "dfs.namenode.rpc-address.testcluster.namenode2": "host2:8020",
+		        "dfs.client.failover.proxy.provider.testcluster": "org.apache.hadoop.hdfs.server.namenode.ha.ConfiguredFailoverProxyProvider"
 		}
 		```
 

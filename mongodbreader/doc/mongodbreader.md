@@ -60,13 +60,13 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 	                            },
 	                            {
 	                                "name": "frontcat_id",
-	                                "type": "Array",
-	                                "splitter": ""
+	                                "type": "array",
+	                                "splitter": ","
 	                            },
 	                            {
 	                                "name": "categoryid",
-	                                "type": "Array",
-	                                "splitter": ""
+	                                "type": "array",
+	                                "splitter": ","
 	                            },
 	                            {
 	                                "name": "gmt_create",
@@ -74,7 +74,7 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 	                            },
 	                            {
 	                                "name": "taglist",
-	                                "type": "Array",
+	                                "type": "array",
 	                                "splitter": " "
 	                            },
 	                            {
@@ -152,7 +152,7 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
     - 元素全是标量时，按 `splitter` 拼成字符串（与本选项无关，与 `array` 一致）。
     - 元素含文档时，忽略 `splitter`，整列按扩展 JSON 数组下发（例如 `[ { "city" : "SH" }, { "city" : "BJ" } ]`），不会再出现 `Document{{...}}` 这种非 JSON 调试字符串。此时可以不配 `splitter`。
   - 若下游只需要某个叶子字段，用点号路径（如 `meta.city`）配 `document` 单独取一列，比取整个 `document` 再拆 JSON 更省事。
-* splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。列值为子文档数组时不使用该参数。【选填】
+* splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。列值为子文档数组（元素含文档）时不使用该参数。【`array` / `document.array` 且元素为标量时必填；其它类型忽略】
 * query: MongoDB的额外查询条件。【选填】
 
 #### 5 类型转换

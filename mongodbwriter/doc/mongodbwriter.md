@@ -88,12 +88,12 @@ MongoDBWriter通过Datax框架获取Reader生成的数据，然后将Datax支持
                             },
                             {
                                 "name": "frontcat_id",
-                                "type": "Array",
+                                "type": "array",
                                 "splitter": " "
                             },
                             {
                                 "name": "categoryid",
-                                "type": "Array",
+                                "type": "array",
                                 "splitter": " "
                             },
                             {
@@ -102,7 +102,7 @@ MongoDBWriter通过Datax框架获取Reader生成的数据，然后将Datax支持
                             },
                             {
                                 "name": "taglist",
-                                "type": "Array",
+                                "type": "array",
                                 "splitter": " "
                             },
                             {
