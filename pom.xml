@@ -97,7 +97,7 @@
             因此发版不产生任何代码改动。
             这个值只作为「本地构建未指定版本」时的默认值，保持 3.0 不变。
             想在本机构建出与某个发布版一致的横幅，显式传参即可：
-                mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -DskipTests
+                ./mvnw -Ddatax.version=3.0.2 -U clean package assembly:assembly -DskipTests
         -->
         <datax.version>3.0</datax.version>
     </properties>

@@ -17,8 +17,8 @@ jobs:
   # 单 job 完成：86 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
   #
   # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
-  # - mvn test 不带 -pl 即覆盖全部 86 个模块，编译错误无处可藏；
-  # - mvn test 天然包含 compile 与 test-compile，无需单独的编译 job；
+  # - ./mvnw test 不带 -pl 即覆盖全部 86 个模块，编译错误无处可藏；
+  # - ./mvnw test 天然包含 compile 与 test-compile，无需单独的编译 job；
   # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
   #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
   #   静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）在模块间天然隔离；
@@ -43,7 +43,7 @@ jobs:
         run: docker version && docker info
 
       - name: Build and test all modules
-        run: mvn -B -T 1C clean test
+        run: ./mvnw -B -T 1C clean test
 
       # Testcontainers 在找不到 Docker 时会让测试"跳过"而不是失败（disabledWithoutDocker），
       # 于是可能出现"全部跳过但构建绿色"的假绿。这里显式校验集成测试真的执行过。
@@ -113,18 +113,16 @@ jobs:
           cache-dependency-path: '**/pom.xml'
 
       # compile 阶段不触发 assembly，因此这里可以安全使用 -T 1C
-      # 显式用 bash：windows-latest 默认 shell 是 PowerShell，
-      # `-Dtest=A,B` 里的逗号会被当成参数分隔符，报
-      # "Missing argument in parameter list"。Maven 自带 mvn 脚本，Git Bash 可用。
+      # 用 cmd 验证 Windows 原生 Wrapper，避免 PowerShell 解析 -Dtest 中的逗号。
       - name: Compile all modules
-        shell: bash
-        run: mvn -B -T 1C -DskipTests compile
+        shell: cmd
+        run: call .\mvnw.cmd -B -T 1C -DskipTests compile
 
       - name: Path-sensitive unit tests
-        shell: bash
+        shell: cmd
         run: >
-          mvn -B -pl hdfswriter -am test
-          -Dtest=TmpDirGuardTest,DecimalTypeSupportTest
+          call .\mvnw.cmd -B -pl hdfswriter -am test
+          "-Dtest=TmpDirGuardTest,DecimalTypeSupportTest"
           -Dsurefire.failIfNoSpecifiedTests=false
 
       - name: Launcher runs on Windows

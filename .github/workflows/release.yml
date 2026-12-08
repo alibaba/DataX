@@ -141,9 +141,15 @@ jobs:
       - name: Build
         run: |
           set -euo pipefail
-          mvn -B -DskipTests -Dmaven.test.skip=true \
+          maven=./mvnw
+          # 手动补发引入 Wrapper 之前的 tag 时，沿用 runner 上的 Maven。
+          if [ ! -f "$maven" ]; then
+            echo "Tag has no Maven Wrapper; using the runner's Maven."
+            maven=mvn
+          fi
+          "$maven" -B -DskipTests -Dmaven.test.skip=true \
               -Ddatax.version="${{ steps.ver.outputs.version }}" package
-          mvn -B -DskipTests -Dmaven.test.skip=true \
+          "$maven" -B -DskipTests -Dmaven.test.skip=true \
               -Ddatax.version="${{ steps.ver.outputs.version }}" assembly:assembly
 
       # 把每个插件 libs 下重复的 jar 收敛成一份，再用硬链接铺回原位。

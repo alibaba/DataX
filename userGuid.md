@@ -13,7 +13,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 - [Python(2或3都可以) ](https://www.python.org/downloads/)
   - Windows 上需自行把 `python` 加入 PATH；`bin/datax.py` 在 Python 2 和 3 下行为一致
   - 尚未提供 `datax.sh` / `datax.bat` 包装脚本（见 [#2437](https://github.com/alibaba/DataX/issues/2437)）
-- [Apache Maven 3.x](https://maven.apache.org/download.cgi) (Compile DataX)
+- 从源码编译无需预装 Maven：仓库自带 Maven Wrapper（固定 Maven 3.9.9）。首次运行需要访问阿里云 Maven 镜像下载 Maven，Linux 需要 `curl` 或 `wget` 以及 `unzip`，Windows 需要 PowerShell。
 
 # Quick Start
 
@@ -47,12 +47,19 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ git clone https://github.com/alibaba/DataX.git
     ```
     
-    (2)、通过maven打包：
-    
-    ``` shell
-    $ cd  {DataX_source_code_home}
-    $ mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+    (2)、在源码仓库根目录打包（Linux）：
+
+    ```sh
+    ./mvnw -U clean package assembly:assembly -Dmaven.test.skip=true
     ```
+
+    Windows（CMD 或 PowerShell）：
+
+    ```bat
+    .\mvnw.cmd -U clean package assembly:assembly -Dmaven.test.skip=true
+    ```
+
+    如果检出的是不含 Wrapper 的旧 tag（例如 `datax_v202309`），请使用本机的 `mvn`，并参考该 tag 的构建说明。
     
     打包成功，日志显示如下：
     

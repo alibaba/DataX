@@ -1,8 +1,8 @@
 #!/bin/sh
 
-SCRIPT_HOME=$(cd $(dirname $0); pwd)
-cd $SCRIPT_HOME/..
-mvn clean package -DskipTests assembly:assembly
+SCRIPT_HOME=$(cd "$(dirname "$0")" && pwd) || exit 1
+cd "$SCRIPT_HOME/.." || exit 1
+./mvnw clean package -DskipTests assembly:assembly || exit 1
 
 cd $SCRIPT_HOME/target/datax/plugin/writer/
 

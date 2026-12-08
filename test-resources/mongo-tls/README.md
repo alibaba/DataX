@@ -27,4 +27,4 @@ cd test-resources/mongo-tls
 `generate.sh` 内部是"先删后建"（`rm -f` + 覆盖写），因此**不能并发执行**：两个进程同时跑会
 各删掉对方刚写出的文件，最终两边都 exit 1 且目录里一个夹具都不剩。`MongoTlsFixtures` 因此用
 文件锁（`java.io.tmpdir` 下的 `datax-mongo-tls-fixtures-*.lock`）串行化生成过程，并做双重检查，
-所以 `mvn -T 1C` 并行构建两个模块、或两个模块的测试同时冷启动都是安全的。
+所以 `./mvnw -T 1C` 并行构建两个模块、或两个模块的测试同时冷启动都是安全的。
