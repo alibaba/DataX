@@ -88,3 +88,72 @@ jobs:
           path: '**/target/testcontainers/'
           if-no-files-found: ignore
           retention-days: 7
+
+  # Windows 冒烟：只验证与路径分隔符、启动脚本相关的部分。
+  #
+  # 为什么单独一个 job：
+  # - 主 job 跑在 Linux 上，覆盖不到 Windows 特有的反斜杠路径问题；
+  # - 这里不跑全量 test：仓库里的集成测试依赖 Docker，windows runner 上没有，
+  #   且部分用例在 Windows 下语义不同，全量跑会产生与本次验证无关的噪音。
+  # 覆盖范围：全量编译（含 hdfswriter/oss/ftp 等本次改动的模块）、
+  # 路径相关单测、启动脚本能跑、日志名不含反斜杠。
+  windows-smoke:
+    name: Windows smoke (JDK 8)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v4
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      # compile 阶段不触发 assembly，因此这里可以安全使用 -T 1C
+      # 显式用 bash：windows-latest 默认 shell 是 PowerShell，
+      # `-Dtest=A,B` 里的逗号会被当成参数分隔符，报
+      # "Missing argument in parameter list"。Maven 自带 mvn 脚本，Git Bash 可用。
+      - name: Compile all modules
+        shell: bash
+        run: mvn -B -T 1C -DskipTests compile
+
+      - name: Path-sensitive unit tests
+        shell: bash
+        run: >
+          mvn -B -pl hdfswriter -am test
+          -Dtest=TmpDirGuardTest,DecimalTypeSupportTest
+          -Dsurefire.failIfNoSpecifiedTests=false
+
+      - name: Launcher runs on Windows
+        run: |
+          python --version
+          python core/src/main/bin/datax.py --help
+
+      # 回归：Windows 下 jobResource 是反斜杠路径，-Dlog.file.name 里不能残留 '\',
+      # 否则 logback 会把日志写到错误的文件名下。
+      - name: Log file name contains no backslash
+        shell: python
+        run: |
+          import importlib.util
+
+          spec = importlib.util.spec_from_file_location(
+              "datax_launcher", "core/src/main/bin/datax.py")
+          mod = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(mod)
+
+          class Options(object):
+              jvmParameters = None
+              remoteDebug = False
+              loglevel = None
+              mode = None
+              params = None
+              jobid = None
+
+          command = mod.buildJavaCommand(Options(), [r"C:\datax\job\sample.json"])
+          entry = [c for c in command if c.startswith("-Dlog.file.name=")][0]
+          value = entry.split("=", 1)[1]
+          print("log.file.name =", value)
+          assert "\\" not in value, "日志名里残留反斜杠: " + value

@@ -3,12 +3,25 @@
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:schemaLocation="http://maven.apache.org/plugins/maven-assembly-plugin/assembly/1.1.0 http://maven.apache.org/xsd/assembly-1.1.0.xsd">
     <id></id>
+    <!--
+        只产出目录：发布用的 tar.gz 由 .github/workflows/release.yml 在
+        去重之后自己打。此前同时声明 tar.gz + dir 时，assembly 会先压一个
+        2.3 GiB 的 tar.gz，而发布流程又把它删掉重压一次，纯属浪费时间和磁盘。
+    -->
     <formats>
-        <format>tar.gz</format>
         <format>dir</format>
     </formats>
     <includeBaseDirectory>false</includeBaseDirectory>
     <fileSets>
+        <!-- 许可证与 NOTICE：分发包必须随附 -->
+        <fileSet>
+            <directory>${project.basedir}</directory>
+            <includes>
+                <include>license.txt</include>
+                <include>NOTICE</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
         <fileSet>
             <directory>transformer/target/datax/</directory>
             <includes>
@@ -245,6 +258,13 @@
         </fileSet>
         <fileSet>
             <directory>dorisreader/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>iotdbreader/target/datax/</directory>
             <includes>
                 <include>**/*.*</include>
             </includes>
@@ -562,6 +582,27 @@
         </fileSet>
         <fileSet>
             <directory>milvuswriter/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>iotdbwriter/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>adbmysqlwriter/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>paimonwriter/target/datax/</directory>
             <includes>
                 <include>**/*.*</include>
             </includes>

@@ -1,4 +1,4 @@
-![Datax-logo](https://github.com/alibaba/DataX/blob/master/images/DataX-logo.jpg)
+![Datax-logo](images/DataX-logo.jpg)
 
 # DataX
 
@@ -17,116 +17,73 @@ DataX 是阿里云 [DataWorks数据集成](https://www.aliyun.com/product/bigdat
 DataX本身作为数据同步框架，将不同数据源的同步抽象为从源头数据源读取数据的Reader插件，以及向目标端写入数据的Writer插件，理论上DataX框架可以支持任意数据源类型的数据同步工作。同时DataX插件体系作为一套生态系统, 每接入一套新数据源该新加入的数据源即可实现和现有的数据源互通。
 
 
-
 # DataX详细介绍
 
-##### 请参考：[DataX-Introduction](https://github.com/alibaba/DataX/blob/master/introduction.md)
-
+##### 请参考：[DataX-Introduction](introduction.md)
 
 
 # Quick Start
 
 ##### Download：[Releases](https://github.com/alibaba/DataX/releases) 页面下载最新 `datax.tar.gz`
 
-> 历史版本仍可从 `https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/<版本目录>/datax.tar.gz` 获取。
 
-
-##### 请点击：[Quick Start](https://github.com/alibaba/DataX/blob/master/userGuid.md)
-
-
-# 版本与版本号约定
-
-DataX 的版本号由两部分组成：**大版本 + 日期小版本**。
-
-- **当前大版本是 3.0**，开源版即 DataX 3.0。大版本不是独立的 tag 或分支，而是 `master` 与下列所有日期 tag 共同所在的版本线。
-- 自 2022-05 起，**小版本以日期命名**，每个小版本对应一个 tag 和一次 Releases：
-
-  | 小版本 tag | 大版本 |
-  |---|---|
-  | `datax_v202205`、`datax_v202209`、`datax_v202210`、`datax_v202303`、`datax_v202306`、`datax_v202308`、`datax_v202309` | 3.0 |
-
-  本仓库最早的发布 tag 是 `datax_v202205`，更早的版本没有对应 tag。
-
-- 因此**不存在名为 `3.0` 的 tag，也不存在 `3.0` 分支**。要找 3.0 的代码，直接用 `master`（最新小版本）或任意一个日期 tag（指定某个小版本）。
-- **`master` 是唯一的开发分支**，不保留历史特性分支。判断版本请看 tag 与 [Releases](https://github.com/alibaba/DataX/releases)，不要用分支名判断。
-
-### tag（日期）与版本号（3.0.x）是两套体系
-
-| 用途 | 形式 | 出现在哪里 |
-|---|---|---|
-| 标记代码位置 | `datax_vYYYYMM` | git tag、Release 的 tag 名 |
-| 用户看到的版本 | `3.0.x` | Release 标题、`bin/datax.py` 打印的横幅 |
-
-之所以不把 tag 改成 `v3.0.x`：已有的 7 个 tag 全部是日期命名，改掉会让历史外链失效；
-而用户真正需要的「我下载的是哪个版本」由版本号和 Release 标题回答即可。
-
-`x` 随每次发布递增。版本号在构建时注入（`-Ddatax.version=3.0.x`），
-因此**从源码自行构建出的横幅可能与官方发布版不同**：
-
-```bash
-mvn -Ddatax.version=3.0.1 -U clean package assembly:assembly -Dmaven.test.skip=true
-```
-
-不带该参数时版本号是 `3.0`，与历史行为一致。
-
-- 发布包（含全部插件依赖）从 [Releases](https://github.com/alibaba/DataX/releases) 下载 `datax.tar.gz`；
-  需要其它小版本时，切到对应 tag 自行构建：
-
-  ```bash
-  git fetch --tags
-  git checkout datax_v202309     # 任意日期 tag
-  mvn -U clean package assembly:assembly -Dmaven.test.skip=true
-  ```
-
-- 各小版本的变更内容见下方 [重要版本更新说明](#重要版本更新说明)。
+##### 请点击：[Quick Start](userGuid.md)
 
 
 # Support Data Channels 
 
-DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、NOSQL、大数据计算系统都已经接入，目前支持数据如下图，详情请点击：[DataX数据源参考指南](https://github.com/alibaba/DataX/blob/master/README.md#support-data-channels)
+DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、NOSQL、大数据计算系统都已经接入，目前支持数据如下：
 
 | 类型               | 数据源                          | Reader(读) | Writer(写) |                                                                                                                       文档                                                                                                                       |
 |--------------|---------------------------|:---------:|:---------:|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------:|
-| RDBMS 关系型数据库 | MySQL                           |     √      |     √      |                                       [读](https://github.com/alibaba/DataX/blob/master/mysqlreader/doc/mysqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/mysqlwriter/doc/mysqlwriter.md)                                       |
-|                    | Oracle                          |     √      |     √      |                                     [读](https://github.com/alibaba/DataX/blob/master/oraclereader/doc/oraclereader.md) 、[写](https://github.com/alibaba/DataX/blob/master/oraclewriter/doc/oraclewriter.md)                                     |
-|                    | OceanBase                       |     √      |     √      | [读](https://github.com/alibaba/DataX/blob/master/oceanbasev10reader/doc/oceanbasev10reader.md) 、[写](https://github.com/alibaba/DataX/blob/master/oceanbasev10writer/doc/oceanbasev10writer.md) |
-|                    | SQLServer                       |     √      |     √      |                               [读](https://github.com/alibaba/DataX/blob/master/sqlserverreader/doc/sqlserverreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/sqlserverwriter/doc/sqlserverwriter.md)                               |
-|                    | PostgreSQL                      |     √      |     √      |                             [读](https://github.com/alibaba/DataX/blob/master/postgresqlreader/doc/postgresqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/postgresqlwriter/doc/postgresqlwriter.md)                             |
-|                    | DRDS                            |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/drdsreader/doc/drdsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/drdswriter/doc/drdswriter.md)                                         |
-|                    | Kingbase                        |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/drdsreader/doc/drdsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/drdswriter/doc/drdswriter.md)                                         |
-|                    | 通用RDBMS(支持所有关系型数据库) |     √      |     √      |                                       [读](https://github.com/alibaba/DataX/blob/master/rdbmsreader/doc/rdbmsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/rdbmswriter/doc/rdbmswriter.md)                                       |
-| 阿里云数仓数据存储 | ODPS                            |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/odpsreader/doc/odpsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/odpswriter/doc/odpswriter.md)                                         |
-|                    | ADB                             |            |     √      |                                                                             [写](https://github.com/alibaba/DataX/blob/master/adbmysqlwriter/doc/adbmysqlwriter.md)                                                                             |
-|                    | ADS                             |            |     √      |                                                                                  [写](https://github.com/alibaba/DataX/blob/master/adswriter/doc/adswriter.md)                                                                                  |
-|                    | OSS                             |     √      |     √      |                                           [读](https://github.com/alibaba/DataX/blob/master/ossreader/doc/ossreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/osswriter/doc/osswriter.md)                                           |
-|                    | OCS                             |            |     √      |                                                                                  [写](https://github.com/alibaba/DataX/blob/master/ocswriter/doc/ocswriter.md)                                                                                  |
-|                    | Hologres                        |            |     √      |                                                                         [写](https://github.com/alibaba/DataX/blob/master/hologresjdbcwriter/doc/hologresjdbcwriter.md)                                                                         |
-|                    | AnalyticDB For PostgreSQL       |            |     √      |                                                                                                                       写                                                                                                                        |
-| 阿里云中间件       | datahub                         |     √      |     √      |                                                                                                                      读 、写                                                                                                                      |
-|                    | SLS                             |     √      |     √      |                                                                                                                      读 、写                                                                                                                      |
-| 图数据库           | 阿里云 GDB                      |     √      |     √      |                                           [读](https://github.com/alibaba/DataX/blob/master/gdbreader/doc/gdbreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/gdbwriter/doc/gdbwriter.md)                                           |
-|                    | Neo4j                           |            |     √      |                                                                                [写](https://github.com/alibaba/DataX/blob/master/neo4jwriter/doc/neo4jwriter.md)                                                                                |
-| NoSQL数据存储      | OTS                             |     √      |     √      |                                           [读](https://github.com/alibaba/DataX/blob/master/otsreader/doc/otsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/otswriter/doc/otswriter.md)                                           |
-|                    | Hbase0.94                       |     √      |     √      |                               [读](https://github.com/alibaba/DataX/blob/master/hbase094xreader/doc/hbase094xreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hbase094xwriter/doc/hbase094xwriter.md)                               |
-|                    | Hbase1.1                        |     √      |     √      |                                 [读](https://github.com/alibaba/DataX/blob/master/hbase11xreader/doc/hbase11xreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hbase11xwriter/doc/hbase11xwriter.md)                                 |
-|                    | Phoenix4.x                      |     √      |     √      |                           [读](https://github.com/alibaba/DataX/blob/master/hbase11xsqlreader/doc/hbase11xsqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hbase11xsqlwriter/doc/hbase11xsqlwriter.md)                           |
-|                    | Phoenix5.x                      |     √      |     √      |                           [读](https://github.com/alibaba/DataX/blob/master/hbase20xsqlreader/doc/hbase20xsqlreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hbase20xsqlwriter/doc/hbase20xsqlwriter.md)                           |
-|                    | MongoDB                         |     √      |     √      |                                   [读](https://github.com/alibaba/DataX/blob/master/mongodbreader/doc/mongodbreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/mongodbwriter/doc/mongodbwriter.md)                                   |
-|                    | Cassandra                       |     √      |     √      |                               [读](https://github.com/alibaba/DataX/blob/master/cassandrareader/doc/cassandrareader.md) 、[写](https://github.com/alibaba/DataX/blob/master/cassandrawriter/doc/cassandrawriter.md)                               |
-| 数仓数据存储       | StarRocks                       |     √      |     √      |                                                                          读 、[写](https://github.com/alibaba/DataX/blob/master/starrockswriter/doc/starrockswriter.md)                                                                           |
-|                    | ApacheDoris                     |            |     √      |                                                                                [写](https://github.com/alibaba/DataX/blob/master/doriswriter/doc/doriswriter.md)                                                                                |
-|                    | ClickHouse                      |     √      |     √      |                              [读](https://github.com/alibaba/DataX/blob/master/clickhousereader/doc/clickhousereader.md) 、[写](https://github.com/alibaba/DataX/blob/master/clickhousewriter/doc/clickhousewriter.md)                               |
-|                    | Databend                        |            |     √      |                                                                             [写](https://github.com/alibaba/DataX/blob/master/databendwriter/doc/databendwriter.md)                                                                             |
-|                    | Hive                            |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/hdfsreader/doc/hdfsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hdfswriter/doc/hdfswriter.md)                                         |
-|                    | kudu                            |            |     √      |                                                                                 [写](https://github.com/alibaba/DataX/blob/master/hdfswriter/doc/hdfswriter.md)                                                                                 |
-|                    | selectdb                        |            |     √      |                                                                             [写](https://github.com/alibaba/DataX/blob/master/selectdbwriter/doc/selectdbwriter.md)                                                                             |
-| 无结构化数据存储   | TxtFile                         |     √      |     √      |                                   [读](https://github.com/alibaba/DataX/blob/master/txtfilereader/doc/txtfilereader.md) 、[写](https://github.com/alibaba/DataX/blob/master/txtfilewriter/doc/txtfilewriter.md)                                   |
-|                    | FTP                             |     √      |     √      |                                           [读](https://github.com/alibaba/DataX/blob/master/ftpreader/doc/ftpreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/ftpwriter/doc/ftpwriter.md)                                           |
-|                    | HDFS                            |     √      |     √      |                                         [读](https://github.com/alibaba/DataX/blob/master/hdfsreader/doc/hdfsreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/hdfswriter/doc/hdfswriter.md)                                         |
-|                    | Elasticsearch                   |            |     √      |                                                                        [写](https://github.com/alibaba/DataX/blob/master/elasticsearchwriter/doc/elasticsearchwriter.md)                                                                        |
-| 时间序列数据库     | OpenTSDB                        |     √      |            |                                                                             [读](https://github.com/alibaba/DataX/blob/master/opentsdbreader/doc/opentsdbreader.md)                                                                             |
-|                    | TSDB                            |     √      |     √      |                                       [读](https://github.com/alibaba/DataX/blob/master/tsdbreader/doc/tsdbreader.md) 、[写](https://github.com/alibaba/DataX/blob/master/tsdbwriter/doc/tsdbhttpwriter.md)                                       |
-|                    | TDengine                        |     √      |     √      |                              [读](https://github.com/alibaba/DataX/blob/master/tdenginereader/doc/tdenginereader-CN.md) 、[写](https://github.com/alibaba/DataX/blob/master/tdenginewriter/doc/tdenginewriter-CN.md)                              |
+| RDBMS 关系型数据库 | MySQL                           |     √      |     √      |                                       [读](mysqlreader/doc/mysqlreader.md) 、[写](mysqlwriter/doc/mysqlwriter.md)                                       |
+|                    | Oracle                          |     √      |     √      |                                     [读](oraclereader/doc/oraclereader.md) 、[写](oraclewriter/doc/oraclewriter.md)                                     |
+|                    | OceanBase                       |     √      |     √      | [读](oceanbasev10reader/doc/oceanbasev10reader.md) 、[写](oceanbasev10writer/doc/oceanbasev10writer.md) |
+|                    | SQLServer                       |     √      |     √      |                               [读](sqlserverreader/doc/sqlserverreader.md) 、[写](sqlserverwriter/doc/sqlserverwriter.md)                               |
+|                    | PostgreSQL                      |     √      |     √      |                             [读](postgresqlreader/doc/postgresqlreader.md) 、[写](postgresqlwriter/doc/postgresqlwriter.md)                             |
+|                    | DRDS                            |     √      |     √      |                                         [读](drdsreader/doc/drdsreader.md) 、[写](drdswriter/doc/drdswriter.md)                                         |
+|                   | Kingbase                       |     √      |     √      | [读](kingbaseesreader/doc/kingbaseesreader.md) 、[写](kingbaseeswriter/doc/kingbaseeswriter.md) |
+|                    | 通用RDBMS(支持所有关系型数据库) |     √      |     √      |                                       [读](rdbmsreader/doc/rdbmsreader.md) 、[写](rdbmswriter/doc/rdbmswriter.md)                                       |
+|                   | GaussDB                        |     √      |     √      | [读](gaussdbreader/doc/gaussdbreader.md) 、[写](gaussdbwriter/doc/gaussdbwriter.md) |
+|                   | Sybase                         |     √      |     √      | [读](sybasereader/doc/sybasereader.md) 、[写](sybasewriter/doc/sybasewriter.md) |
+|                   | Oscar                          |            |     √      | [写](oscarwriter/doc/oscarwriter.md) |
+| 阿里云数仓数据存储 | ODPS                            |     √      |     √      |                                         [读](odpsreader/doc/odpsreader.md) 、[写](odpswriter/doc/odpswriter.md)                                         |
+|                    | ADB                             |            |     √      |                                                                             [写](adbmysqlwriter/doc/adbmysqlwriter.md)                                                                             |
+|                    | ADS                             |            |     √      |                                                                                  [写](adswriter/doc/adswriter.md)                                                                                  |
+|                    | OSS                             |     √      |     √      |                                           [读](ossreader/doc/ossreader.md) 、[写](osswriter/doc/osswriter.md)                                           |
+|                    | OCS                             |            |     √      |                                                                                  [写](ocswriter/doc/ocswriter.md)                                                                                  |
+|                    | Hologres                        |            |     √      |                                                                         [写](hologresjdbcwriter/doc/hologresjdbcwriter.md)                                                                         |
+|                   | AnalyticDB For PostgreSQL      |            |     √      | [写](adbpgwriter/doc/adbpgwriter.md) |
+| 阿里云中间件           | datahub                        |     √      |     √      | [读](datahubreader/doc/datahubreader.md) 、[写](datahubwriter/doc/datahubwriter.md) |
+|                   | SLS                            |     √      |     √      | [读](loghubreader/doc/loghubreader.md) 、[写](loghubwriter/doc/loghubwriter.md) |
+| 图数据库           | 阿里云 GDB                      |     √      |     √      |                                           [读](gdbreader/doc/gdbreader.md) 、[写](gdbwriter/doc/gdbwriter.md)                                           |
+|                    | Neo4j                           |            |     √      |                                                                                [写](neo4jwriter/doc/neo4jwriter.md)                                                                                |
+| NoSQL数据存储      | OTS                             |     √      |     √      |                                           [读](otsreader/doc/otsreader.md) 、[写](otswriter/doc/otswriter.md)                                           |
+|                    | Hbase0.94                       |     √      |     √      |                               [读](hbase094xreader/doc/hbase094xreader.md) 、[写](hbase094xwriter/doc/hbase094xwriter.md)                               |
+|                    | Hbase1.1                        |     √      |     √      |                                 [读](hbase11xreader/doc/hbase11xreader.md) 、[写](hbase11xwriter/doc/hbase11xwriter.md)                                 |
+|                    | Phoenix4.x                      |     √      |     √      |                           [读](hbase11xsqlreader/doc/hbase11xsqlreader.md) 、[写](hbase11xsqlwriter/doc/hbase11xsqlwriter.md)                           |
+|                    | Phoenix5.x                      |     √      |     √      |                           [读](hbase20xsqlreader/doc/hbase20xsqlreader.md) 、[写](hbase20xsqlwriter/doc/hbase20xsqlwriter.md)                           |
+|                    | MongoDB                         |     √      |     √      |                                   [读](mongodbreader/doc/mongodbreader.md) 、[写](mongodbwriter/doc/mongodbwriter.md)                                   |
+|                    | Cassandra                       |     √      |     √      |                               [读](cassandrareader/doc/cassandrareader.md) 、[写](cassandrawriter/doc/cassandrawriter.md)                               |
+|                   | OceanBase HBase                |     √      |     √      | [读](obhbasereader/doc/obhbasereader.md) 、[写](obhbasewriter/doc/obhbasewriter.md) |
+|                   | OTS Stream                     |     √      |            | [读](otsstreamreader/doc/otsstreamreader.md) |
+|                   | Milvus                         |            |     √      | [写](milvuswriter/doc/milvuswriter.md) |
+| 数仓数据存储           | StarRocks                      |     √      |     √      | [读](starrocksreader/doc/starrocksreader.md) 、[写](starrockswriter/doc/starrockswriter.md) |
+|                   | ApacheDoris                    |     √      |     √      | [读](dorisreader/doc/dorisreader.md) 、[写](doriswriter/doc/doriswriter.md) |
+|                    | ClickHouse                      |     √      |     √      |                              [读](clickhousereader/doc/clickhousereader.md) 、[写](clickhousewriter/doc/clickhousewriter.md)                               |
+|                    | Databend                        |            |     √      |                                                                             [写](databendwriter/doc/databendwriter.md)                                                                             |
+|                    | Hive                            |     √      |     √      |                                         [读](hdfsreader/doc/hdfsreader.md) 、[写](hdfswriter/doc/hdfswriter.md)                                         |
+|                   | Paimon                         |            |     √      | [写](paimonwriter/doc/paimonwriter.md) |
+|                   | kudu                           |            |     √      | [写](kuduwriter/doc/kuduwriter.md) |
+|                    | selectdb                        |            |     √      |                                                                             [写](selectdbwriter/doc/selectdbwriter.md)                                                                             |
+| 无结构化数据存储   | TxtFile                         |     √      |     √      |                                   [读](txtfilereader/doc/txtfilereader.md) 、[写](txtfilewriter/doc/txtfilewriter.md)                                   |
+|                    | FTP                             |     √      |     √      |                                           [读](ftpreader/doc/ftpreader.md) 、[写](ftpwriter/doc/ftpwriter.md)                                           |
+|                    | HDFS                            |     √      |     √      |                                         [读](hdfsreader/doc/hdfsreader.md) 、[写](hdfswriter/doc/hdfswriter.md)                                         |
+|                    | Elasticsearch                   |            |     √      |                                                                        [写](elasticsearchwriter/doc/elasticsearchwriter.md)                                                                        |
+| 时间序列数据库     | OpenTSDB                        |     √      |            |                                                                             [读](opentsdbreader/doc/opentsdbreader.md)                                                                             |
+|                    | TSDB                            |     √      |     √      |                                       [读](tsdbreader/doc/tsdbreader.md) 、[写](tsdbwriter/doc/tsdbhttpwriter.md)                                       |
+|                    | TDengine                        |     √      |     √      |                              [读](tdenginereader/doc/tdenginereader-CN.md) 、[写](tdenginewriter/doc/tdenginewriter-CN.md)                              |
+|                   | IoTDB                          |     √      |     √      | [读](iotdbreader/doc/iotdbreader-CN.md) 、[写](iotdbwriter/doc/iotdbwriter-CN.md) |
 
 # 阿里云DataWorks数据集成
 
@@ -140,7 +97,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 
 离线同步数据源种类大幅度扩充：
 
-- 新增比如：DB2、Kafka、Hologres、MetaQ、SAPHANA、达梦等等，持续扩充中
+- 新增比如：Kafka、MetaQ、SAPHANA 等等，持续扩充中
 - 离线同步支持的数据源：https://help.aliyun.com/document_detail/137670.html
 - 具备同步解决方案：
     - 解决方案系统：https://help.aliyun.com/document_detail/171765.html
@@ -148,104 +105,30 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
     - 整库迁移：https://help.aliyun.com/document_detail/137809.html
     - 批量上云：https://help.aliyun.com/document_detail/146671.html
     - 更新更多能力请访问：https://help.aliyun.com/document_detail/137663.html
-    -
 
 # 我要开发新的插件
 
-请点击：[DataX插件开发宝典](https://github.com/alibaba/DataX/blob/master/dataxPluginDev.md)
-
-# 重要版本更新说明
-
-DataX 后续计划月度迭代更新，也欢迎感兴趣的同学提交 Pull requests，月度更新内容如下。
-
-- [datax_v202309]（https://github.com/alibaba/DataX/releases/tag/datax_v202309)
-  - 支持Phoenix 同步数据添加 where条件
-  - 支持华为 GuassDB读写插件
-  - 修复ClickReader 插件运行报错 Can't find bundle for base name
-  - 增加 DataX调试模块
-  - 修复 orc空文件报错问题
-  - 优化obwriter性能
-  - txtfilewriter 增加导出为insert语句功能支持
-  - HdfsReader/HdfsWriter 支持parquet读写能力
-  
-- [datax_v202308]（https://github.com/alibaba/DataX/releases/tag/datax_v202308)
-  - OTS 插件更新
-  - databend 插件更新
-  - Oceanbase驱动修复
-
-
-- [datax_v202306]（https://github.com/alibaba/DataX/releases/tag/datax_v202306)
-  - 精简代码
-  - 新增插件（neo4jwriter、clickhousewriter）
-  - 优化插件、修复问题（oceanbase、hdfs、databend、txtfile）
-
-
-- [datax_v202303]（https://github.com/alibaba/DataX/releases/tag/datax_v202303)
-  - 精简代码
-  - 新增插件（adbmysqlwriter、databendwriter、selectdbwriter）
-  - 优化插件、修复问题（sqlserver、hdfs、cassandra、kudu、oss）
-  - fastjson 升级到 fastjson2
-
-- [datax_v202210]（https://github.com/alibaba/DataX/releases/tag/datax_v202210)
-  - 涉及通道能力更新（OceanBase、Tdengine、Doris等）
-
-- [datax_v202209]（https://github.com/alibaba/DataX/releases/tag/datax_v202209)
-    - 涉及通道能力更新（MaxCompute、Datahub、SLS等）、安全漏洞更新、通用打包更新等
-
-- [datax_v202205]（https://github.com/alibaba/DataX/releases/tag/datax_v202205)
-    - 涉及通道能力更新（MaxCompute、Hologres、OSS、Tdengine等）、安全漏洞更新、通用打包更新等
-
+请点击：[DataX插件开发宝典](dataxPluginDev.md)
 
 # 项目成员
 
-核心Contributions: 言柏 、枕水、秋奇、青砾、一斅、云时
+核心Contributions: [开源社区](https://github.com/alibaba/DataX/graphs/contributors?from=2015-01-01T16%3A00%3A00.000Z)、言柏、枕水、秋奇、青砾、一斅、云时
 
 感谢天烬、光戈、祁然、巴真、静行对DataX做出的贡献。
 
 # License
 
-This software is free to use under the Apache License [Apache license](https://github.com/alibaba/DataX/blob/master/license.txt).
+This software is free to use under the Apache License [Apache license](license.txt).
 
-# 
-请及时提出issue给我们。请前往：[DataxIssue](https://github.com/alibaba/DataX/issues)
+# 反馈
+
+请及时提出 issue 给我们：[DataxIssue](https://github.com/alibaba/DataX/issues)
 
 # 开源版DataX企业用户
 
-![Datax-logo](https://github.com/alibaba/DataX/blob/master/images/datax-enterprise-users.jpg)
+![DataX企业用户](images/datax-enterprise-users.jpg)
 
-```
-长期招聘 联系邮箱：datax@alibabacloud.com
-【JAVA开发职位】
-职位名称：JAVA资深开发工程师/专家/高级专家
-工作年限 : 2年以上
-学历要求 : 本科（如果能力靠谱，这些都不是条件）
-期望层级 : P6/P7/P8
-
-岗位描述：
-    1. 负责阿里云大数据平台（数加）的开发设计。 
-    2. 负责面向政企客户的大数据相关产品开发；
-    3. 利用大规模机器学习算法挖掘数据之间的联系，探索数据挖掘技术在实际场景中的产品应用 ；
-    4. 一站式大数据开发平台
-    5. 大数据任务调度引擎
-    6. 任务执行引擎
-    7. 任务监控告警
-    8. 海量异构数据同步
-
-岗位要求：
-    1. 拥有3年以上JAVA Web开发经验；
-    2. 熟悉Java的基础技术体系。包括JVM、类装载、线程、并发、IO资源管理、网络；
-    3. 熟练使用常用Java技术框架、对新技术框架有敏锐感知能力；深刻理解面向对象、设计原则、封装抽象；
-    4. 熟悉HTML/HTML5和JavaScript；熟悉SQL语言；
-    5. 执行力强，具有优秀的团队合作精神、敬业精神；
-    6. 深刻理解设计模式及应用场景者加分；
-    7. 具有较强的问题分析和处理能力、比较强的动手能力，对技术有强烈追求者优先考虑；
-    8. 对高并发、高稳定可用性、高性能、大数据处理有过实际项目及产品经验者优先考虑；
-    9. 有大数据产品、云产品、中间件技术解决方案者优先考虑。
-````
 
 用户咨询支持：
 
 钉钉群目前暂时受到了一些管控策略影响，建议大家有问题优先在这里提交问题 Issue，DataX研发和社区会定期回答Issue中的问题，知识库丰富后也能帮助到后来的使用者。
-
-
-
