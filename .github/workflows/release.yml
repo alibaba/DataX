@@ -7,7 +7,7 @@ name: Release
 #   1. 历史（2023 年及更早，以及 3.0.1）：datax_vYYYYMM，tag 内不含版本号
 #        例：datax_v202309、datax_v202612
 #   2. 新风格（自下一个版本起）：v<版本>-<YYYYMMDD>
-#        例：v3.0.2-20261215
+#        例：v3.0.2-20261208
 #
 # 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 用它覆盖 -Ddatax.version
 # 构建，因此**发版不需要改任何代码**（不改 pom、不提 PR），只要打一个 tag。
@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag，例如 v3.0.2-20261215 或 datax_v202612'
+        description: '要发布的 tag，例如 v3.0.2-20261208 或 datax_v202612'
         required: true
         type: string
       version:

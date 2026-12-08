@@ -28,11 +28,18 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ cd  {YOUR_DATAX_HOME}/bin
     $ python datax.py {YOUR_JOB.json}
     ```
-    自检脚本：
-    python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
-    
-    查看当前包版本：
-    python {YOUR_DATAX_HOME}/bin/datax.py --version
+    自检脚本（只做一次 stream 到 stream 的搬运，不连任何数据库，装好就能跑）：
+
+    ``` shell
+    $ python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
+    ```
+
+    查看当前是哪个版本：
+
+    ``` shell
+    $ python {YOUR_DATAX_HOME}/bin/datax.py --version
+    DATAX-OPENSOURCE-3.0.2
+    ```
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
     (1)、下载DataX源码：
@@ -64,8 +71,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ``` shell
     $ cd  {DataX_source_code_home}
     $ ls ./target/datax/datax/
-    bin		conf		job		lib		log		log_perf	plugin		script		tmp
+    bin  conf  job  lib  license.txt  log  log_perf  NOTICE  plugin  script  tmp
     ```
+
+    从 Releases 下载的包还会多一个 `jars/` 目录，里面是各个插件共用的 jar，不用管它。
 
 
 * 配置示例：从stream读取数据并打印到控制台
@@ -77,7 +86,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
     $  python datax.py -r streamreader -w streamwriter
-    DataX (UNKNOWN_DATAX_VERSION), From Alibaba !
+    DataX (DATAX-OPENSOURCE-3.0.2), From Alibaba !
     Copyright (C) 2010-2015, Alibaba Group. All Rights Reserved.
     Please refer to the streamreader document:
         https://github.com/alibaba/DataX/blob/master/streamreader/doc/streamreader.md 

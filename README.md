@@ -36,75 +36,82 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 # 版本与版本号约定
 
-DataX 的版本号由两部分组成：**大版本 + 日期小版本**。
+DataX 的版本号长这样：`3.0.1`、`3.0.2`……`3.0` 是大版本，后面的数字每发一次版加一。
+大版本不是 tag，也不是分支，3.0 这条线就是 `master` 现在所在的线。
 
-- **当前大版本是 3.0**，开源版即 DataX 3.0。大版本不是独立的 tag 或分支，而是 `master` 与下列所有日期 tag 共同所在的版本线。
-- 自 2022-05 起，**小版本以日期命名**，每个小版本对应一个 tag 和一次 Releases：
+## 老的 tag 打的是日期
 
-  | 小版本 tag | 大版本 |
-  |---|---|
-  | `datax_v202205`、`datax_v202209`、`datax_v202210`、`datax_v202303`、`datax_v202306`、`datax_v202308`、`datax_v202309` | 3.0 |
+2022-05 到 3.0.1 期间，每次发布打一个日期 tag，tag 里只有年月，看不出是第几个版本：
 
-  本仓库最早的发布 tag 是 `datax_v202205`，更早的版本没有对应 tag。
-
-- 因此**不存在名为 `3.0` 的 tag，也不存在 `3.0` 分支**。要找 3.0 的代码，直接用 `master`（最新小版本）或任意一个日期 tag（指定某个小版本）。
-- **`master` 是唯一的开发分支**，不保留历史特性分支。判断版本请看 tag 与 [Releases](https://github.com/alibaba/DataX/releases)，不要用分支名判断。
-
-### tag 命名
-
-tag 有两种形式，历史版本不改名：
-
-| 形式 | 适用 | 示例 |
+| tag | 对应版本 | 发布时间 |
 |---|---|---|
-| `datax_vYYYYMM` | 2023 年及更早的版本，以及 3.0.1 | `datax_v202309`、`datax_v202612` |
-| `v<版本>-<YYYYMMDD>` | 自下一个版本起 | `v3.0.2-20261215` |
+| `datax_v202205`、`datax_v202209`、`datax_v202210`、`datax_v202303`、`datax_v202306`、`datax_v202308`、`datax_v202309` | 3.0 | 2022-05 ~ 2023-09 |
+| `datax_v202612` | 3.0.1 | 2026-12-07 |
 
-新形式把对外版本号写进 tag，好处是「这条 tag 对应哪个版本」一看就知道，
-日期也精确到天（旧形式只到月）。历史 tag 保持不变，避免已有链接失效。
+本仓库最早的发布 tag 是 `datax_v202205`，再早的版本没有 tag。
 
-**版本号以 tag 为准**：`v<版本>-<YYYYMMDD>` 形式的 tag，workflow 直接取 tag 里的
-版本号并用 `-Ddatax.version` 覆盖构建，因此**发版不需要改任何代码**（不用改 pom、
-不用提 PR），只要打一个 tag。
+顺带说明：不存在叫 `3.0` 的 tag，也不存在 `3.0` 分支。要找 3.0 的代码，用 `master`，
+或者用任意一个 tag。`master` 是唯一的开发分支，历史特性分支都不保留。
 
-`datax_vYYYYMM` 形式的 tag 内没有版本号，workflow 会回退使用 `pom.xml` 的默认值；
-这种 tag 只保留给历史版本，新版本请使用上面的新形式。
+## 从 3.0.2 起，版本号写在 tag 里
 
-版本号在构建时注入到 `datax-core` 的 `LocalStrings.properties`，运行时由
-`bin/datax.py` 读出来打印。`pom.xml` 里的 `<datax.version>` 只是**本地构建的默认值**
-（当前为 `3.0`），不参与发版：
+| tag 形式 | 用在哪些版本 | 例子 |
+|---|---|---|
+| `datax_vYYYYMM` | 3.0.1 及更早 | `datax_v202309`、`datax_v202612`（就是 3.0.1） |
+| `v<版本>-<YYYYMMDD>` | 3.0.2 起 | `v3.0.2-20261208` |
+
+这样看一眼 tag 就知道是哪个版本，日期也精确到天了（老格式只到月）。
+老 tag 不改名，免得以前贴出去的链接失效。
+
+**版本号以 tag 为准。** 打包时 tag 里的版本号会被写进包里，所以发版不用改代码、
+不用提 PR，打个 tag 推上来就行。
+
+`pom.xml` 里的 `<datax.version>`（现在是 `3.0`）只在本地构建没指定版本时才用。
+想在本机构建出跟某个发布版一样的横幅，自己带参数：
 
 ```bash
-mvn -U clean package assembly:assembly -Dmaven.test.skip=true
-# 产物在 target/datax/datax/，横幅为 DATAX-OPENSOURCE-3.0
-
-# 想在本机构建出与某个发布版一致的横幅，显式传参
 mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -Dmaven.test.skip=true
 ```
 
-构建产物里的 `bin/datax.py` 支持直接查看版本号，便于脚本判断：
+有一点要留意：**直接 `git checkout` 某个 tag 再构建，横幅仍然是 `3.0`**，不会自动变成
+那个 tag 的版本，得自己带上 `-Ddatax.version`。老格式 tag 里没有版本号，补发时也只能
+退回 `3.0`，这种情况用手动触发并在 `version` 里填当时的版本号。
+
+## 怎么确认手上这份是哪个版本
 
 ```bash
-python target/datax/datax/bin/datax.py --version
+python {YOUR_DATAX_HOME}/bin/datax.py --version
 # DATAX-OPENSOURCE-3.0.2
 ```
 
-发版流程由 `.github/workflows/release.yml` 完成：
+## 发版（维护者用，普通用户可以跳过）
 
 ```bash
-git tag v3.0.2-20261208           # 版本号 + 发布日期
-git push origin v3.0.2-20261208  # 触发构建，产物上传到同名 Release
+git tag v3.0.2-20261208
+git push origin v3.0.2-20261208
+# CI 构建完成后，产物出现在这个 tag 对应的 Release 里，标题是「DataX 3.0.2」
 ```
 
-- 发布包（含全部插件依赖）从 [Releases](https://github.com/alibaba/DataX/releases) 下载 `datax.tar.gz`；
-  需要其它小版本时，切到对应 tag 自行构建：
+## 下载与自行构建
+
+- 发布包（含全部插件依赖）从 [Releases](https://github.com/alibaba/DataX/releases) 下载 `datax.tar.gz`。
+  同一个 Release 里还有 `datax.tar.gz.sha256`，可以用来校验下载有没有坏：
 
   ```bash
-  git fetch --tags
-  git checkout datax_v202309     # 任意 tag（历史版用 datax_vYYYYMM）
-  mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+  sha256sum -c datax.tar.gz.sha256
   ```
 
-- 各小版本的变更内容见下方 [重要版本更新说明](#重要版本更新说明)。
+- 自己构建得到的是**目录** `target/datax/datax/`，不会自动生成压缩包。要压缩包就自己打：
+
+  ```bash
+  mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+  cd target/datax && tar -czf ../datax.tar.gz datax
+  ```
+
+  构建时想指定版本号，加上 `-Ddatax.version=<版本>`。
+
+- 2023-09 及以前的版本变更记录见下方 [重要版本更新说明](#重要版本更新说明)；
+  之后版本的变更看各 Release 的说明。
 
 
 # Support Data Channels 
