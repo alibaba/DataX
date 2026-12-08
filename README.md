@@ -29,6 +29,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 ##### 请点击：[Quick Start](userGuid.md)
 
+从源码构建时推荐使用 JDK 8。在仓库根目录运行 `./mvnw`（Windows 用 `.\mvnw.cmd`），无需预装 Maven。
+Wrapper 首次运行会下载固定版本 Maven 3.9.9，校验后缓存在 `~/.m2/wrapper/dists/`。
+已安装 Maven 3.9.x 时，也可以用 `mvn` 执行相同的构建命令；不含 Wrapper 的历史 tag 仍使用 `mvn`。
+
 
 # Support Data Channels 
 

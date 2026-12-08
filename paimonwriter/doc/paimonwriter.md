@@ -253,12 +253,10 @@ A：当前版本按表结构（`paimonConfig.bucket` 指定的桶数）由主键
 **单元测试 `PaimonRowConverterTest`**（不需要容器）：覆盖类型转换边界——
 TIMESTAMP 墙钟语义、DECIMAL 精度溢出报错、INT 越界报错、VARCHAR 长度校验、列错位拦截。
 
-**集成测试 `PaimonWriterIntegrationTest`**（Testcontainers 拉起 MySQL 8.0）：
+**集成测试 `PaimonWriterIntegrationTest`**（Testcontainers 拉起 MySQL 8.0）：配置 JDK 8 后，在仓库根目录执行：
 
 ```bash
-export JAVA_HOME=~/app/java/jdk8u442-b06
-export PATH=$JAVA_HOME/bin:~/app/java/apache-maven-3.9.9/bin:$PATH
-mvn -pl paimonwriter test -Dtest=PaimonWriterIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false
+./mvnw -pl paimonwriter -am test -Dtest=PaimonWriterIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
 集成用例清单：

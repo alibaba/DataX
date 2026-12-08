@@ -161,10 +161,10 @@ public class SomeReader extends Reader {
 
 ### 打包发布
 
-`DataX`使用`assembly`打包，`assembly`的使用方法请咨询谷哥或者度娘。打包命令如下：
+`DataX` 使用 `assembly` 打包。在仓库根目录执行：
 
 ```bash
-mvn clean package -DskipTests assembly:assembly
+./mvnw clean package -DskipTests assembly:assembly
 ```
 
 `DataX`插件需要遵循统一的目录结构：

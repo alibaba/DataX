@@ -10,19 +10,19 @@ SelectdbWriter 通过调用selectdb api （/copy/upload），返回一个重定�
 
 1. 运行 init-env.sh
 
-2. 编译 selectdbwriter：
+2. 在 DataX 仓库根目录执行以下编译命令：
 
-i. 单独编译 selectdbwriter 插件:
+i. 单独编译 selectdbwriter 插件及其依赖模块：
 
-   ```text
-     mvn clean install -pl plugin-rdbms-util,selectdbwriter -DskipTests
+   ```sh
+   ./mvnw clean install -pl selectdbwriter -am -DskipTests
    ```
 
 
 ii.编译整个 DataX 项目:
 
-   ```text
-     mvn package assembly:assembly -Dmaven.test.skip=true
+   ```sh
+   ./mvnw package assembly:assembly -Dmaven.test.skip=true
    ```
 产出在 target/datax/datax/.
 hdfsreader, hdfswriter and oscarwriter 这三个插件需要额外的jar包。如果你并不需要这些插件，可以在 DataX/pom.xml 中删除这些插件的模块。
