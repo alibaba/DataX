@@ -231,6 +231,27 @@ jobs:
             exit 1
           fi
 
+          # 插件完整性：pom 里声明、且自带 assembly 描述符的模块，
+          # 必须在 package.xml 里有对应条目，否则会被静默漏掉。
+          # 历史上 iotdbreader / iotdbwriter / adbmysqlwriter / paimonwriter
+          # 就是这样漏掉的：能构建、有 plugin.json，但发行包里没有。
+          python3 - <<'PYEOF'
+          import os, re, sys
+          mods = re.findall(r'<module>([^<]+)</module>', open('pom.xml').read())
+          pkg = open('package.xml').read()
+          missing = []
+          for m in mods:
+              desc = os.path.join(m, 'src', 'main', 'assembly', 'package.xml')
+              if not os.path.isfile(desc):
+                  continue
+              if f'{m}/target/datax/' not in pkg:
+                  missing.append(m)
+          if missing:
+              print('::error::以下模块有 assembly 描述符但不在 package.xml 中，会被漏出发布包: ' + ', '.join(missing))
+              sys.exit(1)
+          print('plugin completeness: OK')
+          PYEOF
+
           # 分发包必须随附许可证
           for f in license.txt NOTICE; do
             if [ ! -f "$work/datax/$f" ]; then
