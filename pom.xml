@@ -90,15 +90,16 @@
         <maven-assembly-plugin-version>2.2-beta-5</maven-assembly-plugin-version>
 
         <!--
-            对外发布版本号，运行时由 bin/datax.py 打印成 "DataX (DATAX-OPENSOURCE-<版本>)"。
+            对外版本号，运行时由 bin/datax.py 打印成 "DataX (DATAX-OPENSOURCE-<版本>)"。
 
-            本地构建直接用这个值。正式发布时：
-            - 新风格 tag（v<版本>-<YYYYMMDD>）自带版本号，以 tag 为准，
-              但这里必须与 tag 一致，否则 release workflow 直接失败；
-            - 历史风格 tag（datax_vYYYYMM）内没有版本号，用这里的值。
-            所以每次正式发布前都要把这一行改成新的 3.0.x，详见 README「版本说明」。
+            **正式版本号来自 git tag，不需要改这里。** release workflow 从 tag
+            解析出 v<版本>-<YYYYMMDD> 中的版本，并用 -Ddatax.version 覆盖构建，
+            因此发版不产生任何代码改动。
+            这个值只作为「本地构建未指定版本」时的默认值，保持 3.0 不变。
+            想在本机构建出与某个发布版一致的横幅，显式传参即可：
+                mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -DskipTests
         -->
-        <datax.version>3.0.2</datax.version>
+        <datax.version>3.0</datax.version>
     </properties>
 
     <modules>

@@ -63,19 +63,21 @@ tag 有两种形式，历史版本不改名：
 日期也精确到天（旧形式只到月）。历史 tag 保持不变，避免已有链接失效。
 
 **版本号以 tag 为准**：`v<版本>-<YYYYMMDD>` 形式的 tag，workflow 直接取 tag 里的
-版本号，并要求 `pom.xml` 的 `<datax.version>` 与之一致，不一致会直接失败——
-这样可以避免「横幅写着 A、tag 和 Release 标题写着 B」这种漂移。
-`datax_vYYYYMM` 形式的 tag 内没有版本号，退回使用 pom 中的值。
+版本号并用 `-Ddatax.version` 覆盖构建，因此**发版不需要改任何代码**（不用改 pom、
+不用提 PR），只要打一个 tag。
 
-`x` 随每次发布递增。版本号来自根 `pom.xml` 的 `<datax.version>`，
-构建时注入到 `datax-core` 的 `LocalStrings.properties`，运行时由 `bin/datax.py`
-读出来打印。因此从源码构建出的横幅就是该值，与官方发布版一致：
+`datax_vYYYYMM` 形式的 tag 内没有版本号，workflow 会回退使用 `pom.xml` 的默认值；
+这种 tag 只保留给历史版本，新版本请使用上面的新形式。
+
+版本号在构建时注入到 `datax-core` 的 `LocalStrings.properties`，运行时由
+`bin/datax.py` 读出来打印。`pom.xml` 里的 `<datax.version>` 只是**本地构建的默认值**
+（当前为 `3.0`），不参与发版：
 
 ```bash
 mvn -U clean package assembly:assembly -Dmaven.test.skip=true
-# 产物在 target/datax/datax/
+# 产物在 target/datax/datax/，横幅为 DATAX-OPENSOURCE-3.0
 
-# 需要临时指定其它版本号时再显式覆盖
+# 想在本机构建出与某个发布版一致的横幅，显式传参
 mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -Dmaven.test.skip=true
 ```
 
@@ -86,9 +88,12 @@ python target/datax/datax/bin/datax.py --version
 # DATAX-OPENSOURCE-3.0.2
 ```
 
-发版流程由 `.github/workflows/release.yml` 完成：推一个版本 tag（新版本用
-`v<版本>-<YYYYMMDD>`）即在 GitHub 托管的 runner 上构建，并上传产物到同名 Release。
-发版前记得先把 `pom.xml` 的 `<datax.version>` 改成与 tag 一致的版本号。
+发版流程由 `.github/workflows/release.yml` 完成：
+
+```bash
+git tag v3.0.2-20261208           # 版本号 + 发布日期
+git push origin v3.0.2-20261208  # 触发构建，产物上传到同名 Release
+```
 
 - 发布包（含全部插件依赖）从 [Releases](https://github.com/alibaba/DataX/releases) 下载 `datax.tar.gz`；
   需要其它小版本时，切到对应 tag 自行构建：

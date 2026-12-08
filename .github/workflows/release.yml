@@ -9,9 +9,10 @@ name: Release
 #   2. 新风格（自下一个版本起）：v<版本>-<YYYYMMDD>
 #        例：v3.0.2-20261215
 #
-# 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 以它为准，
-# 并要求 pom 的 <datax.version> 与之一致（不一致直接失败，避免横幅与 tag 漂移）。
-# 历史风格的 tag 没有版本号可依，退回到 pom 的 <datax.version>。
+# 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 用它覆盖 -Ddatax.version
+# 构建，因此**发版不需要改任何代码**（不改 pom、不提 PR），只要打一个 tag。
+# pom 的 <datax.version> 只是本地构建的默认值，与 tag 不同时只打提示、不失败。
+# 历史风格的 tag 内没有版本号，回退使用 pom 的默认值。
 on:
   push:
     tags:
@@ -89,7 +90,8 @@ jobs:
             tag_date="${BASH_REMATCH[3]}"
             echo "tag 为新风格：版本 $tag_version，日期 $tag_date"
           elif [[ "$tag" =~ ^datax_v[0-9]{6}$ ]]; then
-            echo "tag 为历史风格：tag 内不含版本号，将使用 pom 中的值"
+            echo "tag 为历史风格：tag 内不含版本号，将回退使用 pom 的默认值"
+            echo "::warning::历史风格 tag 无法确定版本号，建议改用 v<版本>-<YYYYMMDD>，或用 workflow_dispatch 显式传 version"
           else
             echo "::error::无法识别的 tag 命名: $tag（应为 v<版本>-<YYYYMMDD> 或 datax_vYYYYMM）"
             exit 1
@@ -104,15 +106,14 @@ jobs:
             exit 1
           fi
 
-          # 版本号以 tag 为准；pom 必须与之一致，否则构建出的横幅会与 tag / Release 标题不符
+          # 版本号以 tag 为准，pom 里的值只是本地构建的默认值，不参与发版，
+          # 因此发版不需要改任何代码（避免每次发版都提 PR）。
+          # 若两者不同，只提示、不失败：构建时会用 -Ddatax.version 覆盖成 tag 的版本。
           if [ -n "$tag_version" ] && [ "$tag_version" != "$pom_version" ]; then
-            echo "::error::tag 中的版本($tag_version) 与 pom.xml 的 <datax.version>($pom_version) 不一致"
-            echo "::error::请先把 pom.xml 的 <datax.version> 改成 $tag_version 再发版"
-            exit 1
+            echo "::notice::pom 的 <datax.version>($pom_version) 与 tag 版本($tag_version) 不同，构建将以 tag 为准"
           fi
           if [ -n "${{ inputs.version }}" ] && [ -n "$tag_version" ] && [ "${{ inputs.version }}" != "$tag_version" ]; then
-            echo "::error::手动指定的版本(${{ inputs.version }}) 与 tag 中的版本($tag_version) 不一致"
-            exit 1
+            echo "::warning::手动指定的版本(${{ inputs.version }}) 与 tag 中的版本($tag_version) 不一致，将以手动指定为准"
           fi
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
