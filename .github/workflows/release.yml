@@ -175,12 +175,13 @@ jobs:
           du -sh --apparent-size .
           du -sh .
 
-      # 根 pom 的 maven-assembly-plugin 同时产出 target/datax.tar.gz 和
-      # target/datax/datax/ 目录。直接上传前者会超过 GitHub Release
-      # 单文件 2 GiB 的限制（实测 2.23 GiB），所以丢掉它，用去重后的目录重新打包。
+      # assembly 只产出 target/datax/datax/ 目录（package.xml 已去掉 tar.gz 格式，
+      # 避免先压一遍 2.3 GiB 再被删掉重压）。发布用的 tar.gz 在这里打：
+      # 必须在去重之后，否则体积 2.23 GiB 会超过 GitHub Release 单文件 2 GiB 上限。
       - name: Package tarball
         run: |
           set -euo pipefail
+          # 增量构建可能残留旧产物，先清掉
           rm -f target/datax.tar.gz
           # 注意工作目录：assembly 把发行目录放在 target/datax/datax，
           # 必须在 target/datax 下归档 datax，压缩包根才是 datax/。
@@ -230,16 +231,29 @@ jobs:
             exit 1
           fi
 
+          # 分发包必须随附许可证
+          for f in license.txt NOTICE; do
+            if [ ! -f "$work/datax/$f" ]; then
+              echo "::error::发行包缺少 $f"
+              exit 1
+            fi
+          done
+
+          # 版本号：用 --version 精确比对（单行输出，便于解析）
           expect="${{ steps.ver.outputs.version }}"
+          actual="$( cd "$work/datax" && python3 bin/datax.py --version 2>/dev/null || true )"
+          echo "version: ${actual:-<空>}"
+          if [ "$actual" != "DATAX-OPENSOURCE-$expect" ]; then
+            echo "::error::版本号不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${actual:-<空>}"
+            exit 1
+          fi
+
+          # 横幅同样要一致（用户第一眼看到的就是它）
           help_out="$( cd "$work/datax" && python3 bin/datax.py --help 2>&1 || true )"
           banner="$( printf '%s\n' "$help_out" | grep -m1 'DATAX-OPENSOURCE' || true )"
           echo "banner: ${banner:-<空>}"
-          if [ -z "$banner" ]; then
-            echo "::error::datax.py --help 没有输出版本横幅"
-            exit 1
-          fi
           if ! grep -qF "DATAX-OPENSOURCE-$expect" <<< "$banner"; then
-            echo "::error::横幅版本与发布版本不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${banner}"
+            echo "::error::横幅版本与发布版本不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${banner:-<空>}"
             exit 1
           fi
 

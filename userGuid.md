@@ -30,6 +30,9 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ```
     自检脚本：
     python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
+    
+    查看当前包版本：
+    python {YOUR_DATAX_HOME}/bin/datax.py --version
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
     (1)、下载DataX源码：

@@ -166,6 +166,13 @@ def getOptionParser():
     devEnvOptionGroup.add_option("--loglevel", metavar="<log level>", dest="loglevel", action="store",
                                  default="info", help="Set log level such as: debug, info, all etc.")
     parser.add_option_group(devEnvOptionGroup)
+
+    # 单独一组：只打印版本号就退出，不看 job 参数
+    versionOptionGroup = OptionGroup(parser, "Version Options")
+    versionOptionGroup.add_option("-V", "--version", dest="version", action="store_true",
+                                  default=False,
+                                  help="Print the DataX version and exit, e.g. DATAX-OPENSOURCE-3.0.1")
+    parser.add_option_group(versionOptionGroup)
     return parser
 
 
@@ -302,9 +309,16 @@ Copyright (C) 2010-2017, Alibaba Group. All Rights Reserved.
 
 
 if __name__ == "__main__":
-    printCopyright()
+    # --version 只输出裸版本号，方便脚本 `datax.py --version` 直接取用，
+    # 因此这个模式下不打印版权横幅；其余场景保持原样。
+    if not any(arg in ("-V", "--version") for arg in sys.argv[1:]):
+        printCopyright()
     parser = getOptionParser()
     options, args = parser.parse_args(sys.argv[1:])
+    if options.version:
+        # 只输出版本号本身，便于脚本解析
+        print(DATAX_VERSION)
+        sys.exit(RET_STATE['OK'])
     if options.reader is not None and options.writer is not None:
         generateJobConfigTemplate(options.reader, options.writer)
         sys.exit(RET_STATE['OK'])

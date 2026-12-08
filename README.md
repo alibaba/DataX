@@ -73,10 +73,17 @@ tag 有两种形式，历史版本不改名：
 
 ```bash
 mvn -U clean package assembly:assembly -Dmaven.test.skip=true
-# 输出形如：DataX (DATAX-OPENSOURCE-3.0.1), From Alibaba !
+# 产物在 target/datax/datax/
 
 # 需要临时指定其它版本号时再显式覆盖
 mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -Dmaven.test.skip=true
+```
+
+构建产物里的 `bin/datax.py` 支持直接查看版本号，便于脚本判断：
+
+```bash
+python target/datax/datax/bin/datax.py --version
+# DATAX-OPENSOURCE-3.0.1
 ```
 
 发版流程由 `.github/workflows/release.yml` 完成：推一个版本 tag（新版本用
