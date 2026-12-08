@@ -98,7 +98,7 @@
             - 历史风格 tag（datax_vYYYYMM）内没有版本号，用这里的值。
             所以每次正式发布前都要把这一行改成新的 3.0.x，详见 README「版本说明」。
         -->
-        <datax.version>3.0.1</datax.version>
+        <datax.version>3.0.2</datax.version>
     </properties>
 
     <modules>

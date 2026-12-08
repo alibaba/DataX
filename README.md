@@ -83,7 +83,7 @@ mvn -Ddatax.version=3.0.2 -U clean package assembly:assembly -Dmaven.test.skip=t
 
 ```bash
 python target/datax/datax/bin/datax.py --version
-# DATAX-OPENSOURCE-3.0.1
+# DATAX-OPENSOURCE-3.0.2
 ```
 
 发版流程由 `.github/workflows/release.yml` 完成：推一个版本 tag（新版本用
