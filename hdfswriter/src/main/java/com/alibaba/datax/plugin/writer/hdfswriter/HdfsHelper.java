@@ -26,6 +26,8 @@ import org.apache.hadoop.io.Text;
 import org.apache.hadoop.io.compress.CompressionCodec;
 import org.apache.hadoop.mapred.*;
 import org.apache.hadoop.security.UserGroupInformation;
+import org.apache.orc.CompressionKind;
+import org.apache.orc.OrcConf;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import parquet.hadoop.metadata.CompressionCodecName;
@@ -435,11 +437,13 @@ public  class HdfsHelper {
         OrcSerde orcSerde = new OrcSerde();
 
         FileOutputFormat outFormat = new OrcOutputFormat();
-        if(!"NONE".equalsIgnoreCase(compress) && null != compress ) {
-            Class<? extends CompressionCodec> codecClass = getCompressCodec(compress);
-            if (null != codecClass) {
-                outFormat.setOutputCompressorClass(conf, codecClass);
-            }
+        // OrcOutputFormat.getRecordWriter 不读取 setOutputCompressorClass 设置的
+        // mapreduce.output.fileoutputformat.compress/.codec 键，ORC 写入压缩实际由
+        // orc.compress 决定（未设置时回退 hive.exec.orc.default.compress，默认 ZLIB）。
+        // 未配置 compress 时不设置该键，沿用 Hive 默认压缩，与历史版本行为一致；
+        // 也不覆盖用户通过 hadoopConfig 自行设置的压缩参数。
+        if (null != compress) {
+            conf.set(OrcConf.COMPRESS.getAttribute(), orcCompressionKind(compress).name());
         }
         try {
             RecordWriter writer = outFormat.getRecordWriter(fileSystem, conf, fileName, Reporter.NULL);
@@ -458,6 +462,21 @@ public  class HdfsHelper {
             deleteDir(path.getParent());
             throw DataXException.asDataXException(HdfsWriterErrorCode.Write_FILE_IO_ERROR, e);
         }
+    }
+
+    /**
+     * 将 compress 配置映射为 ORC 文件的压缩类型，只接受 ORC 支持的 NONE/SNAPPY/ZLIB。
+     *
+     * <p>其余取值直接报错而不是静默忽略：ORC 写入路径不识别 Hadoop 的
+     * GzipCodec/BZip2Codec 等压缩类，配置了也不会生效。
+     */
+    static CompressionKind orcCompressionKind(String compress) {
+        String name = compress.trim().toUpperCase(Locale.ROOT);
+        if ("NONE".equals(name) || "SNAPPY".equals(name) || "ZLIB".equals(name)) {
+            return CompressionKind.valueOf(name);
+        }
+        throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
+                String.format("目前ORC FILE仅支持NONE、SNAPPY、ZLIB压缩, 不支持您配置的 compress 模式 : [%s]", compress));
     }
 
     public List<String> getColumnNames(List<Configuration> columns){

@@ -116,14 +116,14 @@ public class HdfsWriter extends Writer {
                     }
                 }
             }else if(fileType.equalsIgnoreCase("ORC")){
-                Set<String> orcSupportedCompress = Sets.newHashSet("NONE", "SNAPPY");
-                if(null == compress){
-                    this.writerSliceConfig.set(Key.COMPRESS, "NONE");
-                }else {
+                Set<String> orcSupportedCompress = Sets.newHashSet("NONE", "SNAPPY", "ZLIB");
+                // 未配置时保持 compress 为空，不能补写为 NONE：
+                // NONE 表示显式不压缩，而未配置时写入端沿用 Hive 默认压缩（ZLIB），两者行为不同。
+                if(null != compress){
                     compress = compress.toUpperCase().trim();
                     if(!orcSupportedCompress.contains(compress)){
                         throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
-                                String.format("目前ORC FILE仅支持SNAPPY压缩, 不支持您配置的 compress 模式 : [%s]",
+                                String.format("目前ORC FILE仅支持NONE、SNAPPY、ZLIB压缩, 不支持您配置的 compress 模式 : [%s]",
                                         compress));
                     }
                 }
