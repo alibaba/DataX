@@ -50,6 +50,12 @@
             <artifactId>guava</artifactId>
             <version>16.0.1</version>
         </dependency>
+        <!-- 单元测试：mock MongoClient/MongoDatabase 的命令响应（版本由根 pom 统一管理） -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
         <!-- Stage-2 集成测试：Testcontainers 拉起真实 MongoDB（版本统一由根 pom 管理） -->
         <dependency>
             <groupId>org.testcontainers</groupId>

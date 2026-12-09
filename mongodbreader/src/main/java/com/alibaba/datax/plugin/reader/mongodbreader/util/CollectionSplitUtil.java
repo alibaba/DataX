@@ -119,8 +119,16 @@ public class CollectionSplitUtil {
                 .append("force", true));
         } catch (MongoCommandException e) {
             if (e.getErrorCode() == KeyConstant.MONGO_UNAUTHORIZED_ERR_CODE ||
-                e.getErrorCode() == KeyConstant.MONGO_ILLEGALOP_ERR_CODE) {
+                e.getErrorCode() == KeyConstant.MONGO_ILLEGALOP_ERR_CODE ||
+                e.getErrorCode() == KeyConstant.MONGO_COMMAND_NOT_FOUND_ERR_CODE) {
+                // 13/20：无权限；59：服务端未实现 splitVector（部分 MongoDB 兼容服务）。
+                // 都退化为不依赖 splitVector 的 $sample 切分。
+                LOG.warn("splitVector is unavailable (error code {}: {}), fallback to $sample split",
+                    e.getErrorCode(), e.getErrorMessage());
                 supportSplitVector = false;
+            } else {
+                // 其他错误码不能吞掉，直接抛出，避免掩盖真实故障
+                throw e;
             }
         }
 
@@ -155,7 +163,7 @@ public class CollectionSplitUtil {
                 }
             }
         } else {
-            // 无 splitVector 权限时，用 $sample 随机抽样得到切分点。
+            // splitVector 不可用（无权限或服务端未实现）时，用 $sample 随机抽样得到切分点。
             // 不能沿用 skip 分页：驱动 FindIterable#skip 只接受 int，文档数超过
             // Integer.MAX_VALUE 时无法表达偏移量，且深分页本身代价极高。
             sampleSplitPoints(database, collName, adviceNumber, query, isObjectId, splitPoints);
