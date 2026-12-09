@@ -129,7 +129,12 @@ jobs:
           cache: maven
           cache-dependency-path: '**/pom.xml'
 
-      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试。
+      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试执行。
+      # 只能用 -DskipTests（跳过执行，仍编译测试代码）：common 在
+      # process-test-classes 阶段产出 test-jar，mysqlreader/mysqlwriter/
+      # postgresqlreader/postgresqlwriter/ftpreader/ftpwriter 的 test 依赖
+      # 要解析它。-Dmaven.test.skip=true 会连测试编译和 test-jar 一起跳过，
+      # 这些模块即使不跑测试也会依赖解析失败（3.0.3 首次发版即因此失败）。
       # 根 pom 是 <packaging>pom</packaging>，只在子模块里声明了
       # maven-assembly-plugin，所以 `package` 不会给聚合 POM 产出 tar.gz，
       # 必须显式再跑一次 assembly:assembly —— 这与 README / userGuid.md
@@ -147,9 +152,9 @@ jobs:
             echo "Tag has no Maven Wrapper; using the runner's Maven."
             maven=mvn
           fi
-          "$maven" -B -DskipTests -Dmaven.test.skip=true \
+          "$maven" -B -DskipTests \
               -Ddatax.version="${{ steps.ver.outputs.version }}" package
-          "$maven" -B -DskipTests -Dmaven.test.skip=true \
+          "$maven" -B -DskipTests \
               -Ddatax.version="${{ steps.ver.outputs.version }}" assembly:assembly
 
       # 把每个插件 libs 下重复的 jar 收敛成一份，再用硬链接铺回原位。

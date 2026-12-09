@@ -50,14 +50,18 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     (2)、在源码仓库根目录打包（Linux）：
 
     ```sh
-    ./mvnw -U clean package assembly:assembly -Dmaven.test.skip=true
+    ./mvnw -U clean package assembly:assembly -DskipTests
     ```
 
     Windows（CMD 或 PowerShell）：
 
     ```bat
-    .\mvnw.cmd -U clean package assembly:assembly -Dmaven.test.skip=true
+    .\mvnw.cmd -U clean package assembly:assembly -DskipTests
     ```
+
+    注意不要用 `-Dmaven.test.skip=true` 代替 `-DskipTests`：前者连测试代码编译和
+    common 模块 test-jar 的产出一起跳过，而 mysql/postgresql/ftp 等插件的 test
+    依赖需要解析该 test-jar，会报 `Could not find artifact ... datax-common:jar:tests`。
 
     如果检出的是不含 Wrapper 的旧 tag（例如 `datax_v202309`），请使用本机的 `mvn`，并参考该 tag 的构建说明。
     
