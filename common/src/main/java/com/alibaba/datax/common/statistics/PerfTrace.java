@@ -82,6 +82,17 @@ public class PerfTrace {
         return instance;
     }
 
+    /**
+     * 重置单例，供同一 JVM 内串行运行多个 job（job.content 多元素）时在每个 job 开始前调用，
+     * 避免上一个 job 的 perf 记录累加进下一个 job 的汇总。
+     * 调用方必须保证上一个 job 的所有线程已经结束。
+     */
+    public static void reset() {
+        synchronized (lock) {
+            instance = null;
+        }
+    }
+
     private PerfTrace(boolean isJob, long jobId, int taskGroupId, boolean enable) {
         try {
             this.perfTraceId = isJob ? "job_" + jobId : String.format("taskGroup_%s_%s", jobId, taskGroupId);

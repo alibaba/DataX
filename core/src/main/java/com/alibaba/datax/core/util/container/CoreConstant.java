@@ -98,6 +98,12 @@ public class CoreConstant {
 
 	public static final String DATAX_JOB_SETTING_ERRORLIMIT = "job.setting.errorLimit";
 
+	/**
+	 * job.content 为多元素（多对 reader->writer 串行运行）时，某个 content 失败后是否继续运行后续 content。
+	 * 缺省 false：第一个失败即终止，与单 job 语义一致。
+	 */
+	public static final String DATAX_JOB_SETTING_MULTIJOB_CONTINUEONERROR = "job.setting.multiJobContinueOnError";
+
     public static final String DATAX_JOB_SETTING_ERRORLIMIT_RECORD = "job.setting.errorLimit.record";
 
     public static final String DATAX_JOB_SETTING_ERRORLIMIT_PERCENT = "job.setting.errorLimit.percentage";
