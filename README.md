@@ -24,8 +24,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 # Quick Start
 
-##### Download：[Releases](https://github.com/alibaba/DataX/releases) 页面下载最新 `datax.tar.gz`
+##### Download：[Releases](https://github.com/alibaba/DataX/releases) 页面下载最新发行包
 
+- `datax.tar.gz`（完整版，~850 MB）：含全部插件的所有依赖，解压即用，适合离线/内网环境。
+- `datax-lite.tar.gz`（轻量版，~33 MB）：只含 DataX 自身代码与启动器，插件的第三方依赖在首次运行该插件时由 `mvnw` 自动按插件下载。适合只用个别插件、且能访问 Maven 镜像的环境。详见 [Quick Start](userGuid.md)。
 
 ##### 请点击：[Quick Start](userGuid.md)
 
