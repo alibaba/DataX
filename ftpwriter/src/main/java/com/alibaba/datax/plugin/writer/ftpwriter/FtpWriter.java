@@ -4,6 +4,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.common.util.RetryUtil;
 import com.alibaba.datax.plugin.unstructuredstorage.writer.UnstructuredStorageWriterUtil;
 import com.alibaba.datax.plugin.writer.ftpwriter.util.Constant;
@@ -45,6 +46,7 @@ public class FtpWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = this.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "ftp", "writer");
             this.validateParameter();
             UnstructuredStorageWriterUtil
                     .validateParameter(this.writerSliceConfig);
@@ -244,6 +246,7 @@ public class FtpWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = this.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "ftp", "writer");
             this.path = this.writerSliceConfig.getString(Key.PATH);
             this.fileName = this.writerSliceConfig
                     .getString(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_NAME);

@@ -314,6 +314,18 @@ boolean captureRawRecord = true;
 ```
 
 
+* **driverVersion**
+
+	* 描述：指定本次作业 SFTP 连接（protocol 为 sftp 时）使用的 jsch 版本。FtpReader 发布包在插件 `ext_libs/` 目录下携带多个版本（文件名形如 `jsch-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。内置版本：
+		* `2.28.9`（默认，com.github.mwiede 维护分支）：支持 rsa-sha2、curve25519、AES-GCM 等新算法，可连接 OpenSSH 8.8+ 等禁用了 ssh-rsa/SHA-1 的新服务器；
+		* `0.1.54`、`0.1.55`（com.jcraft 原版）：适用于只支持 ssh-rsa、diffie-hellman-group1-sha1 等老算法的老 SSH 服务器。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `2.28.9`） <br />
+
+	> 版本选择优先级：`driverVersion` > `defaultDriverVersion`。新版默认禁用了 SHA-1 系老算法，连老服务器若报 `Algorithm negotiation fail`，可配 `"driverVersion": "0.1.55"` 回退原版 jsch。如需使用发布包未携带的版本，可自行将 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 ### 3.3 类型转换
 
 远程FTP文件本身不提供数据类型，该类型是DataX FtpReader定义：
