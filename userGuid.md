@@ -44,7 +44,15 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
     Releases 页面同时提供轻量版 `datax-lite.tar.gz`（~33 MB，完整版 ~850 MB）。
     它只打包 DataX 自身代码、启动器与 Maven Wrapper，**不打包插件的第三方依赖 jar**。
-    第一次运行用到某个插件的作业时，`bin/datax.py` 会在启动 JVM 前自动调用 `mvnw`，
+
+    **用法与完整版完全相同，解压后直接跑作业即可，不需要任何额外步骤：**
+
+    ``` shell
+    $ cd  {YOUR_DATAX_HOME}/bin
+    $ python datax.py {YOUR_JOB.json}
+    ```
+
+    第一次运行用到某个插件时，`bin/datax.py` 会在启动 JVM 前自动调用 `mvnw`，
     按【插件粒度】把该插件需要的依赖下载到 `plugin/<reader|writer>/<插件>/libs/`
     （多版本驱动候选下载到 `ext_libs/`）。下载过的插件再次运行不再下载。
 
@@ -70,7 +78,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     - stream→stream 自检作业不含第三方依赖，轻量版下完全离线即可跑通。
     - 升级 DataX 版本后依赖清单变化会自动重新下载；同一机器多个作业并发时只有一个进程下载，其余等待。
     - 下载只新增文件，不会删除你手动放进 `libs/` 的 jar。
-    - 想不跑作业就预先下载依赖，用 `--warmup`（在 `{YOUR_DATAX_HOME}` 下）：
+    - （可选，不是必须步骤）不想在跑作业时等下载，可提前用 `--warmup` 预下载；
+      不执行它，作业也会在首次用到插件时自动下载：
 
       ``` shell
       $ python bin/datax.py --warmup mysqlreader,mysqlwriter   # 指定插件（逗号分隔）
@@ -78,7 +87,6 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
       ```
 
       `--warmup` 逐个插件下载并汇总成功/跳过/失败；零第三方依赖的插件（如 streamreader）自动跳过。
-      其底层等价于对单个插件执行 `./mvnw -B -f plugin/reader/mysqlreader/deps-pom.xml generate-resources`。
 
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
