@@ -55,6 +55,7 @@ public class ConfigurationTest {
     @AfterEach
     public void tearDown() {
         System.clearProperty("dataxTestConfigVariable");
+        System.clearProperty("dataxTestConfigVariable.db.name");
     }
 
     @Test
@@ -192,6 +193,21 @@ public class ConfigurationTest {
         // 未定义的变量保持原样，便于用户排查
         assertEquals("${dataxTestConfigVariableUndefined}",
                 Configuration.from("{\"v\": \"${dataxTestConfigVariableUndefined}\"}").getString("v"));
+    }
+
+    @Test
+    @DisplayName("Configuration.from 支持带点号的变量占位符，未定义时保持原样")
+    public void testFromDottedVariable() {
+        System.setProperty("dataxTestConfigVariable.db.name", "orders");
+        assertEquals("orders",
+                Configuration.from("{\"v\": \"${dataxTestConfigVariable.db.name}\"}").getString("v"));
+        assertEquals("orders",
+                Configuration.from("{\"v\": \"$dataxTestConfigVariable.db.name\"}").getString("v"));
+        assertEquals("jdbc:mysql://h:3306/orders",
+                Configuration.from("{\"v\": \"jdbc:mysql://h:3306/${dataxTestConfigVariable.db.name}\"}")
+                        .getString("v"));
+        assertEquals("${dataxTestConfigVariable.db.nameUndefined}",
+                Configuration.from("{\"v\": \"${dataxTestConfigVariable.db.nameUndefined}\"}").getString("v"));
     }
 
     @Test

@@ -15,6 +15,11 @@ public class StrUtilTest {
     @AfterEach
     public void tearDown() {
         System.clearProperty("dataxTestStrUtil");
+        System.clearProperty("dataxTestStrUtil.db");
+        System.clearProperty("dataxTestStrUtil.db.name");
+        System.clearProperty("dataxTestStrUtil.a_b.c_9");
+        System.clearProperty("dataxTestStrUtil.blank");
+        System.clearProperty("dataxTestStrUtil.literal");
     }
 
     @Test
@@ -40,6 +45,83 @@ public class StrUtilTest {
 
         String unknown = "${dataxTestStrUtilUndefined}";
         assertEquals(unknown, StrUtil.replaceVariable(unknown));
+    }
+
+    @Test
+    @DisplayName("带点号的变量名在 ${x} 与 $x 两种写法下都能整体替换")
+    public void testReplaceVariableDottedName() {
+        System.setProperty("dataxTestStrUtil.db.name", "orders");
+        assertEquals("orders", StrUtil.replaceVariable("${dataxTestStrUtil.db.name}"));
+        assertEquals("orders", StrUtil.replaceVariable("$dataxTestStrUtil.db.name"));
+        assertEquals("jdbc:mysql://h:3306/orders",
+                StrUtil.replaceVariable("jdbc:mysql://h:3306/${dataxTestStrUtil.db.name}"));
+        // 同一段文本里多次出现同一占位符
+        assertEquals("orders/orders",
+                StrUtil.replaceVariable("${dataxTestStrUtil.db.name}/$dataxTestStrUtil.db.name"));
+    }
+
+    @Test
+    @DisplayName("点号、下划线、数字混合的变量名可替换")
+    public void testReplaceVariableUnderscoreAndDigits() {
+        System.setProperty("dataxTestStrUtil.a_b.c_9", "mixed");
+        assertEquals("mixed", StrUtil.replaceVariable("${dataxTestStrUtil.a_b.c_9}"));
+        assertEquals("mixed", StrUtil.replaceVariable("$dataxTestStrUtil.a_b.c_9"));
+    }
+
+    @Test
+    @DisplayName("带点变量未定义时两种写法都保持原样，即使短名前缀属性存在")
+    public void testReplaceVariableDottedNameUndefined() {
+        String braced = "${dataxTestStrUtil.db.name}";
+        String bare = "$dataxTestStrUtil.db.name";
+        assertEquals(braced, StrUtil.replaceVariable(braced));
+        assertEquals(bare, StrUtil.replaceVariable(bare));
+
+        // 只定义了短名属性时，不能截断带点占位符去查短名，必须整体保持原样
+        System.setProperty("dataxTestStrUtil.db", "SHORT");
+        assertEquals(braced, StrUtil.replaceVariable(braced));
+        assertEquals(bare, StrUtil.replaceVariable(bare));
+        assertEquals("SHORT-" + braced,
+                StrUtil.replaceVariable("${dataxTestStrUtil.db}-" + braced));
+    }
+
+    @Test
+    @DisplayName("短占位符与以其为前缀的长占位符共存时各自独立替换")
+    public void testReplaceVariablePrefixCollision() {
+        System.setProperty("dataxTestStrUtil.db", "SHORT");
+        System.setProperty("dataxTestStrUtil.db.name", "orders");
+        assertEquals("SHORT and orders",
+                StrUtil.replaceVariable("$dataxTestStrUtil.db and $dataxTestStrUtil.db.name"));
+        assertEquals("orders and SHORT",
+                StrUtil.replaceVariable("${dataxTestStrUtil.db.name} and ${dataxTestStrUtil.db}"));
+    }
+
+    @Test
+    @DisplayName("裸写法后紧跟句点时，句点不被并入变量名")
+    public void testReplaceVariableBareNameFollowedByDot() {
+        System.setProperty("dataxTestStrUtil.db", "SHORT");
+        assertEquals("cost SHORT.", StrUtil.replaceVariable("cost $dataxTestStrUtil.db."));
+        // 双点号不是合法分隔，只替换第一段
+        assertEquals("SHORT..name", StrUtil.replaceVariable("$dataxTestStrUtil.db..name"));
+    }
+
+    @Test
+    @DisplayName("属性值中的 $ 与 \\ 按字面输出，不被再次解释")
+    public void testReplaceVariableValueIsLiteral() {
+        System.setProperty("dataxTestStrUtil.literal", "$dataxTestStrUtil.db\\path");
+        System.setProperty("dataxTestStrUtil.db", "SHORT");
+        assertEquals("$dataxTestStrUtil.db\\path",
+                StrUtil.replaceVariable("${dataxTestStrUtil.literal}"));
+    }
+
+    @Test
+    @DisplayName("属性值为空白时视同未定义，占位符保持原样")
+    public void testReplaceVariableBlankValueKeepsPlaceholder() {
+        System.setProperty("dataxTestStrUtil.blank", "   ");
+        assertEquals("${dataxTestStrUtil.blank}",
+                StrUtil.replaceVariable("${dataxTestStrUtil.blank}"));
+        System.setProperty("dataxTestStrUtil.blank", "");
+        assertEquals("$dataxTestStrUtil.blank",
+                StrUtil.replaceVariable("$dataxTestStrUtil.blank"));
     }
 
     @Test
