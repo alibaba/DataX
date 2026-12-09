@@ -95,6 +95,49 @@ public enum DataBaseType {
         return names;
     }
 
+    /**
+     * SQL Server 系 jdbcUrl 用<b>分号</b>分隔属性（{@code jdbc:sqlserver://host[\instance][:port];k=v;k=v}），
+     * 与 mysql 的 {@code ?/&} 语法不同，故单独实现。口径与 {@link #appendMissingProperties} 一致：
+     * 只比较属性名、大小写不敏感、值为空或裸键也算已配置，用户写过的一律让位。
+     */
+    private static String appendMissingSemicolonProperties(String jdbc, String suffix) {
+        Set<String> configured = configuredSemicolonPropertyNames(jdbc);
+        StringBuilder missing = new StringBuilder();
+        for (String property : suffix.split(";")) {
+            String name = property.substring(0, property.indexOf('='));
+            if (configured.contains(name.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            if (missing.length() > 0) {
+                missing.append(';');
+            }
+            missing.append(property);
+        }
+        if (missing.length() == 0) {
+            return jdbc;
+        }
+        return jdbc + (jdbc.endsWith(";") ? "" : ";") + missing;
+    }
+
+    /**
+     * 取 SQL Server jdbcUrl 中第一个 {@code ;} 之后、用户已经写下的属性名集合（小写）。
+     */
+    private static Set<String> configuredSemicolonPropertyNames(String jdbc) {
+        int propStart = jdbc.indexOf(';');
+        if (propStart < 0 || propStart == jdbc.length() - 1) {
+            return Collections.emptySet();
+        }
+        Set<String> names = new HashSet<String>();
+        for (String segment : jdbc.substring(propStart + 1).split(";")) {
+            int valueStart = segment.indexOf('=');
+            String name = (valueStart < 0 ? segment : segment.substring(0, valueStart)).trim();
+            if (!name.isEmpty()) {
+                names.add(name.toLowerCase(Locale.ROOT));
+            }
+        }
+        return names;
+    }
+
     public String appendJDBCSuffixForReader(String jdbc) {
         String result = jdbc;
         String suffix = null;
@@ -109,6 +152,10 @@ public enum DataBaseType {
             case YashanDB:
                 break;
             case SQLServer:
+                // mssql-jdbc 10.2+ 默认 encrypt=true，老服务器（未配 TLS 证书）会握手失败；
+                // 默认补 encrypt=false 保留历史行为，用户已在 jdbcUrl 写 encrypt 则让位。
+                suffix = "encrypt=false";
+                result = appendMissingSemicolonProperties(jdbc, suffix);
                 break;
             case DB2:
                 break;
@@ -157,6 +204,9 @@ public enum DataBaseType {
             case YashanDB:
                 break;
             case SQLServer:
+                // 同 reader：默认补 encrypt=false 兼容 mssql-jdbc 10.2+ 的默认加密，用户已配置则让位。
+                suffix = "encrypt=false";
+                result = appendMissingSemicolonProperties(jdbc, suffix);
                 break;
             case DB2:
                 break;

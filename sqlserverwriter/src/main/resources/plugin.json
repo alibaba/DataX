@@ -2,5 +2,6 @@
     "name": "sqlserverwriter",
     "class": "com.alibaba.datax.plugin.writer.sqlserverwriter.SqlServerWriter",
     "description": "useScene: prod. mechanism: Jdbc connection using the database, execute insert sql. warn: The more you know about the database, the less problems you encounter.",
-    "developer": "alibaba"
+    "developer": "alibaba",
+    "defaultDriverVersion": "12.10.2"
 }

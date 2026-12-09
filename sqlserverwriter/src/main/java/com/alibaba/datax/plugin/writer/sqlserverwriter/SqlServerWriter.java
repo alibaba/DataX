@@ -8,6 +8,7 @@ import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.datax.plugin.rdbms.writer.Key;
+import com.alibaba.datax.common.util.DriverLoader;
 
 import java.util.List;
 
@@ -21,6 +22,7 @@ public class SqlServerWriter extends Writer {
         @Override
         public void init() {
             this.originalConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.originalConfig, "sqlserver", "writer");
 
             // warn：not like mysql, sqlserver only support insert mode
             String writeMode = this.originalConfig.getString(Key.WRITE_MODE);
@@ -67,6 +69,7 @@ public class SqlServerWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "sqlserver", "writer");
             this.commonRdbmsWriterTask = new CommonRdbmsWriter.Task(
                     DATABASE_TYPE);
             this.commonRdbmsWriterTask.init(this.writerSliceConfig);

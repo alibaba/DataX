@@ -185,6 +185,76 @@ public class DataBaseTypeJdbcSuffixTest {
         assertEquals(url, DataBaseType.YashanDB.appendJDBCSuffixForWriter(url));
     }
 
+    // ── SQL Server：分号语法 + 默认 encrypt=false 让位 ──────────────────
+
+    private static final String MSSQL_PLAIN = "jdbc:sqlserver://127.0.0.1:1433";
+
+    @Test
+    public void sqlServerReaderAppendsEncryptFalse() {
+        assertEquals(MSSQL_PLAIN + ";encrypt=false",
+                DataBaseType.SQLServer.appendJDBCSuffixForReader(MSSQL_PLAIN));
+    }
+
+    @Test
+    public void sqlServerWriterAppendsEncryptFalse() {
+        assertEquals(MSSQL_PLAIN + ";encrypt=false",
+                DataBaseType.SQLServer.appendJDBCSuffixForWriter(MSSQL_PLAIN));
+    }
+
+    @Test
+    public void sqlServerWithDatabaseNameStillAppends() {
+        String url = MSSQL_PLAIN + ";databaseName=mydb";
+        assertEquals(url + ";encrypt=false", DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+        assertEquals(url + ";encrypt=false", DataBaseType.SQLServer.appendJDBCSuffixForWriter(url));
+    }
+
+    @Test
+    public void sqlServerUserEncryptWins() {
+        for (String enc : new String[] { "encrypt=true", "encrypt=strict", "Encrypt=TRUE", "ENCRYPT=false" }) {
+            String url = MSSQL_PLAIN + ";databaseName=mydb;" + enc;
+            assertEquals("enc=" + enc, url, DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+            assertEquals("enc=" + enc, url, DataBaseType.SQLServer.appendJDBCSuffixForWriter(url));
+        }
+    }
+
+    @Test
+    public void sqlServerEncryptNameMatchIsCaseInsensitive() {
+        String url = MSSQL_PLAIN + ";Encrypt=true";
+        String actual = DataBaseType.SQLServer.appendJDBCSuffixForReader(url);
+        assertEquals(url, actual);
+        assertFalse(actual.contains("encrypt=false"));
+    }
+
+    @Test
+    public void sqlServerEmptyEncryptValueCountsAsConfigured() {
+        String url = MSSQL_PLAIN + ";encrypt=";
+        assertEquals(url, DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+    }
+
+    @Test
+    public void sqlServerBareEncryptCountsAsConfigured() {
+        String url = MSSQL_PLAIN + ";encrypt";
+        assertEquals(url, DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+    }
+
+    @Test
+    public void sqlServerSimilarNamesAreNotTreatedAsConfigured() {
+        String url = MSSQL_PLAIN + ";encryptX=true;myEncrypt=1";
+        assertEquals(url + ";encrypt=false", DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+    }
+
+    @Test
+    public void sqlServerTrailingSemicolonNoDouble() {
+        String url = MSSQL_PLAIN + ";databaseName=mydb;";
+        assertEquals(url + "encrypt=false", DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+    }
+
+    @Test
+    public void sqlServerUserEncryptInMiddleHonoured() {
+        String url = MSSQL_PLAIN + ";databaseName=mydb;encrypt=strict;trustServerCertificate=true";
+        assertEquals(url, DataBaseType.SQLServer.appendJDBCSuffixForReader(url));
+    }
+
     private static int countOccurrences(String text, String token) {
         int count = 0;
         int idx = text.indexOf(token);
