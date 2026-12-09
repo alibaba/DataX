@@ -21,6 +21,16 @@ public class KeyConstant {
      */
     public static final String MONGO_ADDRESS = "address";
     /**
+     * mongodb 连接串（可选）。配置后优先于 address/userName/password/database 的拼接，
+     * 形如 mongodb://user:{{PASSWORD_kxqjyfut}}@host1:27017,host2:27017/admin?replicaSet=rs0
+     */
+    public static final String MONGO_URI = "uri";
+    /**
+     * mongodb 连接参数（可选，map），合并进连接串的查询参数并覆盖同名参数，
+     * 形如 {"readPreference": "secondaryPreferred", "readPreferenceTags": "dc:ny"}
+     */
+    public static final String MONGO_OPTION = "option";
+    /**
      * mongodb 的用户名
      */
     public static final String MONGO_USER_NAME = "userName";
