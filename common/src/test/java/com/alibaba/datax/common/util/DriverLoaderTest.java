@@ -127,14 +127,13 @@ public class DriverLoaderTest {
     }
 
     @Test
-    @DisplayName("ext_libs 缺失抛 DRIVER_LOAD_ERROR")
-    public void missingExtLibsDirThrows() throws Exception {
+    @DisplayName("ext_libs 缺失时优雅跳过（不抛错，回退 classpath 驱动）")
+    public void missingExtLibsDirSkipsGracefully() throws Exception {
         writePluginJson("1.0");
         Assertions.assertTrue(deleteRecursively(extLibs));
 
-        DataXException ex = Assertions.assertThrows(DataXException.class,
+        Assertions.assertDoesNotThrow(
                 () -> DriverLoader.loadDriver(Configuration.from("{\"driverVersion\":\"1.0\"}"), "fake", "reader"));
-        Assertions.assertEquals(CommonErrorCode.DRIVER_LOAD_ERROR.getCode(), ex.getErrorCode().getCode());
     }
 
     @Test

@@ -72,6 +72,15 @@ public class DriverLoader {
 
     public static void loadDriver(Configuration jobConfiguration, String plugin, PluginType type) {
         String pluginPath = getPluginPath(plugin, type);
+        File extLibs = new File(pluginPath, EXT_LIBS_DIR);
+        if (!extLibs.exists() || !extLibs.isDirectory()) {
+            // ext_libs 缺失时优雅跳过（在读 plugin.json 之前）：依赖应由使用方自行置于 classpath
+            // （如 libs/ 或测试 classpath）。这使本特性对未提供 ext_libs 的调用方（单元测试、旧插件布局）非破坏性。
+            LOG.debug("ext_libs not found at {}, skip driver version selection (fallback to classpath driver)",
+                    extLibs.getAbsolutePath());
+            return;
+        }
+
         Configuration pluginConfig = Configuration.from(new File(pluginPath, "plugin.json"));
         // 兼容 plugin.json 按 reader/writer 嵌套的写法；开源版多为平铺，nested 为 null 时保持平铺。
         Configuration nested = pluginConfig.getConfiguration(type.toString());
@@ -80,13 +89,6 @@ public class DriverLoader {
         }
 
         String driverVersion = resolveDriverVersion(jobConfiguration, pluginConfig);
-
-        File extLibs = new File(pluginPath, EXT_LIBS_DIR);
-        if (!extLibs.exists() || !extLibs.isDirectory()) {
-            throw DataXException.asDataXException(CommonErrorCode.DRIVER_LOAD_ERROR,
-                    String.format("依赖目录 %s 不存在或不是目录，无法加载版本 [%s]。",
-                            extLibs.getAbsolutePath(), driverVersion));
-        }
 
         File matched = matchEntry(extLibs, driverVersion);
         if (matched == null) {
