@@ -6,6 +6,7 @@ import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.datax.plugin.rdbms.writer.Key;
 
@@ -26,6 +27,7 @@ public class OracleWriter extends Writer {
         @Override
 		public void init() {
 			this.originalConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.originalConfig, "oracle", "writer");
 
 			// warn：not like mysql, oracle only support insert mode, don't use
 			String writeMode = this.originalConfig.getString(Key.WRITE_MODE);
@@ -75,6 +77,7 @@ public class OracleWriter extends Writer {
 		@Override
 		public void init() {
 			this.writerSliceConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.writerSliceConfig, "oracle", "writer");
 			this.commonRdbmsWriterTask = new CommonRdbmsWriter.Task(DATABASE_TYPE);
 			this.commonRdbmsWriterTask.init(this.writerSliceConfig);
 		}

@@ -201,6 +201,16 @@ MysqlWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 	* 默认值：2048 <br />
 
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 MySQL 驱动版本。MysqlWriter 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `mysql-connector-java-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `8.0.33`、`8.4.0`、`5.1.49`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `5.1.49`） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 ### 3.3 类型转换
 
 类似 MysqlReader ，目前 MysqlWriter 支持大部分 Mysql 类型，但也存在部分个别类型没有支持的情况，请注意检查你的类型。

@@ -49,6 +49,9 @@
   			<groupId>org.postgresql</groupId>
   			<artifactId>postgresql</artifactId>
   			<version>42.3.3</version>
+            <!-- 驱动不再打进 libs：多版本由下方 maven-dependency-plugin 构建期拉取到
+                 target/ext_libs，经 assembly 以 .candidate 后缀发布，运行时由 DriverLoader 选用。 -->
+            <scope>provided</scope>
 		</dependency>
 
         <!-- PostGIS geometry/geography 列读取时将 EWKB 转换为 EWKT 文本；驱动沿用本模块声明的版本 -->
@@ -90,6 +93,15 @@
             <artifactId>mockito-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+
+        <!-- 驱动版本集成测试：共享 helper（test-jar）；多版本驱动由 dependency:copy 产出到 target/ext_libs -->
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>plugin-rdbms-util</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -102,6 +114,39 @@
                     <target>${jdk-version}</target>
                     <encoding>${project-sourceEncoding}</encoding>
                 </configuration>
+            </plugin>
+            <!-- 构建期拉取多版本 PG 驱动到 target/ext_libs（git 零 jar），.candidate 后缀避开 JarLoader 全量扫描 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.7.0</version>
+                <executions>
+                    <execution>
+                        <id>copy-driver-candidates</id>
+                        <phase>process-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/ext_libs</outputDirectory>
+                            <stripVersion>false</stripVersion>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>org.postgresql</groupId>
+                                    <artifactId>postgresql</artifactId>
+                                    <version>42.3.3</version>
+                                    <destFileName>postgresql-42.3.3.jar.candidate</destFileName>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>org.postgresql</groupId>
+                                    <artifactId>postgresql</artifactId>
+                                    <version>42.7.12</version>
+                                    <destFileName>postgresql-42.7.12.jar.candidate</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <!-- assembly plugin -->
             <plugin>

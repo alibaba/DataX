@@ -23,6 +23,14 @@
             </includes>
             <outputDirectory>plugin/writer/postgresqlwriter</outputDirectory>
         </fileSet>
+        <!-- 多版本驱动：.candidate 后缀避开 JarLoader 对 .jar 的全量扫描，运行时由 DriverLoader 选用 -->
+        <fileSet>
+            <directory>target/ext_libs</directory>
+            <includes>
+                <include>*.candidate</include>
+            </includes>
+            <outputDirectory>plugin/writer/postgresqlwriter/ext_libs</outputDirectory>
+        </fileSet>
     </fileSets>
 
     <dependencySets>
