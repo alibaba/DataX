@@ -178,6 +178,13 @@ public class DataBaseTypeJdbcSuffixTest {
                 DataBaseType.OceanBase.appendJDBCSuffixForWriter(url));
     }
 
+    @Test
+    public void yashanDbJdbcUrlIsUntouched() {
+        String url = "jdbc:yasdb://127.0.0.1:1688/ym?useSSL=false";
+        assertEquals(url, DataBaseType.YashanDB.appendJDBCSuffixForReader(url));
+        assertEquals(url, DataBaseType.YashanDB.appendJDBCSuffixForWriter(url));
+    }
+
     private static int countOccurrences(String text, String token) {
         int count = 0;
         int idx = text.indexOf(token);

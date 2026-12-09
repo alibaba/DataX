@@ -32,7 +32,8 @@ public enum DataBaseType {
     Sybase("sybase", "com.sybase.jdbc4.jdbc.SybDriver"),
     GaussDB("gaussdb", "org.opengauss.Driver"),
     Databend("databend", "com.databend.jdbc.DatabendDriver"),
-    Doris("doris","com.mysql.jdbc.Driver");
+    Doris("doris","com.mysql.jdbc.Driver"),
+    YashanDB("yasdb", "com.yashandb.jdbc.Driver");
 
     private String typeName;
     private String driverClassName;
@@ -105,6 +106,7 @@ public enum DataBaseType {
                 result = appendMissingProperties(jdbc, suffix);
                 break;
             case Oracle:
+            case YashanDB:
                 break;
             case SQLServer:
                 break;
@@ -152,6 +154,7 @@ public enum DataBaseType {
                 result = appendMissingProperties(jdbc, suffix);
                 break;
             case Oracle:
+            case YashanDB:
                 break;
             case SQLServer:
                 break;
@@ -190,6 +193,7 @@ public enum DataBaseType {
         switch (this) {
             case MySql:
             case Oracle:
+            case YashanDB:
                 if (splitPk.length() >= 2 && splitPk.startsWith("`") && splitPk.endsWith("`")) {
                     result = splitPk.substring(1, splitPk.length() - 1).toLowerCase();
                 }
@@ -222,6 +226,7 @@ public enum DataBaseType {
                 result = "`" + columnName.replace("`", "``") + "`";
                 break;
             case Oracle:
+            case YashanDB:
                 break;
             case SQLServer:
                 result = "[" + columnName + "]";
@@ -248,6 +253,7 @@ public enum DataBaseType {
                 result = "`" + tableName.replace("`", "``") + "`";
                 break;
             case Oracle:
+            case YashanDB:
                 break;
             case SQLServer:
                 break;

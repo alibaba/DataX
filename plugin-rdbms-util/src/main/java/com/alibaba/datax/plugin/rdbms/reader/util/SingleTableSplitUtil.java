@@ -278,6 +278,7 @@ public class SingleTableSplitUtil {
         switch (SingleTableSplitUtil.DATABASE_TYPE) {
             case Oracle:
             case OceanBase:
+            case YashanDB:
                 isValidLongType |= type == Types.NUMERIC;
                 break;
             default:
