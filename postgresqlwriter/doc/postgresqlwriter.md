@@ -17,12 +17,13 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 
 * `insert into...`(当主键/唯一性索引冲突时会写不进去冲突的行)
+* `insert into ... on conflict ... do update/do nothing`(配置 `writeMode: upsert` 时，主键/唯一性索引冲突的行按配置更新或忽略，需要 PostgreSQL 9.5 及以上)
 
 <br />
 
     注意：
     1. 目的表所在数据库必须是主库才能写入数据；整个任务至少需具备 insert into...的权限，是否需要其他权限，取决于你任务配置中在 preSql 和 postSql 中指定的语句。
-    2. PostgresqlWriter和MysqlWriter不同，不支持配置writeMode参数。
+    2. PostgresqlWriter和MysqlWriter不同，writeMode 仅支持 insert(默认) 与 upsert，不支持 replace/update。
 
 
 ## 3 功能说明
@@ -174,7 +175,97 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 	* 默认值：2048 <br />
 
-### 3.3 类型转换
+* **writeMode**
+
+	* 描述：写入模式。可选值：
+		* `insert`：默认值，执行 `insert into`，主键/唯一性索引冲突的行无法写入（作为脏数据处理），与历史版本行为一致。
+		* `upsert`：执行 `insert into ... on conflict ...`，冲突行按 `conflictMode` 更新或忽略。需要 PostgreSQL 9.5 及以上版本，低于 9.5 时任务初始化阶段直接报错。必须同时配置 `uniqueIndexColumn`。
+
+	  不支持 `replace`/`update` 等其它取值，配置后任务报错。
+
+	* 必选：否 <br />
+
+	* 默认值：insert <br />
+
+* **uniqueIndexColumn**
+
+	* 描述：`writeMode: upsert` 时的冲突目标列，即 `ON CONFLICT (col1, col2, ...)` 中的列。必须是目标表上主键或唯一约束所包含的列，且必须出现在 `column` 配置中，否则 PostgreSQL 会报 `there is no unique or exclusion constraint matching the ON CONFLICT specification`。配置多张目标表时，每张表都需要存在对应的约束。示例：`"uniqueIndexColumn": ["id"]` <br />
+
+	* 必选：writeMode 为 upsert 时必选 <br />
+
+	* 默认值：无 <br />
+
+* **updateColumns**
+
+	* 描述：`writeMode: upsert` 且冲突时更新（`conflictMode: replace`，默认）时，指定冲突行需要更新的列，生成 `DO UPDATE SET col=excluded.col`。必须是 `column` 配置中的列。示例：`"updateColumns": ["name", "age"]` <br />
+
+	* 必选：否 <br />
+
+	* 默认值：更新全部非冲突列（即 `column` 中除 `uniqueIndexColumn` 以外的列） <br />
+
+* **conflictMode**
+
+	* 描述：`writeMode: upsert` 时的冲突处理策略。可选值：
+		* `replace`：默认值，冲突时更新，生成 `ON CONFLICT (uniqueIndexColumn) DO UPDATE SET ...`。
+		* `ignore`：冲突时忽略，生成 `ON CONFLICT (uniqueIndexColumn) DO NOTHING`，冲突行保留目的表原值。
+
+	* 必选：否 <br />
+
+	* 默认值：replace <br />
+
+### 3.3 upsert 配置样例
+
+目的表存在主键/唯一约束时，可用 `writeMode: upsert` 实现"存在则更新、不存在则插入"：
+
+```json
+{
+    "job": {
+        "setting": { "speed": { "channel": 1 } },
+        "content": [
+            {
+                "reader": {
+                    "name": "streamreader",
+                    "parameter": {
+                        "column": [
+                            { "value": 1, "type": "long" },
+                            { "value": "postgreOk", "type": "string" },
+                            { "value": 24, "type": "long" }
+                        ],
+                        "sliceRecordCount": 10
+                    }
+                },
+                "writer": {
+                    "name": "postgresqlwriter",
+                    "parameter": {
+                        "username": "xx",
+                        "password": "xx",
+                        "column": ["id", "name", "age"],
+                        "writeMode": "upsert",
+                        "uniqueIndexColumn": ["id"],
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:postgresql://127.0.0.1:5432/datax",
+                                "table": ["test_postgre"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+其中 `test_postgre` 的 `id` 列需为主键或唯一约束列。上述配置生成的写入语句形如（占位符的转型类型随目标表实际列类型变化，下例假设 id/age 为 bigint、name 为 varchar）：
+
+```sql
+INSERT INTO test_postgre (id,name,age) VALUES(?::int8,?::varchar,?::int8)
+ON CONFLICT (id) DO UPDATE SET name=excluded.name,age=excluded.age
+```
+
+只更新部分列时配置 `"updateColumns": ["name"]`；冲突时保留原值（跳过冲突行）时配置 `"conflictMode": "ignore"`。
+
+### 3.4 类型转换
 
 目前 PostgresqlWriter支持大部分 PostgreSQL类型，但也存在部分没有支持的情况，请注意检查你的类型。
 
