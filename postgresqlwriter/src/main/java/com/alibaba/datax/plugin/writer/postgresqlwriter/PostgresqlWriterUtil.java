@@ -42,6 +42,9 @@ public final class PostgresqlWriterUtil {
             return "?::int8";
         } else if ("bit".equalsIgnoreCase(columnType)) {
             return "?::bit varying";
+        } else if ("geography".equalsIgnoreCase(columnType)) {
+            // 使用 ST_GeomFromEWKT 绑定 EWKT 文本，以保留 SRID
+            return "ST_GeomFromEWKT(?)";
         }
         return "?::" + columnType;
     }

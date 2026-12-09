@@ -131,7 +131,7 @@ public class PostgresqlWriter extends Writer {
 		@Override
 		public void init() {
 			this.writerSliceConfig = super.getPluginJobConf();
-			this.commonRdbmsWriterSlave = new PgWriterTask(this.writerSliceConfig);
+			this.commonRdbmsWriterSlave = new PgCommonWriter.Task(this.writerSliceConfig);
 			this.commonRdbmsWriterSlave.init(this.writerSliceConfig);
 		}
 
