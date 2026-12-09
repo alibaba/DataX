@@ -2,6 +2,10 @@ package com.alibaba.datax.plugin.rdbms.util;
 
 import com.alibaba.datax.common.exception.DataXException;
 
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,6 +46,54 @@ public enum DataBaseType {
         return this.driverClassName;
     }
 
+    /**
+     * 把 DataX 依赖的连接属性追加到 jdbcUrl 上，**用户在 jdbcUrl 里已经写过的同名属性一律让位**。
+     * <p/>
+     * 驱动对重复出现的属性取最后一个，所以旧实现「无脑追加」等于用户改不动这些属性：
+     * 例如 mysql-connector-java 8.0.11/8.0.12 只认 zeroDateTimeBehavior=CONVERT_TO_NULL，
+     * 用户即使在 jdbcUrl 里写对了，也会被追加在后面的 convertToNull 覆盖掉（见 issue #1071）。
+     * <p/>
+     * 判定口径：只比较属性名，大小写不敏感；**只要属性名出现就算已配置**，值为空（{@code key=}）
+     * 也算，交给驱动自己去校验取值。
+     */
+    private static String appendMissingProperties(String jdbc, String suffix) {
+        Set<String> configured = configuredPropertyNames(jdbc);
+        StringBuilder missing = new StringBuilder();
+        for (String property : suffix.split("&")) {
+            String name = property.substring(0, property.indexOf('='));
+            if (configured.contains(name.toLowerCase(Locale.ROOT))) {
+                continue;
+            }
+            if (missing.length() > 0) {
+                missing.append('&');
+            }
+            missing.append(property);
+        }
+        if (missing.length() == 0) {
+            return jdbc;
+        }
+        return jdbc + (jdbc.contains("?") ? "&" : "?") + missing;
+    }
+
+    /**
+     * 取 jdbcUrl 中第一个 {@code ?} 之后、用户已经写下的属性名集合（小写）。
+     */
+    private static Set<String> configuredPropertyNames(String jdbc) {
+        int queryStart = jdbc.indexOf('?');
+        if (queryStart < 0 || queryStart == jdbc.length() - 1) {
+            return Collections.emptySet();
+        }
+        Set<String> names = new HashSet<String>();
+        for (String segment : jdbc.substring(queryStart + 1).split("&")) {
+            int valueStart = segment.indexOf('=');
+            String name = (valueStart < 0 ? segment : segment.substring(0, valueStart)).trim();
+            if (!name.isEmpty()) {
+                names.add(name.toLowerCase(Locale.ROOT));
+            }
+        }
+        return names;
+    }
+
     public String appendJDBCSuffixForReader(String jdbc) {
         String result = jdbc;
         String suffix = null;
@@ -50,11 +102,7 @@ public enum DataBaseType {
             case DRDS:
             case OceanBase:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&tinyInt1isBit=false&rewriteBatchedStatements=true";
-                if (jdbc.contains("?")) {
-                    result = jdbc + "&" + suffix;
-                } else {
-                    result = jdbc + "?" + suffix;
-                }
+                result = appendMissingProperties(jdbc, suffix);
                 break;
             case Oracle:
                 break;
@@ -93,27 +141,15 @@ public enum DataBaseType {
         switch (this) {
             case MySql:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&tinyInt1isBit=false";
-                if (jdbc.contains("?")) {
-                    result = jdbc + "&" + suffix;
-                } else {
-                    result = jdbc + "?" + suffix;
-                }
+                result = appendMissingProperties(jdbc, suffix);
                 break;
             case ADB:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&tinyInt1isBit=false";
-                if (jdbc.contains("?")) {
-                    result = jdbc + "&" + suffix;
-                } else {
-                    result = jdbc + "?" + suffix;
-                }
+                result = appendMissingProperties(jdbc, suffix);
                 break;
             case DRDS:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull";
-                if (jdbc.contains("?")) {
-                    result = jdbc + "&" + suffix;
-                } else {
-                    result = jdbc + "?" + suffix;
-                }
+                result = appendMissingProperties(jdbc, suffix);
                 break;
             case Oracle:
                 break;
@@ -135,11 +171,7 @@ public enum DataBaseType {
                 break;
             case OceanBase:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&tinyInt1isBit=false&rewriteBatchedStatements=true";
-                if (jdbc.contains("?")) {
-                    result = jdbc + "&" + suffix;
-                } else {
-                    result = jdbc + "?" + suffix;
-                }
+                result = appendMissingProperties(jdbc, suffix);
                 break;
             case Sybase:
                 break;
