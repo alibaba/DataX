@@ -52,6 +52,41 @@
             <scope>provided</scope>
         </dependency>
 
+        <!-- Stage-2 集成测试：Testcontainers + Mockito（版本统一由根 pom 管理） -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>oracle-free</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- 驱动版本集成测试：共享 helper（test-jar）；多版本驱动由 dependency:copy 产出到 target/ext_libs -->
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>datax-common</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>
@@ -63,6 +98,14 @@
                     <source>${jdk-version}</source>
                     <target>${jdk-version}</target>
                     <encoding>${project-sourceEncoding}</encoding>
+                </configuration>
+            </plugin>
+            <!-- 驱动版本集成测试会操纵全局 DriverManager/类加载器，按类 fork 隔离，避免污染同模块其它测试 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <reuseForks>false</reuseForks>
                 </configuration>
             </plugin>
             <!-- 构建期拉取多版本 Oracle 驱动到 target/ext_libs（git 零 jar），.candidate 后缀避开 JarLoader 全量扫描。
