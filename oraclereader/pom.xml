@@ -44,9 +44,9 @@
         </dependency>
 
         <dependency>
-            <groupId>com.oracle</groupId>
-            <artifactId>ojdbc6</artifactId>
-            <version>11.2.0.3</version>
+            <groupId>com.oracle.database.jdbc</groupId>
+            <artifactId>ojdbc8</artifactId>
+            <version>19.33.0.0</version>
             <!-- 驱动不再打进 libs：多版本由下方 maven-dependency-plugin 构建期拉取到
                  target/ext_libs，经 assembly 以 .candidate 后缀发布，运行时由 DriverLoader 选用。 -->
             <scope>provided</scope>
@@ -66,7 +66,7 @@
                 </configuration>
             </plugin>
             <!-- 构建期拉取多版本 Oracle 驱动到 target/ext_libs（git 零 jar），.candidate 后缀避开 JarLoader 全量扫描。
-                 ojdbc6 覆盖 11g；ojdbc8(19c LTS, JDK8) 覆盖 12c+。ojdbc7/ojdbc14 不在 Central，需用户自行补充。 -->
+                 ojdbc6 覆盖 <11.2.0.4 古老库；ojdbc8 19c(LTS,默认)/21c/23ai 均 JDK8，19c 覆盖 11.2.0.4+。ojdbc7/ojdbc14 不在 Central，需用户自行补充。 -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-dependency-plugin</artifactId>
@@ -91,8 +91,20 @@
                                 <artifactItem>
                                     <groupId>com.oracle.database.jdbc</groupId>
                                     <artifactId>ojdbc8</artifactId>
-                                    <version>19.23.0.0</version>
-                                    <destFileName>ojdbc8-19.23.0.0.jar.candidate</destFileName>
+                                    <version>19.33.0.0</version>
+                                    <destFileName>ojdbc8-19.33.0.0.jar.candidate</destFileName>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.oracle.database.jdbc</groupId>
+                                    <artifactId>ojdbc8</artifactId>
+                                    <version>21.24.0.0</version>
+                                    <destFileName>ojdbc8-21.24.0.0.jar.candidate</destFileName>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.oracle.database.jdbc</groupId>
+                                    <artifactId>ojdbc8</artifactId>
+                                    <version>23.26.4.0.0</version>
+                                    <destFileName>ojdbc8-23.26.4.0.0.jar.candidate</destFileName>
                                 </artifactItem>
                             </artifactItems>
                         </configuration>
