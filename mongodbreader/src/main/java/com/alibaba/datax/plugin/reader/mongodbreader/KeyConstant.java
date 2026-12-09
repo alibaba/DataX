@@ -99,6 +99,11 @@ public class KeyConstant {
     public static final int MONGO_UNAUTHORIZED_ERR_CODE = 13;
     public static final int MONGO_ILLEGALOP_ERR_CODE = 20;
     /**
+     * CommandNotFound：服务端未实现 splitVector 命令（部分 MongoDB 兼容服务不支持该命令），
+     * 报 "no such cmd: splitVector"。
+     */
+    public static final int MONGO_COMMAND_NOT_FOUND_ERR_CODE = 59;
+    /**
      * 判断是否为数组类型
      * @param type 数据类型
      * @return
