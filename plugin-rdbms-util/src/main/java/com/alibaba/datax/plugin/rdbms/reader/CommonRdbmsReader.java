@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.rdbms.reader;
 
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.BytesColumn;
+import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
@@ -30,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -326,6 +328,11 @@ public class CommonRdbmsReader {
                         break;
 
                     default:
+                        Column customTypeColumn = buildCustomTypeColumn(rs, i, metaData);
+                        if (customTypeColumn != null) {
+                            record.addColumn(customTypeColumn);
+                            break;
+                        }
                         throw DataXException
                                 .asDataXException(
                                         DBUtilErrorCode.UNSUPPORTED_TYPE,
@@ -348,6 +355,15 @@ public class CommonRdbmsReader {
                 }
             }
             return record;
+        }
+
+        /**
+         * 供子类扩展数据库特有字段类型的读取（如 PostgreSQL 的 uuid/jsonb/数组/geometry）。
+         * 返回 null 表示未处理该类型，沿用默认的不支持类型报错逻辑，其他数据库插件行为不变。
+         */
+        protected Column buildCustomTypeColumn(ResultSet rs, int columnIndex,
+                                               ResultSetMetaData metaData) throws SQLException {
+            return null;
         }
     }
 

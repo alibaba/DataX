@@ -275,10 +275,17 @@ ON CONFLICT (id) DO UPDATE SET name=excluded.name,age=excluded.age
 | -------- | -----  |
 | Long     |bigint, bigserial, integer, smallint, serial |
 | Double   |double precision, money, numeric, real |
-| String   |varchar, char, text, bit|
+| String   |varchar, char, text, bit, uuid, json, jsonb, xml, 数组（text[]/int4[] 等）, geometry/geography（PostGIS）|
 | Date     |date, time, timestamp |
 | Boolean  |bool|
 | Bytes    |bytea|
+
+请注意:
+
+* `uuid、json、jsonb 等按字符串原文写入同类型目标列（内部使用 ?::type 强转），NULL/空白值写入目标列 NULL`。
+* `数组列需传入 JSON 数组文本（如 ["a,b",null,[1,2]]，与 PostgresqlReader 的数组输出格式一致），无损保留含逗号/引号的元素、NULL 元素与嵌套数组；非法 JSON 会明确报错`。
+* `geometry/geography 需传入 EWKT 文本（如 SRID=4326;POINT(1 2)），保留 SRID；geography 内部使用 ST_GeomFromEWKT(?) 绑定，目标库需安装 PostGIS`。
+* `range 类型（int4range/int8range/numrange/tsrange/tstzrange/daterange）暂不支持写入，任务会明确报错；请使用数据库函数转换或不同步该字段`。
 
 ## 4 性能报告
 

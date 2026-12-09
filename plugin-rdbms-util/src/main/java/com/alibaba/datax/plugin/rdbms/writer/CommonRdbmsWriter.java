@@ -551,6 +551,9 @@ public class CommonRdbmsWriter {
                     }
                     break;
                 default:
+                    if (fillCustomTypeColumn(preparedStatement, columnIndex, columnSqltype, typeName, column)) {
+                        break;
+                    }
                     throw DataXException
                             .asDataXException(
                                     DBUtilErrorCode.UNSUPPORTED_TYPE,
@@ -564,6 +567,15 @@ public class CommonRdbmsWriter {
                                                     .get(columnIndex)));
             }
             return preparedStatement;
+        }
+
+        /**
+         * 供子类扩展数据库特有字段类型的写入（如 PostgreSQL 的 uuid/jsonb/数组/geometry）。
+         * 返回 false 表示未处理该类型，沿用默认的不支持类型报错逻辑，其他数据库插件行为不变。
+         */
+        protected boolean fillCustomTypeColumn(PreparedStatement preparedStatement, int columnIndex,
+                                               int columnSqlType, String typeName, Column column) throws SQLException {
+            return false;
         }
 
         protected void calcWriteRecordSql() {

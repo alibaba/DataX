@@ -231,14 +231,17 @@ PostgresqlReader插件实现了从PostgreSQL读取数据。在底层实现上，
 | -------- | -----  |
 | Long     |bigint, bigserial, integer, smallint, serial |
 | Double   |double precision, money, numeric, real |
-| String   |varchar, char, text, bit, inet|
+| String   |varchar, char, text, bit, inet, uuid, json, jsonb, xml, range（int4range/int8range/numrange/tsrange/tstzrange/daterange）, 数组（text[]/int4[] 等）, geometry/geography（PostGIS）|
 | Date     |date, time, timestamp |
 | Boolean  |bool|
 | Bytes    |bytea|
 
 请注意:
 
-* `除上述罗列字段类型外，其他类型均不支持; money,inet,bit需用户使用a_inet::varchar类似的语法转换`。
+* `除上述罗列字段类型外，其他类型均不支持; 不支持的类型需用户使用 a_inet::varchar 类似的语法转换`。
+* `uuid、json、jsonb、range、inet 等按数据库文本表示读为字符串，json/jsonb 保留原文`。
+* `数组统一读为 JSON 文本（如 ["a,b",null,[1,2]]），无损保留含逗号/引号的元素、NULL 元素与嵌套数组；PostgresqlWriter 可按 JSON 数组写回同类型数组列`。
+* `geometry/geography 读为 EWKT 文本（如 SRID=4326;POINT(1 2)），保留 SRID；需要目标库安装 PostGIS 才能写回同类型列`。
 * `timestamp` 映射为 DataX 内部的 `Date` 类型时，保留 JDBC 读取到的小数秒。同步到使用通用关系型数据库写入逻辑且支持相应精度的目标列（如 MySQL 的 `timestamp(6)`）时，可保留 `2026-06-24 14:00:26.025671` 中的微秒部分。其他写入插件和目标列的精度取决于各自的实现及配置。
 
 ## 4 性能报告

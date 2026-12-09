@@ -55,6 +55,13 @@
 			<artifactId>testcontainers</artifactId>
 			<scope>test</scope>
 		</dependency>
+		<!-- PG → PG 往返集成测试需要真实驱动 postgresqlreader 的读取路径 -->
+		<dependency>
+			<groupId>com.alibaba.datax</groupId>
+			<artifactId>postgresqlreader</artifactId>
+			<version>${datax-project-version}</version>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
 			<artifactId>junit-jupiter</artifactId>

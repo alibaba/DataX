@@ -61,6 +61,7 @@ public class PostgresqlWriterUpsertTest {
         assertEquals("?::int", PostgresqlWriterUtil.valueHolder("serial"));
         assertEquals("?::int8", PostgresqlWriterUtil.valueHolder("bigserial"));
         assertEquals("?::bit varying", PostgresqlWriterUtil.valueHolder("bit"));
+        assertEquals("ST_GeomFromEWKT(?)", PostgresqlWriterUtil.valueHolder("geography"));
         assertEquals("?::int4", PostgresqlWriterUtil.valueHolder("int4"));
         assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("varchar"));
         assertEquals("?::timestamp", PostgresqlWriterUtil.valueHolder("timestamp"));
