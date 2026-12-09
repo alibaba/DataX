@@ -70,8 +70,15 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     - stream→stream 自检作业不含第三方依赖，轻量版下完全离线即可跑通。
     - 升级 DataX 版本后依赖清单变化会自动重新下载；同一机器多个作业并发时只有一个进程下载，其余等待。
     - 下载只新增文件，不会删除你手动放进 `libs/` 的 jar。
-    - 想单独触发某插件的依赖下载（调试用），在 `{YOUR_DATAX_HOME}` 下执行：
-      `./mvnw -B -f plugin/reader/mysqlreader/deps-pom.xml generate-resources`
+    - 想不跑作业就预先下载依赖，用 `--warmup`（在 `{YOUR_DATAX_HOME}` 下）：
+
+      ``` shell
+      $ python bin/datax.py --warmup mysqlreader,mysqlwriter   # 指定插件（逗号分隔）
+      $ python bin/datax.py --warmup all                       # 所有插件
+      ```
+
+      `--warmup` 逐个插件下载并汇总成功/跳过/失败；零第三方依赖的插件（如 streamreader）自动跳过。
+      其底层等价于对单个插件执行 `./mvnw -B -f plugin/reader/mysqlreader/deps-pom.xml generate-resources`。
 
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
