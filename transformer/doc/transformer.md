@@ -48,12 +48,14 @@ dx_replace(1,"5","10","****")  column 1的value为“dataxTest”=>"datax****"
   * 参数：
       * 第一个参数：字段编号，对应record中第几个字段。
       * 第二个参数：运算符，支持以下运算符：like, not like, >, =, <, >=, !=, <=
-      * 第三个参数：正则表达式（java正则表达式）、值。 
+      * 第三个参数：正则表达式（java正则表达式）、值。可以是空串 ""（用于过滤空字符串字段）；仅当该参数缺失或为 null 时才非法。
   * 返回：
       * 如果匹配正则表达式，返回Null，表示过滤该行。不匹配表达式时，表示保留该行。（注意是该行）。对于>=<都是对字段直接compare的结果.
       *  like ， not like是将字段转换成String，然后和目标正则表达式进行全匹配。
       *  >, =, <, >=, !=, <= 对于DoubleColumn比较double值，对于LongColumn和DateColumn比较long值，其他StringColumn，BooleanColumn以及ByteColumn均比较的是StringColumn值。
       *  如果目标colunn为空（null），对于 = null的过滤条件，将满足条件，被过滤。！=null的过滤条件，null不满足过滤条件，不被过滤。 like，字段为null不满足条件，不被过滤，和not like，字段为null满足条件，被过滤。
+      *  对于数值列（DoubleColumn、LongColumn、DateColumn），比较值为 "null"（忽略大小写）时按 NULL 语义处理，而不是把 "null" 当数字解析：= null 过滤空值行、保留非空行；!= null 过滤非空行、保留空值行；>、<、>=、<= 中 NULL 不参与大小比较，均保留。字符串列的 "null" 仍按普通字符串字面量比较。
+      *  数值列遇到无法解析为数字的比较值（如 "abc"）时抛异常、任务快速失败；空串 "" 对数值列不是合法数字，同样抛异常。
   * 举例：
 ```
 dx_filter(1,"like","dataTest")  
