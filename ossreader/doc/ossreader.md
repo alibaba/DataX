@@ -166,6 +166,22 @@ OSSReader实现了从OSS读取数据并转为DataX协议的功能，OSS本身是
 
 	* 默认值：无 <br />
 
+* **signerVersion**
+
+	* 描述：请求签名版本。可选值：1、2、4（也兼容 V1/V2/V4 写法，不区分大小写）。不配置时默认为 1，即 V1 签名，与旧版本行为一致。当 bucket 要求 V4 签名时（旧版本 SDK 只支持 V1/V2，此时读取会报 SignatureDoesNotMatch），需要配置为 4，并同时配置 regionId。 <br />
+
+	* 必选：否 <br />
+
+	* 默认值：1 <br />
+
+* **regionId**
+
+	* 描述：bucket 所在地域，例如 cn-hangzhou。signerVersion 为 4 时必填：V4 签名的 credential scope 中包含地域信息，regionId 必须与 bucket 实际所在地域一致，否则仍会报 SignatureDoesNotMatch。地域取值见 OSS 控制台 bucket 概览页或各地域 Endpoint 对照表。 <br />
+
+	* 必选：signerVersion 为 4 时必选，其余情况否 <br />
+
+	* 默认值：无 <br />
+
 * **bucket**
 
 	* 描述：OSS的bucket  <br />
@@ -299,7 +315,33 @@ boolean captureRawRecord = true;
 ```
 
 
-### 3.3 类型转换
+### 3.3 V4 签名配置样例
+
+bucket 要求 V4 签名时，在 reader parameter 中显式指定 signerVersion 与 regionId（其余配置项不变）：
+
+```json
+{
+    "name": "ossreader",
+    "parameter": {
+        "endpoint": "http://oss-cn-hangzhou.aliyuncs.com",
+        "accessId": "",
+        "accessKey": "",
+        "signerVersion": "4",
+        "regionId": "cn-hangzhou",
+        "bucket": "myBucket",
+        "object": ["bazhen/*"],
+        "column": ["*"],
+        "encoding": "UTF-8",
+        "fieldDelimiter": "\t"
+    }
+}
+```
+
+不配置 signerVersion 时保持原有 V1 签名，存量作业无需修改。
+
+注意：signerVersion/regionId 作用于直接通过 OSS SDK 读取的格式（如 txt/csv）；parquet/orc 格式走 Hadoop 文件系统代理路径，暂不受这两个配置影响。
+
+### 3.4 类型转换
 
 
 OSS本身不提供数据类型，该类型是DataX OSSReader定义：
@@ -336,5 +378,7 @@ OSS本身不提供数据类型，该类型是DataX OSSReader定义：
 
 ## 6 FAQ
 
-略
+**Q：读取 OSS 报 SignatureDoesNotMatch，但 accessId/accessKey 确认无误？**
+
+A：先核对 accessKey 是否抄错（多出空格、混淆了其他账号的 AK）。若 AK 无误，常见原因是 bucket 要求 V4 签名，而旧版本 OSSReader 依赖的 SDK 只支持 V1/V2 签名。升级到支持 V4 签名的版本后，配置 `"signerVersion": "4"` 与 `"regionId": "<bucket 所在地域>"`（如 cn-hangzhou）即可，见 3.3 节样例。注意 regionId 必须与 bucket 实际地域一致，配错地域同样会报 SignatureDoesNotMatch。
 
