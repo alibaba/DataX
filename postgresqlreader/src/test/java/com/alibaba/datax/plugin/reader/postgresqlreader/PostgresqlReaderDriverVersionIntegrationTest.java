@@ -1,6 +1,6 @@
 package com.alibaba.datax.plugin.reader.postgresqlreader;
 
-import com.alibaba.datax.plugin.rdbms.util.DriverLoaderTestSupport;
+import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.PostgreSQLContainer;

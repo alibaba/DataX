@@ -19,18 +19,22 @@ import java.util.List;
  * <p>这个类集中收敛了两处**必须**做、否则 DataX 连不上容器**的非显然配置**。
  * 它们都是镜像侧的限制，不是 DataX 的缺陷，所以修在测试夹具里而不是改插件代码。</p>
  *
- * <h3>1. SFTP：必须给 sshd 追加 legacy 算法</h3>
+ * <h3>1. SFTP：必须给 sshd 追加 legacy 算法（compat 夹具）</h3>
  *
- * <p>DataX 用 jsch <b>0.1.54</b>（{@code ftpreader}/{@code ftpwriter} 的 pom 里写死）作为 SSH 客户端。
- * 该版本只会协商 {@code diffie-hellman-group14-sha1} / {@code diffie-hellman-group1-sha1}
+ * <p>DataX ftp 插件的 jsch 已版本可配：默认 {@code com.github.mwiede} 维护分支，
+ * 作业 {@code driverVersion} 可配 com.jcraft 原版回退老 SSH 服务器。
+ * 原版 jsch 只会协商 {@code diffie-hellman-group14-sha1} / {@code diffie-hellman-group1-sha1}
  * 这类 KEX，以及 {@code ssh-rsa}（SHA-1）主机密钥。
  * 而 {@code atmoz/sftp:alpine} 自带的 OpenSSH 10.x 默认只剩
  * {@code mlkem768x25519-sha256} / {@code curve25519-sha256} 等新算法，
- * 直接连接会抛 {@code JSchException: Algorithm negotiation fail}。</p>
+ * 原版 jsch 直接连接会抛 {@code JSchException: Algorithm negotiation fail}。</p>
  *
- * <p>因此这里把整份 {@code /etc/ssh/sshd_config} 替换掉（该镜像的 sshd_config 没有
+ * <p>因此 {@link #sftp()} 把整份 {@code /etc/ssh/sshd_config} 替换掉（该镜像的 sshd_config 没有
  * {@code Include} 指令，放 {@code sshd_config.d/} 下的配置不会生效），
- * 在保留原有 {@code ChrootDirectory %h} 等行为的同时补上 legacy 算法。</p>
+ * 在保留原有 {@code ChrootDirectory %h} 等行为的同时补上 legacy 算法，
+ * 使全部内置 jsch 版本都能连接，便于同一夹具验证版本选择。
+ * {@link #sftpModernOnly()} 是反向夹具：只开新算法，用于 #1868 回归验证
+ * （默认新版可连、原版 jsch 必然协商失败）。</p>
  *
  * <h3>2. FTP：PASV 端口段必须与容器内一致</h3>
  *
@@ -132,7 +136,7 @@ public final class FtpTestContainers {
     }
 
     /**
-     * 起一个 sshd（atmoz/sftp），sshd_config 已替换为 jsch 0.1.54 能协商的算法集合。
+     * 起一个 sshd（atmoz/sftp），sshd_config 已替换为全部内置 jsch 版本都能协商的算法集合。
      */
     public static GenericContainer<?> sftp() throws IOException {
         Path sshdConfig = writeSshdCompatConfig();
@@ -147,7 +151,7 @@ public final class FtpTestContainers {
     }
 
     /**
-     * 生成兼容 jsch 0.1.54 的 sshd_config。
+     * 生成兼容全部内置 jsch 版本（含 com.jcraft 原版）的 sshd_config。
      *
      * <p>内容与镜像原生 sshd_config 保持一致，仅追加 legacy KEX / 主机密钥 / 加密算法。</p>
      */
@@ -164,7 +168,7 @@ public final class FtpTestContainers {
                 + "Subsystem sftp internal-sftp\n"
                 + "ForceCommand internal-sftp\n"
                 + "ChrootDirectory %h\n"
-                // 以下几行是为 jsch 0.1.54 保留的 legacy 算法
+                // 以下几行是为原版 jsch 保留的 legacy 算法
                 + "KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1\n"
                 + "HostKeyAlgorithms +ssh-rsa\n"
                 + "PubkeyAcceptedAlgorithms +ssh-rsa\n"
@@ -172,6 +176,53 @@ public final class FtpTestContainers {
                 + "MACs +hmac-sha1\n";
 
         Path configFile = Files.createTempFile("datax-sshd-config", ".conf");
+        Files.write(configFile, config.getBytes(StandardCharsets.UTF_8));
+        configFile.toFile().deleteOnExit();
+        return configFile;
+    }
+
+    /**
+     * 起一个只开新算法的 sshd（atmoz/sftp）：#1868 回归夹具。
+     *
+     * <p>主机密钥仅 ed25519/rsa-sha2（无 ssh-rsa/SHA-1、无 ecdsa），KEX 仅 curve25519，
+     * 加密仅 chacha20/AES-GCM：原版 jsch 必然 {@code Algorithm negotiation fail}，
+     * 默认 mwiede 分支可正常连接。</p>
+     *
+     * <p>KEX 只留 curve25519 是有意为之：Java 8 下它依赖 BouncyCastle，
+     * 发布包已随默认版本目录内置 bcprov——默认版本能连上即证明
+     * 版本目录递归加载与 BC 生效。</p>
+     */
+    public static GenericContainer<?> sftpModernOnly() throws IOException {
+        Path sshdConfig = writeModernOnlyConfig();
+        String usersConf = USERNAME + ":" + PASSWORD + ":1001:1001:upload";
+
+        return new GenericContainer<>(DockerImageName.parse(SFTP_IMAGE))
+                .withExposedPorts(22)
+                .withCopyFileToContainer(MountableFile.forHostPath(sshdConfig), "/etc/ssh/sshd_config")
+                .withEnv("SFTP_USERS", usersConf)
+                .waitingFor(Wait.forListeningPorts(22));
+    }
+
+    /** 生成仅新算法的 sshd_config（无 legacy，原版 jsch 无法协商）。 */
+    private static Path writeModernOnlyConfig() throws IOException {
+        String config = ""
+                + "Port 22\n"
+                + "HostKey /etc/ssh/ssh_host_ed25519_key\n"
+                + "HostKey /etc/ssh/ssh_host_rsa_key\n"
+                + "UseDNS no\n"
+                + "PermitRootLogin no\n"
+                + "X11Forwarding no\n"
+                + "AllowTcpForwarding no\n"
+                + "Subsystem sftp internal-sftp\n"
+                + "ForceCommand internal-sftp\n"
+                + "ChrootDirectory %h\n"
+                + "KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org\n"
+                + "HostKeyAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256\n"
+                + "PubkeyAcceptedAlgorithms ssh-ed25519,rsa-sha2-512,rsa-sha2-256\n"
+                + "Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com\n"
+                + "MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com\n";
+
+        Path configFile = Files.createTempFile("datax-sshd-modern-config", ".conf");
         Files.write(configFile, config.getBytes(StandardCharsets.UTF_8));
         configFile.toFile().deleteOnExit();
         return configFile;

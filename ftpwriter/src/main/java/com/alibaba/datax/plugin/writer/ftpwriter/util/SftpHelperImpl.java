@@ -36,6 +36,8 @@ public class SftpHelperImpl implements IFtpHelper {
     @Override
     public void loginFtpServer(String host, String username, String password,
             int port, int timeout, Map<String, Object> extendParams) {
+        // jsch 内部日志仅 DEBUG 级别接入（协商过程排查用），默认级别保持静默
+        JSchLogger.installIfDebug();
         JSch jsch = new JSch();
         try {
             String privateKey = (String)extendParams.get(Key.PRIVATEKEY);

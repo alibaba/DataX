@@ -97,7 +97,7 @@
         <!-- 驱动版本集成测试：共享 helper（test-jar）；多版本驱动由 dependency:copy 产出到 target/ext_libs -->
         <dependency>
             <groupId>com.alibaba.datax</groupId>
-            <artifactId>plugin-rdbms-util</artifactId>
+            <artifactId>datax-common</artifactId>
             <version>${datax-project-version}</version>
             <type>test-jar</type>
             <scope>test</scope>

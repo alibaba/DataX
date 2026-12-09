@@ -16,6 +16,7 @@
         "nullFormat": "",
         "dateFormat": "",
         "fileFormat": "",
-        "header": []
+        "header": [],
+        "driverVersion": ""
     }
 }

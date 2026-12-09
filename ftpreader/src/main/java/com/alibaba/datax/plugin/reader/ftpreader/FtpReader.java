@@ -15,6 +15,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredStorageReaderUtil;
 
 public class FtpReader extends Reader {
@@ -44,6 +45,7 @@ public class FtpReader extends Reader {
 		@Override
 		public void init() {
 			this.originConfig = this.getPluginJobConf();
+			DriverLoader.loadDriver(this.originConfig, "ftp", "reader");
 			this.sourceFiles = new HashSet<String>();
 
 			this.validateParameter();
@@ -218,6 +220,7 @@ public class FtpReader extends Reader {
 		public void init() {//连接重试
 			/* for ftp connection */
 			this.readerSliceConfig = this.getPluginJobConf();
+			DriverLoader.loadDriver(this.readerSliceConfig, "ftp", "reader");
 			this.host = readerSliceConfig.getString(Key.HOST);
 			this.protocol = readerSliceConfig.getString(Key.PROTOCOL);
 			this.username = readerSliceConfig.getString(Key.USERNAME);
