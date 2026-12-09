@@ -10,6 +10,12 @@ public class Key {
 
 	public static final String FIELD_DELIMITER = "fieldDelimiter";
 
+	/**
+	 * 是否允许使用多字符（长度大于 1）的列分隔符，默认 true。
+	 * 设为 false 时回到仅支持单字符分隔符的旧校验行为。
+	 */
+	public static final String USE_MULTI_CHAR_DELIMITER = "useMultiCharDelimiter";
+
 	public static final String SKIP_HEADER = "skipHeader";
 
 	public static final String TYPE = "type";

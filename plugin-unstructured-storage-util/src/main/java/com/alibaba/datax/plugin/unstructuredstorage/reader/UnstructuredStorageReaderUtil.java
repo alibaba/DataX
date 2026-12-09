@@ -73,13 +73,16 @@ public class UnstructuredStorageReaderUtil {
 	}
 
 	/**
-	 * 不支持转义
+	 * 不支持转义。单字符分隔符保持原有 {@link StringUtils#split(String, String)} 行为（丢弃空列）；
+	 * 多字符分隔符按整串切分并保留相邻分隔符之间的空字段，避免把多字符分隔符当成「字符集合」逐字符切分。
 	 *
-	 * @return 分隔符分隔后的字符串数，
+	 * @return 分隔符分隔后的字符串数组
 	 * */
 	public static String[] splitOneLine(String inputLine, String delimiter) {
-		String[] splitedResult = StringUtils.split(inputLine, delimiter);
-		return splitedResult;
+		if (null != delimiter && delimiter.length() > 1) {
+			return StringUtils.splitByWholeSeparatorPreserveAllTokens(inputLine, delimiter);
+		}
+		return StringUtils.split(inputLine, delimiter);
 	}
 
 	public static void readFromStream(InputStream inputStream, String context,
@@ -240,26 +243,38 @@ public class UnstructuredStorageReaderUtil {
 	}
 
 	public static void doReadFromStream(BufferedReader reader, String context,
-										Configuration readerSliceConfig, RecordSender recordSender,
-										TaskPluginCollector taskPluginCollector) {
-		String encoding = readerSliceConfig.getString(Key.ENCODING,
-				Constant.DEFAULT_ENCODING);
-		Character fieldDelimiter = null;
-		String delimiterInStr = readerSliceConfig
-				.getString(Key.FIELD_DELIMITER);
-		if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-			throw DataXException.asDataXException(
-					UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
-		}
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		String delimiterInStr = readerSliceConfig.getString(Key.FIELD_DELIMITER);
+		validateDelimiterValue(readerSliceConfig, delimiterInStr);
 		if (null == delimiterInStr) {
 			LOG.warn(String.format("您没有配置列分隔符, 使用默认值[%s]",
 					Constant.DEFAULT_FIELD_DELIMITER));
 		}
 
+		// 单字符分隔符（含未配置时的默认值）始终走原有 CsvReader 路径，行为不变；
+		// 多字符分隔符仅支持 fileFormat=text（validateDelimiterValue 已校验），按整串切分。
+		boolean multiCharDelimiter = null != delimiterInStr && delimiterInStr.length() > 1;
+		if (multiCharDelimiter) {
+			readTextWithMultiCharDelimiter(reader, context, readerSliceConfig,
+					recordSender, taskPluginCollector, delimiterInStr);
+		} else {
+			readCsvWithSingleCharDelimiter(reader, context, readerSliceConfig,
+					recordSender, taskPluginCollector);
+		}
+	}
+
+	/**
+	 * 单字符分隔符的原有读取路径（javacsv CsvReader），逻辑与历史版本保持一致。
+	 */
+	private static void readCsvWithSingleCharDelimiter(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		String encoding = readerSliceConfig.getString(Key.ENCODING,
+				Constant.DEFAULT_ENCODING);
 		// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
 		// for no fieldDelimiter
-		fieldDelimiter = readerSliceConfig.getChar(Key.FIELD_DELIMITER,
+		Character fieldDelimiter = readerSliceConfig.getChar(Key.FIELD_DELIMITER,
 				Constant.DEFAULT_FIELD_DELIMITER);
 		Boolean skipHeader = readerSliceConfig.getBool(Key.SKIP_HEADER,
 				Constant.DEFAULT_SKIP_HEADER);
@@ -315,6 +330,43 @@ public class UnstructuredStorageReaderUtil {
 		}
 	}
 
+	/**
+	 * 多字符分隔符的 TEXT 读取路径：不做引号/转义处理，逐行按完整分隔符切分，保留空字段。
+	 */
+	private static void readTextWithMultiCharDelimiter(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector, String delimiterInStr) {
+		Boolean skipHeader = readerSliceConfig.getBool(Key.SKIP_HEADER,
+				Constant.DEFAULT_SKIP_HEADER);
+		// warn: no default value '\N'
+		String nullFormat = readerSliceConfig.getString(Key.NULL_FORMAT);
+		List<ColumnEntry> column = UnstructuredStorageReaderUtil
+				.getListColumnEntry(readerSliceConfig, Key.COLUMN);
+		try {
+			if (skipHeader) {
+				String fetchLine = reader.readLine();
+				LOG.info(String.format("Header line %s has been skiped.", fetchLine));
+			}
+			String line;
+			while (null != (line = reader.readLine())) {
+				if (line.isEmpty()) {
+					// 与 CSV 默认 skipEmptyRecords 行为一致，跳过空行
+					continue;
+				}
+				String[] parseRows = StringUtils
+						.splitByWholeSeparatorPreserveAllTokens(line, delimiterInStr);
+				UnstructuredStorageReaderUtil.transportOneRecord(recordSender,
+						column, parseRows, nullFormat, taskPluginCollector);
+			}
+		} catch (IOException ioe) {
+			throw DataXException.asDataXException(
+					UnstructuredStorageReaderErrorCode.READ_FILE_IO_ERROR,
+					String.format("读取文件错误 : [%s]", context), ioe);
+		} finally {
+			IOUtils.closeQuietly(reader);
+		}
+	}
+
 	public static Record transportOneRecord(RecordSender recordSender,
 											Configuration configuration,
 											TaskPluginCollector taskPluginCollector,
@@ -324,21 +376,23 @@ public class UnstructuredStorageReaderUtil {
 		// 注意: nullFormat 没有默认值
 		String nullFormat = configuration.getString(Key.NULL_FORMAT);
 		String delimiterInStr = configuration.getString(Key.FIELD_DELIMITER);
-		if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-			throw DataXException.asDataXException(
-					UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
-		}
+		validateDelimiterValue(configuration, delimiterInStr);
 		if (null == delimiterInStr) {
 			LOG.warn(String.format("您没有配置列分隔符, 使用默认值[%s]",
 					Constant.DEFAULT_FIELD_DELIMITER));
 		}
-		// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
-		// for no fieldDelimiter
-		Character fieldDelimiter = configuration.getChar(Key.FIELD_DELIMITER,
-				Constant.DEFAULT_FIELD_DELIMITER);
 
-		String[] sourceLine = StringUtils.split(line, fieldDelimiter);
+		String[] sourceLine;
+		if (null != delimiterInStr && delimiterInStr.length() > 1) {
+			// 多字符分隔符按完整字符串切分，保留空字段
+			sourceLine = StringUtils.splitByWholeSeparatorPreserveAllTokens(line, delimiterInStr);
+		} else {
+			// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
+			// for no fieldDelimiter
+			Character fieldDelimiter = configuration.getChar(Key.FIELD_DELIMITER,
+					Constant.DEFAULT_FIELD_DELIMITER);
+			sourceLine = StringUtils.split(line, fieldDelimiter);
+		}
 
 		return transportOneRecord(recordSender, column, sourceLine, nullFormat, taskPluginCollector);
 	}
@@ -573,15 +627,41 @@ public class UnstructuredStorageReaderUtil {
 
 	public static void validateFieldDelimiter(Configuration readerConfiguration) {
 		//fieldDelimiter check
-		String delimiterInStr = readerConfiguration.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER,null);
-		if(null == delimiterInStr){
+		String delimiterInStr = readerConfiguration.getString(Key.FIELD_DELIMITER, null);
+		if (null == delimiterInStr) {
 			throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.REQUIRED_VALUE,
-					String.format("您提供配置文件有误，[%s]是必填参数.",
-							com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER));
-		}else if(1 != delimiterInStr.length()){
-			// warn: if have, length must be one
+					String.format("您提供配置文件有误，[%s]是必填参数.", Key.FIELD_DELIMITER));
+		}
+		validateDelimiterValue(readerConfiguration, delimiterInStr);
+	}
+
+	/**
+	 * 校验分隔符取值本身（允许为 null，表示使用默认分隔符）：
+	 * 空字符串一律报错；多字符分隔符仅在 fileFormat=text 且 useMultiCharDelimiter=true（默认）时允许，
+	 * csv 只支持单字符分隔符。供各读取路径与插件 Job 校验复用。
+	 */
+	public static void validateDelimiterValue(Configuration readerConfiguration, String delimiterInStr) {
+		if (null == delimiterInStr) {
+			return;
+		}
+		if (delimiterInStr.isEmpty()) {
 			throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
+					String.format("[%s]不能为空字符串, 请检查您的配置.", Key.FIELD_DELIMITER));
+		}
+		if (delimiterInStr.length() > 1) {
+			boolean useMultiCharDelimiter = readerConfiguration.getBool(Key.USE_MULTI_CHAR_DELIMITER,
+					Constant.DEFAULT_USE_MULTI_CHAR_DELIMITER);
+			if (!useMultiCharDelimiter) {
+				// warn: 关闭多字符支持时, 长度必须为一
+				throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
+						String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
+			}
+			// 多字符切分仅限 fileFormat=text；csv 仍只支持单字符分隔符
+			String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+			if (!Constant.FILE_FORMAT_TEXT.equalsIgnoreCase(fileFormat)) {
+				throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
+						String.format("多字符分隔符仅在 fileFormat=text 时支持, 您配置的切分为 : [%s]", delimiterInStr));
+			}
 		}
 	}
 
