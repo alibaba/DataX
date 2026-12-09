@@ -22,7 +22,7 @@ i. 单独编译 selectdbwriter 插件及其依赖模块：
 ii.编译整个 DataX 项目:
 
    ```sh
-   ./mvnw package assembly:assembly -Dmaven.test.skip=true
+   ./mvnw package assembly:assembly -DskipTests
    ```
 产出在 target/datax/datax/.
 hdfsreader, hdfswriter and oscarwriter 这三个插件需要额外的jar包。如果你并不需要这些插件，可以在 DataX/pom.xml 中删除这些插件的模块。
