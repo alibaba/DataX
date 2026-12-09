@@ -33,8 +33,62 @@ public final class OriginalConfPretreatmentUtil {
 
         simplifyConf(originalConfig);
 
+        // issue #230：表结构校验（dealColumnConf 会发 select * from <table> where 1=2 探表）
+        // 原本发生在 preSql 之前，导致「用 preSql 建目标表」的合理用法在 init 阶段就因表不存在而失败。
+        // 这里把 preSql 的执行提前到探表之前，使「先建表再校验/写入」成立。
+        // 守卫①：dryRun 是只读预检（MysqlWriter.Job.preCheck 会复用 init()），绝不能执行 preSql（可能是 DDL/DML）。
+        boolean isDryRun = originalConfig.getBool(Key.DRYRUN, false);
+        if (!isDryRun) {
+            executePreSqlBeforeCheck(originalConfig, dataBaseType);
+        }
+
         dealColumnConf(originalConfig);
         dealWriteMode(originalConfig, dataBaseType);
+    }
+
+    /**
+     * 在探表校验之前执行 preSql（issue #230）。
+     *
+     * <p>单表与多表统一处理：逐 connection、逐 table 用 {@code @table} 占位符渲染后执行。
+     * 多表场景下所有表的 preSql 在 job 级串行执行（这是方案 A 相对原 per-task 执行的既定行为变化）。
+     *
+     * <p>执行完毕后从配置移除 {@link Key#PRE_SQL}，避免后续 {@code Job.prepare}（单表）与
+     * {@code Task.prepare}（多表，经 doSplit 渲染为空列表）重复执行。配置扁平化（提取 jdbcUrl/table、
+     * 移除 connection）仍留在 {@code Job.prepare}，因为 doSplit 单表分支依赖它，且 dealColumnConf 需要 connection[0]。
+     */
+    private static void executePreSqlBeforeCheck(Configuration originalConfig, DataBaseType dataBaseType) {
+        List<String> preSqls = originalConfig.getList(Key.PRE_SQL, String.class);
+        if (null == preSqls || preSqls.isEmpty()) {
+            return;
+        }
+
+        String username = originalConfig.getString(Key.USERNAME);
+        String password = originalConfig.getString(Key.PASSWORD);
+
+        List<Object> connections = originalConfig.getList(Constant.CONN_MARK, Object.class);
+        for (Object conn : connections) {
+            Configuration connConf = Configuration.from(conn.toString());
+            String jdbcUrl = connConf.getString(Key.JDBC_URL);
+            List<String> tables = connConf.getList(Key.TABLE, String.class);
+
+            Connection connection = null;
+            try {
+                connection = DBUtil.getConnection(dataBaseType, jdbcUrl, username, password);
+                for (String table : tables) {
+                    List<String> renderedPreSqls = WriterUtil.renderPreOrPostSqls(preSqls, table);
+                    if (null != renderedPreSqls && !renderedPreSqls.isEmpty()) {
+                        LOG.info("Begin to execute preSqls before column check:[{}]. context info:{}.",
+                                StringUtils.join(renderedPreSqls, ";"), jdbcUrl);
+                        WriterUtil.executeSqls(connection, renderedPreSqls, jdbcUrl, dataBaseType);
+                    }
+                }
+            } finally {
+                DBUtil.closeDBResources(null, null, connection);
+            }
+        }
+
+        // 已执行，移除以防 prepare/task 重复执行
+        originalConfig.remove(Key.PRE_SQL);
     }
 
     public static void doCheckBatchSize(Configuration originalConfig) {
