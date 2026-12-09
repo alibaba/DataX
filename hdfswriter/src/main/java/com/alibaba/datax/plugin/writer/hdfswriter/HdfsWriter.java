@@ -117,9 +117,7 @@ public class HdfsWriter extends Writer {
                 }
             }else if(fileType.equalsIgnoreCase("ORC")){
                 Set<String> orcSupportedCompress = Sets.newHashSet("NONE", "SNAPPY");
-                if(null == compress){
-                    this.writerSliceConfig.set(Key.COMPRESS, "NONE");
-                }else {
+                if (compress != null) {
                     compress = compress.toUpperCase().trim();
                     if(!orcSupportedCompress.contains(compress)){
                         throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,

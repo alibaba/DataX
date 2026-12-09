@@ -427,7 +427,7 @@ public  class HdfsHelper {
     public void orcFileStartWrite(RecordReceiver lineReceiver, Configuration config, String fileName,
                                   TaskPluginCollector taskPluginCollector){
         List<Configuration>  columns = config.getListConfiguration(Key.COLUMN);
-        String compress = config.getString(Key.COMPRESS, "NONE");
+        String compress = config.getString(Key.COMPRESS);
         List<String> columnNames = getColumnNames(columns);
         List<ObjectInspector> columnTypeInspectors = getColumnTypeInspectors(columns);
         StructObjectInspector inspector = (StructObjectInspector)ObjectInspectorFactory
@@ -437,7 +437,12 @@ public  class HdfsHelper {
 
         OrcOutputFormat outFormat = new OrcOutputFormat();
         JobConf orcConf = new JobConf(conf);
-        OrcConf.COMPRESS.setString(orcConf, compress.trim().toUpperCase(Locale.ROOT));
+        if (compress != null) {
+            OrcConf.COMPRESS.setString(orcConf, compress.trim().toUpperCase(Locale.ROOT));
+        } else if (orcConf.get(OrcConf.COMPRESS.getAttribute()) == null
+                && orcConf.get(OrcConf.COMPRESS.getHiveConfName()) == null) {
+            OrcConf.COMPRESS.setString(orcConf, "NONE");
+        }
         try {
             RecordWriter writer = outFormat.getRecordWriter(fileSystem, orcConf, fileName, Reporter.NULL);
             Record record = null;
