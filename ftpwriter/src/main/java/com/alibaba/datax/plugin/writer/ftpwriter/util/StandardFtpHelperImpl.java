@@ -182,9 +182,10 @@ public class StandardFtpHelperImpl implements IFtpHelper {
     public OutputStream getOutputStream(String filePath) {
         try {
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR_UNIX));
-            this.ftpClient.changeWorkingDirectory(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.ftpClient.changeWorkingDirectory(parentDir);
+            }
             this.printWorkingDirectory();
             OutputStream writeOutputStream = this.ftpClient
                     .appendFileStream(filePath);
@@ -212,9 +213,10 @@ public class StandardFtpHelperImpl implements IFtpHelper {
         try {
             this.completePendingCommand();
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR_UNIX));
-            this.ftpClient.changeWorkingDirectory(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.ftpClient.changeWorkingDirectory(parentDir);
+            }
             this.printWorkingDirectory();
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream(22);
             this.ftpClient.retrieveFile(filePath, outputStream);

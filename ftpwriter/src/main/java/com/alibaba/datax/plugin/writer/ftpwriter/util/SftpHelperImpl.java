@@ -210,9 +210,10 @@ public class SftpHelperImpl implements IFtpHelper {
     public OutputStream getOutputStream(String filePath) {
         try {
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR_UNIX));
-            this.channelSftp.cd(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.channelSftp.cd(parentDir);
+            }
             this.printWorkingDirectory();
             OutputStream writeOutputStream = this.channelSftp.put(filePath,
                     ChannelSftp.APPEND);
@@ -239,9 +240,10 @@ public class SftpHelperImpl implements IFtpHelper {
         try {
             this.completePendingCommand();
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR_UNIX));
-            this.channelSftp.cd(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.channelSftp.cd(parentDir);
+            }
             this.printWorkingDirectory();
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream(22);
             this.channelSftp.get(filePath, outputStream);
