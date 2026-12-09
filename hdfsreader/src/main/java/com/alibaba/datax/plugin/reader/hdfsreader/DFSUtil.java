@@ -562,8 +562,8 @@ public class DFSUtil {
 
     private int getAllColumnsCount(String filePath) {
         Path path = new Path(filePath);
-        try {
-            Reader reader = OrcFile.createReader(path, OrcFile.readerOptions(hadoopConf));
+        // OrcFile.createReader 会打开文件，Reader 实现了 Closeable，用完必须关闭
+        try (Reader reader = OrcFile.createReader(path, OrcFile.readerOptions(hadoopConf))) {
             return reader.getTypes().get(0).getSubtypesCount();
         } catch (IOException e) {
             String message = "读取orcfile column列数失败，请联系系统管理员";
@@ -594,10 +594,11 @@ public class DFSUtil {
     public boolean checkHdfsFileType(String filepath, String specifiedFileType) {
 
         Path file = new Path(filepath);
+        FSDataInputStream in = null;
 
         try {
             FileSystem fs = FileSystem.get(hadoopConf);
-            FSDataInputStream in = fs.open(file);
+            in = fs.open(file);
 
             if (StringUtils.equalsIgnoreCase(specifiedFileType, Constant.CSV)
                     || StringUtils.equalsIgnoreCase(specifiedFileType, Constant.TEXT)) {
@@ -634,6 +635,10 @@ public class DFSUtil {
                     "请检查您文件类型和文件是否正确。", filepath);
             LOG.error(message);
             throw DataXException.asDataXException(HdfsReaderErrorCode.READ_FILE_ERROR, message, e);
+        } finally {
+            // 成功、异常、提前 return 三条路径都必须关闭检查类型时打开的流，
+            // 否则底层连接会一直停留在 CLOSE_WAIT，长期运行累积后耗尽端口
+            org.apache.commons.io.IOUtils.closeQuietly(in);
         }
         return false;
     }
