@@ -182,18 +182,51 @@ public class OrcAcidLegacyReadTest {
     }
 
     @Test
-    public void hiddenSkipIsOrcOnlySoTextBehaviorUnchanged() throws Exception {
+    public void textDirSkipsHiddenFilesButReadsNormalText() throws Exception {
         File dir = new File(tempDir, "text_dir");
         assertTrue(dir.mkdirs());
-        // 文本内容取 >=4 字节：isORCFile 对 <4 字节的超小文件有既有的越界问题，与本修复无关，这里避开
+        // 文本内容取 >=4 字节：避开 isORCFile 对 <4 字节超小文件的越界问题，
+        // 专门验证“非超小的隐藏文本文件”也不再被当成数据读入（issue #717）。
         Files.write(new File(dir, "data.txt").toPath(), "xxxx".getBytes(StandardCharsets.UTF_8));
         Files.write(new File(dir, "_hidden.txt").toPath(), "yyyy".getBytes(StandardCharsets.UTF_8));
 
         DFSUtil dfs = new DFSUtil(Configuration.from("{\"defaultFS\":\"file:///\"}"));
         HashSet<String> files = dfs.getAllFiles(
                 Collections.singletonList(dir.getAbsolutePath()), "text", false, null);
-        // TEXT 路径不做隐藏文件跳过，保持与 master 一致
+        // #717：隐藏文件跳过不再限于 ORC，TEXT 同样跳过 _/. 开头的元数据文件，
+        // 但正常文本文件 data.txt 仍须被读取。
+        assertEquals(1, files.size());
+        assertTrue(files.iterator().next().endsWith("data.txt"));
+    }
+
+    // ---------- 端到端：ACID 表目录扫描 + 读取（issue #717 场景） ----------
+
+    @Test
+    public void acidTableDirScanThenReadYieldsBusinessRows() throws Exception {
+        File table = new File(tempDir, "acid_scan_read");
+        File base = new File(table, "base_0000001");
+        File delta = new File(table, "delta_0000001_0000001_0000");
+        assertTrue(base.mkdirs() && delta.mkdirs());
+        writeAcidOrc(new File(base, "bucket_00000"));
+        writeAcidOrc(new File(delta, "bucket_00000"));
+        Files.write(new File(base, "_orc_acid_version").toPath(), "2".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(delta, "_orc_acid_version").toPath(), "2".getBytes(StandardCharsets.UTF_8));
+
+        DFSUtil dfs = new DFSUtil(Configuration.from("{\"defaultFS\":\"file:///\"}"));
+        HashSet<String> files = dfs.getAllFiles(
+                Collections.singletonList(table.getAbsolutePath()), "orc", false, null);
+        // 扫描后只剩 2 个 bucket 数据文件，_orc_acid_version 全部被跳过
         assertEquals(2, files.size());
+        List<Record> all = new ArrayList<>();
+        for (String f : files) {
+            all.addAll(read(new File(java.net.URI.create(f)), "{\"column\":[]}"));
+        }
+        // 每个 bucket 2 行业务数据，读到的都是 row 内层字段而不是事务元数据
+        assertEquals(4, all.size());
+        for (Record r : all) {
+            assertEquals(2, r.getColumnNumber());
+            assertTrue("a1".equals(r.getColumn(0).asString()) || "a2".equals(r.getColumn(0).asString()));
+        }
     }
 
     // ---------- helpers ----------

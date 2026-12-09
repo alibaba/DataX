@@ -233,11 +233,14 @@ public class DFSUtil {
 
     // 根据用户指定的文件类型，将指定的文件类型的路径加入sourceHDFSAllFilesList
     private void addSourceFileByType(String filePath) {
-        // ORC 目录里可能混有 Hive ACID 元数据文件(_orc_acid_version)以及 _SUCCESS、.crc 等
-        // 以 _ 或 . 开头的隐藏文件，它们不是数据文件，跳过以免按 ORC 校验失败导致整个任务报错。
-        if (StringUtils.equalsIgnoreCase(this.specifiedFileType, Constant.ORC)
-                && HdfsPathFilter.isHiddenFile(new Path(filePath))) {
-            LOG.warn("文件[{}]是隐藏文件(以_或.开头)，非ORC数据文件，跳过不作处理！", filePath);
+        // Hadoop/Hive 约定：以 _ 或 . 开头的文件是隐藏/元数据文件，不是数据文件，
+        // 例如 _SUCCESS、Hive ACID 的 _orc_acid_version、Spark/Parquet 的
+        // _common_metadata/_metadata、.crc 校验文件。目录扫描时对所有 fileType 一律跳过：
+        // 否则 TEXT/CSV 会把它们当数据读入（脏数据），ORC/RC/SEQ 会在类型校验时
+        // 报 HdfsReader-10/HdfsReader-12 导致整个任务失败（issue #717）。
+        // 与 Hadoop FileInputFormat.hiddenFileFilter 的过滤口径一致。
+        if (HdfsPathFilter.isHiddenFile(new Path(filePath))) {
+            LOG.warn("文件[{}]是隐藏文件(以_或.开头)，非数据文件，跳过不作处理！", filePath);
             return;
         }
         // 检查file的类型和用户配置的fileType类型是否一致
