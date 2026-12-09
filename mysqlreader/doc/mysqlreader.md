@@ -208,13 +208,13 @@ MysqlReader插件实现了从Mysql读取数据。在底层实现上，MysqlReade
 
 * **driverVersion**
 
-	* 描述：指定本次作业使用的 MySQL 驱动版本。MysqlReader 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `mysql-connector-java-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `8.0.33`、`8.4.0`、`5.1.49`。
+	* 描述：指定本次作业使用的 MySQL 驱动版本。MysqlReader 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `mysql-connector-java-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `8.0`、`8.4`、`5.1`。
 
 	* 必选：否 <br />
 
-	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `5.1.49`） <br />
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `5.1` 系列） <br />
 
-	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本系列（如 `8.0`，省略第三位小版本号），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `8.0.33`），小版本升级后无需修改作业配置；建议写到能区分候选的粒度（如 `8.0` 而非 `8`）。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
 
 ### 3.3 类型转换
 
