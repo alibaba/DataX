@@ -6,8 +6,6 @@ import org.apache.commons.lang3.Validate;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.text.DecimalFormat;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -23,8 +21,12 @@ public class StrUtil {
 
     private final static DecimalFormat df = new DecimalFormat("0.00");
 
+    /**
+     * 变量名支持 ${x} 与 $x 两种写法，名字由 \w 段通过点号连接组成（如 db.name、a_b.c9）。
+     * 点号后必须紧跟 \w 段，因此裸写法末尾的句点（如 "cost $var."）不会被并入变量名。
+     */
     private static final Pattern VARIABLE_PATTERN = Pattern
-            .compile("(\\$)\\{?(\\w+)\\}?");
+            .compile("(\\$)\\{?(\\w+(?:\\.\\w+)*)\\}?");
 
     private static String SYSTEM_ENCODING = System.getProperty("file.encoding");
 
@@ -53,24 +55,20 @@ public class StrUtil {
 
 
     public static String replaceVariable(final String param) {
-        Map<String, String> mapping = new HashMap<String, String>();
-
         Matcher matcher = VARIABLE_PATTERN.matcher(param);
+        // 单趟顺序替换：避免先替换短占位符（如 $db）时破坏以其为前缀的长占位符（如 $db.name），
+        // 也保证替换值中的 $ 与 \ 按字面处理，不会被再次解释。
+        StringBuffer result = new StringBuffer();
         while (matcher.find()) {
             String variable = matcher.group(2);
             String value = System.getProperty(variable);
             if (StringUtils.isBlank(value)) {
                 value = matcher.group();
             }
-            mapping.put(matcher.group(), value);
+            matcher.appendReplacement(result, Matcher.quoteReplacement(value));
         }
-
-        String retString = param;
-        for (final String key : mapping.keySet()) {
-            retString = retString.replace(key, mapping.get(key));
-        }
-
-        return retString;
+        matcher.appendTail(result);
+        return result.toString();
     }
 
     public static String compressMiddle(String s, int headLength, int tailLength) {
