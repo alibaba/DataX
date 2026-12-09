@@ -421,10 +421,37 @@ public class Configuration {
 	}
 
 	/**
+	 * 目标类型是否可以直接由 JSON 树表示，因而不需要转换。
+	 * <p/>
+	 * 这些类型沿用历史语义：直接返回配置里的元素，不做任何转换。
+	 * 其余类型（用户自定义 POJO）在配置里存的是 JSONObject，必须经过
+	 * 序列化 + 反序列化才能变成目标类型。
+	 */
+	private static boolean isJsonNativeType(final Class<?> t) {
+		return t.isPrimitive()
+				|| t == Object.class
+				|| CharSequence.class.isAssignableFrom(t)
+				|| Number.class.isAssignableFrom(t)
+				|| Boolean.class.isAssignableFrom(t)
+				|| Character.class.isAssignableFrom(t)
+				// 含 JSONObject（实现 Map）与 JSONArray（实现 List）
+				|| Map.class.isAssignableFrom(t)
+				|| Collection.class.isAssignableFrom(t);
+	}
+
+	/**
 	 * 根据用户提供的json path，寻址List对象，如果对象不存在，返回null
+	 * <p/>
+	 * 目标类型是 JSON 原生类型（Object、String、数字、Boolean、Character、Map、
+	 * Collection 及其子类）时，直接返回配置中的元素，与历史行为一致；
+	 * 否则按 JSON 反序列化为目标类型，使调用方可以直接使用自定义 POJO。
 	 */
 	@SuppressWarnings("unchecked")
 	public <T> List<T> getList(final String path, Class<T> t) {
+		if (null != t && !isJsonNativeType(t)) {
+			return this.getListWithJson(path, t);
+		}
+
 		Object object = this.get(path, List.class);
 		if (null == object) {
 			return null;

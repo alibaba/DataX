@@ -2,6 +2,7 @@ package com.alibaba.datax.common.util;
 
 import com.alibaba.datax.common.exception.CommonErrorCode;
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.fastjson2.JSONObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +41,9 @@ public class ConfigurationTest {
             "  },\n" +
             "  \"common\": {\"column\": {\"encoding\": \"UTF-8\"}}\n" +
             "}";
+
+    private static final String USER_JSON =
+            "{\"users\":[{\"name\":\"user1\",\"age\":18},{\"name\":\"user2\"}]}";
 
     private Configuration configuration;
 
@@ -276,5 +282,90 @@ public class ConfigurationTest {
         assertNotNull(empty.getInternal());
         assertTrue(empty.getKeys().isEmpty());
         assertNull(empty.get("anything"));
+    }
+
+    @Test
+    @DisplayName("getList 指定 POJO 类型时按 JSON 反序列化，而不是返回 JSONObject")
+    public void testGetListWithPojoType() {
+        Configuration conf = Configuration.from(USER_JSON);
+
+        List<TestUser> users = conf.getList("users", TestUser.class);
+        assertEquals(2, users.size());
+        assertEquals("user1", users.get(0).getName());
+        assertEquals(18, users.get(0).getAge());
+        assertEquals("user2", users.get(1).getName());
+
+        // 默认值重载走同一条路径
+        assertEquals("user1",
+                conf.getList("users", new ArrayList<TestUser>(), TestUser.class).get(0).getName());
+        assertEquals("fallback", conf.getList("missing",
+                new ArrayList<TestUser>(Arrays.asList(new TestUser("fallback"))), TestUser.class)
+                .get(0).getName());
+
+        // path 不存在时仍然返回 null，不因目标类型是 POJO 而变化
+        assertNull(conf.getList("missing", TestUser.class));
+    }
+
+    @Test
+    @DisplayName("getList 对 JSON 原生类型保持原有语义：不转换元素")
+    public void testGetListKeepsLegacyBehaviorForJsonNativeTypes() {
+        Configuration conf = Configuration.from("{\"str\":[\"a\",\"b\"],"
+                + "\"obj\":[{\"name\":\"u1\"}],\"num\":[1,2],\"big\":[2147483648],"
+                + "\"nested\":[[1,2]]}");
+
+        // String：元素原样返回
+        assertEquals(Arrays.asList("a", "b"), conf.getList("str", String.class));
+
+        // Map / Object / JSONObject：元素仍是配置里的 JSONObject，可以直接强转
+        for (Class<?> t : new Class<?>[]{Map.class, Object.class, JSONObject.class}) {
+            assertTrue((Object) conf.getList("obj", t).get(0) instanceof JSONObject);
+        }
+
+        // List 目标类型由 Collection 白名单覆盖，嵌套数组仍是 JSONArray
+        assertTrue((Object) conf.getList("nested", List.class).get(0) instanceof List);
+
+        // Integer：不做窄化，Long 仍是 Long（与历史行为一致）
+        assertTrue((Object) conf.getList("big", Integer.class).get(0) instanceof Long);
+        assertEquals(Arrays.asList(1, 2), conf.getList("num", Integer.class));
+
+        // String 目标类型遇到对象元素：仍沿用旧语义（元素是 JSONObject，不转成 JSON 文本）
+        assertTrue((Object) conf.getList("obj", String.class).get(0) instanceof JSONObject);
+
+        // 目标类型已匹配时返回同一个实例，而不是深拷贝
+        TestUser inline = new TestUser("inline");
+        Configuration own = Configuration.newDefault();
+        own.set("users", Arrays.asList(inline));
+        assertSame(inline, own.getList("users", Object.class).get(0));
+        assertEquals("inline", own.getList("users", TestUser.class).get(0).getName());
+        assertNotSame(inline, own.getList("users", TestUser.class).get(0));
+    }
+
+    /** getList 目标类型为自定义 POJO 时的载体 */
+    public static class TestUser {
+        private String name;
+        private int age;
+
+        public TestUser() {
+        }
+
+        public TestUser(String name) {
+            this.name = name;
+        }
+
+        public String getName() {
+            return name;
+        }
+
+        public void setName(String name) {
+            this.name = name;
+        }
+
+        public int getAge() {
+            return age;
+        }
+
+        public void setAge(int age) {
+            this.age = age;
+        }
     }
 }
