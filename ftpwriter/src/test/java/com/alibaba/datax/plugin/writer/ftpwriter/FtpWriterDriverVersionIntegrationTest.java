@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 无 Docker 时由 {@link Testcontainers#disabledWithoutDocker()} 自动跳过。</p>
  *
  * <p>版本断言以 {@code JSch.class} 的 codeSource 文件名为准，不用 {@code JSch.VERSION} 常量——
- * 上游 0.1.55 jar 里该常量仍是 "0.1.54"（未随版本更新）。</p>
+ * 原版 jar 的该常量可能未随版本更新。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("FtpWriter jsch 版本可配集成测试")

@@ -21,8 +21,8 @@ import java.util.List;
  *
  * <h3>1. SFTP：必须给 sshd 追加 legacy 算法（compat 夹具）</h3>
  *
- * <p>DataX ftp 插件的 jsch 已版本可配：默认 {@code com.github.mwiede:jsch:2.28.9}，
- * 作业 {@code driverVersion} 可配 {@code 0.1.54}/{@code 0.1.55}（com.jcraft 原版）回退老 SSH 服务器。
+ * <p>DataX ftp 插件的 jsch 已版本可配：默认 {@code com.github.mwiede} 维护分支，
+ * 作业 {@code driverVersion} 可配 com.jcraft 原版回退老 SSH 服务器。
  * 原版 jsch 只会协商 {@code diffie-hellman-group14-sha1} / {@code diffie-hellman-group1-sha1}
  * 这类 KEX，以及 {@code ssh-rsa}（SHA-1）主机密钥。
  * 而 {@code atmoz/sftp:alpine} 自带的 OpenSSH 10.x 默认只剩
@@ -151,7 +151,7 @@ public final class FtpTestContainers {
     }
 
     /**
-     * 生成兼容全部内置 jsch 版本（含原版 0.1.54/0.1.55）的 sshd_config。
+     * 生成兼容全部内置 jsch 版本（含 com.jcraft 原版）的 sshd_config。
      *
      * <p>内容与镜像原生 sshd_config 保持一致，仅追加 legacy KEX / 主机密钥 / 加密算法。</p>
      */
@@ -168,7 +168,7 @@ public final class FtpTestContainers {
                 + "Subsystem sftp internal-sftp\n"
                 + "ForceCommand internal-sftp\n"
                 + "ChrootDirectory %h\n"
-                // 以下几行是为原版 jsch（0.1.54/0.1.55）保留的 legacy 算法
+                // 以下几行是为原版 jsch 保留的 legacy 算法
                 + "KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1\n"
                 + "HostKeyAlgorithms +ssh-rsa\n"
                 + "PubkeyAcceptedAlgorithms +ssh-rsa\n"
@@ -185,11 +185,11 @@ public final class FtpTestContainers {
      * 起一个只开新算法的 sshd（atmoz/sftp）：#1868 回归夹具。
      *
      * <p>主机密钥仅 ed25519/rsa-sha2（无 ssh-rsa/SHA-1、无 ecdsa），KEX 仅 curve25519，
-     * 加密仅 chacha20/AES-GCM：原版 jsch（0.1.54/0.1.55）必然 {@code Algorithm negotiation fail}，
-     * 默认 mwiede 2.28.9 可正常连接。</p>
+     * 加密仅 chacha20/AES-GCM：原版 jsch 必然 {@code Algorithm negotiation fail}，
+     * 默认 mwiede 分支可正常连接。</p>
      *
      * <p>KEX 只留 curve25519 是有意为之：Java 8 下它依赖 BouncyCastle，
-     * 发布包已随 2.28.9 版本目录内置 bcprov——默认版本能连上即证明
+     * 发布包已随默认版本目录内置 bcprov——默认版本能连上即证明
      * 版本目录递归加载与 BC 生效。</p>
      */
     public static GenericContainer<?> sftpModernOnly() throws IOException {

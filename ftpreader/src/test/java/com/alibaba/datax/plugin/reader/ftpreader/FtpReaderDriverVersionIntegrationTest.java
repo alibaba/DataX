@@ -28,10 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 无 Docker 时由 {@link Testcontainers#disabledWithoutDocker()} 自动跳过。</p>
  *
  * <p>版本断言以 {@code JSch.class} 的 codeSource 文件名为准，不用 {@code JSch.VERSION} 常量——
- * 上游 0.1.55 jar 里该常量仍是 "0.1.54"（未随版本更新）。</p>
+ * 原版 jar 的该常量可能未随版本更新。</p>
  *
  * <p>另含 #1868 回归：仅新算法的服务器（{@link FtpTestContainers#sftpModernOnly()}），
- * 默认 mwiede 2.28.9 可连，原版 jsch 0.1.54 必然协商失败。</p>
+ * 默认版本（mwiede 分支）可连，原版 jsch 必然协商失败。</p>
  */
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("FtpReader jsch 版本可配集成测试")
@@ -138,12 +138,12 @@ public class FtpReaderDriverVersionIntegrationTest {
     }
 
     @Test
-    @DisplayName("#1868 回归：仅新算法服务器，默认 2.28.9 可连，0.1.54 协商失败")
+    @DisplayName("#1868 回归：仅新算法服务器，默认版本可连，原版协商失败")
     public void modernOnlyServerRegression() throws Exception {
-        // 默认 mwiede 2.28.9：支持 curve25519 / ed25519 / AES-GCM，可连
+        // 默认版本（mwiede 分支）：支持 curve25519 / ed25519 / AES-GCM，可连
         assertReadsWithVersion(SFTP_MODERN, null, "2.28.9");
 
-        // 原版 0.1.54：无共同 KEX/主机密钥算法，必然 Algorithm negotiation fail
+        // 原版 jsch：无共同 KEX/主机密钥算法，必然 Algorithm negotiation fail
         try (DriverLoaderTestSupport.PluginVersionScope scope =
                      DriverLoaderTestSupport.openPlugin("ftp", "reader", DEFAULT_VERSION, candidates(), "0.1.54")) {
             ClassLoader cl = scope.loader();

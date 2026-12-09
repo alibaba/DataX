@@ -107,7 +107,7 @@
 			     mwiede 与 jcraft 坐标不同但类名完全相同，更不能同时进 libs；
 			     故用 dependency:copy 的 artifactItems 逐个指定版本，绕开仲裁。
 			     destFileName 以 .candidate 结尾，避开 JarLoader 初始化时对 .jar 的全量扫描。
-			     默认版本 2.28.9 用版本目录布局（ext_libs/2.28.9/），随包内置 BouncyCastle
+			     默认版本用版本目录布局（ext_libs/<默认版本>/），随包内置 BouncyCastle
 			     （mwiede 的可选依赖，Java 8 下无它则 curve25519/ed25519 不可用），
 			     DriverLoader 匹配到版本目录时递归加载其中全部 jar。 -->
 			<plugin>
@@ -140,7 +140,7 @@
 							</artifactItems>
 						</configuration>
 					</execution>
-					<!-- 默认版本目录：jsch 2.28.9 + BouncyCastle（版本取 mwiede 官方构建所用 1.87） -->
+					<!-- 默认版本目录：jsch + BouncyCastle（BC 版本与 mwiede 官方构建所用一致） -->
 					<execution>
 						<id>copy-default-version-dir</id>
 						<phase>process-test-resources</phase>
