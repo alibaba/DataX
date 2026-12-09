@@ -257,11 +257,11 @@ HdfsWriter提供向HDFS文件系统指定路径中写入TEXTFile文件和ORCFile
 
 * **compress**
 
-	* 描述：hdfs文件压缩类型，默认不填写意味着没有压缩。其中：text类型文件支持压缩类型有gzip、bzip2;orc类型文件支持的压缩类型有NONE、SNAPPY（需要用户安装SnappyCodec）。 <br />
+	* 描述：hdfs文件压缩类型。text类型文件支持gzip、bzip2，不填写表示不压缩；orc类型文件支持NONE、SNAPPY、ZLIB，其中NONE表示不压缩，不填写时沿用Hive默认压缩（ZLIB），与历史版本行为一致。ORC的SNAPPY压缩由ORC库内部实现，无需额外安装Hadoop SnappyCodec。 <br />
 
 	* 必选：否 <br />
 
-	* 默认值：无压缩 <br />
+	* 默认值：text为不压缩；orc为ZLIB <br />
 
 * **hadoopConfig**
 
