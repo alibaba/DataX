@@ -4,6 +4,8 @@ import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
 import java.math.BigInteger;
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
 import java.util.*;
 
 /**
@@ -90,6 +92,66 @@ public final class RangeSplitUtil {
 
             return result;
         }
+    }
+
+    /**
+     * 按时间区间切分，返回可用于 SQL 区间条件的端点字符串数组（长度 = 切分份数 + 1）。
+     * <p>
+     * 先把左右端点换算成毫秒数，复用 {@link #doBigIntegerSplit} 做均分，再把中间端点格式化为
+     * {@code yyyy-MM-dd HH:mm:ss}。最后一个端点是末段条件 {@code pk <= 上界} 的上界，必须保留
+     * 真实 right 的全精度值：毫秒均分 + 秒级格式化都会截断亚秒精度，若直接拿截断值当上界，
+     * {@code (截断值, right]} 区间的数据会在所有分片里都读不到。
+     * <p>
+     * 秒级格式化可能让相邻端点落到同一秒，这里去掉相邻重复端点以避免产生空分片，但始终保留
+     * 首尾两个端点，保证返回长度 >= 2（与数值/字符串切分一致，min==max 时退化为单个闭区间）。
+     *
+     * @param left              区间左端点（最小值），不可为 null
+     * @param right             区间右端点（最大值），不可为 null
+     * @param expectSliceNumber 期望切分份数，必须 >= 1
+     */
+    public static String[] doTimestampSplit(Timestamp left, Timestamp right, int expectSliceNumber) {
+        if (null == left || null == right) {
+            throw new IllegalArgumentException(String.format(
+                    "对 Timestamp 进行切分时，其左右区间不能为 null. 此处:left=[%s],right=[%s].", left, right));
+        }
+        // 调整大小顺序，确保 left <= right
+        if (left.after(right)) {
+            Timestamp temp = left;
+            left = right;
+            right = temp;
+        }
+
+        BigInteger[] points = doBigIntegerSplit(BigInteger.valueOf(left.getTime()),
+                BigInteger.valueOf(right.getTime()), expectSliceNumber);
+
+        SimpleDateFormat format = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        String[] formatted = new String[points.length];
+        for (int i = 0; i < points.length - 1; i++) {
+            formatted[i] = format.format(new Timestamp(points[i].longValue()));
+        }
+        // 末段上界保留真实 max 的全精度值，避免截断丢数据
+        formatted[points.length - 1] = timestampToSqlString(right);
+
+        // 去掉相邻重复端点（秒级截断所致），始终保留首尾，保证长度 >= 2
+        List<String> merged = new ArrayList<String>(formatted.length);
+        for (int i = 0; i < formatted.length; i++) {
+            if (i == 0 || i == formatted.length - 1
+                    || !formatted[i].equals(merged.get(merged.size() - 1))) {
+                merged.add(formatted[i]);
+            }
+        }
+        return merged.toArray(new String[0]);
+    }
+
+    /**
+     * Timestamp 转 SQL 字面量字符串：保留亚秒精度，小数部分为 0 时不追加 .0。
+     */
+    private static String timestampToSqlString(Timestamp timestamp) {
+        String tsString = timestamp.toString();
+        if (tsString.endsWith(".0")) {
+            tsString = tsString.substring(0, tsString.length() - 2);
+        }
+        return tsString;
     }
 
     private static void checkIfBetweenRange(int value, int left, int right) {
