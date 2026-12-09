@@ -288,7 +288,11 @@ public class HdfsWriter extends Writer {
             boolean isEndWithSeparator = userPath.endsWith(String.valueOf(IOUtils.DIR_SEPARATOR_UNIX));
             String tmpSuffix;
             do {
-                tmpSuffix = UUID.randomUUID().toString().replace('-', '_');
+                // 临时目录名后缀必须是 32 位小写 hex（uuid 去掉 '-'），与
+                // HdfsHelper.isTmpDirName 的防误删校验保持一致。若写成
+                // replace('-', '_') 会得到 36 位且含 '_' 的后缀，校验必然拒绝，
+                // 导致临时目录删不掉而残留（issue #2473）。不要改回 '_' 替换。
+                tmpSuffix = UUID.randomUUID().toString().replace("-", "");
                 if (!isEndWithSeparator || String.valueOf(IOUtils.DIR_SEPARATOR_UNIX).equals(userPath)) {
                     tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR_UNIX);
                 } else {
