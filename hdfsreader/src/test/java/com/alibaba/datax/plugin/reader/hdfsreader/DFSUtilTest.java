@@ -180,13 +180,17 @@ class DFSUtilTest {
     }
 
     @Test
-    void getAllColumnsCountClosesReaderStream() throws Exception {
+    void getOrcSchemaInfoClosesReaderStream() throws Exception {
         String path = writeOrcFile("data.orc");
         DFSUtil dfsUtil = newDFSUtil();
 
-        Method method = DFSUtil.class.getDeclaredMethod("getAllColumnsCount", String.class);
+        // getAllColumnsCount 已并入 getOrcSchemaInfo（ACID 识别 + 有效列数），同样必须关闭 Reader
+        Method method = DFSUtil.class.getDeclaredMethod("getOrcSchemaInfo", String.class);
         method.setAccessible(true);
-        int count = (Integer) method.invoke(dfsUtil, path);
+        Object schemaInfo = method.invoke(dfsUtil, path);
+        java.lang.reflect.Field countField = schemaInfo.getClass().getDeclaredField("columnCount");
+        countField.setAccessible(true);
+        int count = countField.getInt(schemaInfo);
 
         assertEquals(2, count);
         assertSingleStreamClosed();

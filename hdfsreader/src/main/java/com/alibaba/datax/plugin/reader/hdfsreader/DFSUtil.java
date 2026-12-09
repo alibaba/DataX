@@ -33,6 +33,7 @@ import org.apache.hadoop.io.*;
 import org.apache.hadoop.mapred.*;
 import org.apache.hadoop.security.UserGroupInformation;
 import org.apache.hadoop.util.ReflectionUtils;
+import org.apache.orc.TypeDescription;
 import org.apache.parquet.example.data.Group;
 import org.apache.parquet.hadoop.ParquetReader;
 import org.apache.parquet.hadoop.example.GroupReadSupport;
@@ -72,6 +73,14 @@ public class DFSUtil {
 
 
     private static final int DIRECTORY_SIZE_GUESS = 16 * 1024;
+
+    /**
+     * Hive ACID（事务表）ORC 文件的顶层 schema：前 5 列是事务元数据，第 6 列 row
+     * 是一个 struct，真正的业务字段都在 row 内层。字段名与顺序由 Hive AcidUtils 定义。
+     */
+    private static final List<String> ORC_ACID_TOP_FIELDS = Collections.unmodifiableList(Arrays.asList(
+            "operation", "originalTransaction", "bucket", "rowId", "currentTransaction", "row"));
+    private static final int ORC_ACID_ROW_FIELD_INDEX = 5;
 
     public static final String HDFS_DEFAULTFS_KEY = "fs.defaultFS";
     public static final String HADOOP_SECURITY_AUTHENTICATION_KEY = "hadoop.security.authentication";
@@ -224,6 +233,13 @@ public class DFSUtil {
 
     // 根据用户指定的文件类型，将指定的文件类型的路径加入sourceHDFSAllFilesList
     private void addSourceFileByType(String filePath) {
+        // ORC 目录里可能混有 Hive ACID 元数据文件(_orc_acid_version)以及 _SUCCESS、.crc 等
+        // 以 _ 或 . 开头的隐藏文件，它们不是数据文件，跳过以免按 ORC 校验失败导致整个任务报错。
+        if (StringUtils.equalsIgnoreCase(this.specifiedFileType, Constant.ORC)
+                && HdfsPathFilter.isHiddenFile(new Path(filePath))) {
+            LOG.warn("文件[{}]是隐藏文件(以_或.开头)，非ORC数据文件，跳过不作处理！", filePath);
+            return;
+        }
         // 检查file的类型和用户配置的fileType类型是否一致
         boolean isMatchedFileType = checkHdfsFileType(filePath, this.specifiedFileType);
 
@@ -343,10 +359,12 @@ public class DFSUtil {
         StringBuilder allColumnTypes = new StringBuilder();
         boolean isReadAllColumns = false;
         int columnIndexMax = -1;
+        // 识别 Hive ACID（事务表）ORC 布局：顶层是 5 个事务元数据列 + 1 个 row struct，
+        // 业务字段在 row 内层。识别后按内层字段读取，避免把事务列和整行 struct 当成数据。
+        OrcSchemaInfo orcSchema = getOrcSchemaInfo(sourceOrcFilePath);
         // 判断是否读取所有列
         if (null == column || column.size() == 0) {
-            int allColumnsCount = getAllColumnsCount(sourceOrcFilePath);
-            columnIndexMax = allColumnsCount - 1;
+            columnIndexMax = orcSchema.columnCount - 1;
             isReadAllColumns = true;
         } else {
             columnIndexMax = getMaxIndex(column);
@@ -401,8 +419,16 @@ public class DFSUtil {
                         while (reader.next(key, value)) {
                             recordFields = new ArrayList<Object>();
 
+                            // ACID 文件顶层第 6 列(row)才是业务数据，先取出内层 struct 再按列读取；
+                            // 普通 ORC 文件直接用顶层 value，行为不变。
+                            Object rowData = value;
+                            if (orcSchema.acid) {
+                                List<Object> topFields = inspector.getStructFieldsDataAsList(value);
+                                rowData = (topFields != null && topFields.size() > ORC_ACID_ROW_FIELD_INDEX)
+                                        ? topFields.get(ORC_ACID_ROW_FIELD_INDEX) : null;
+                            }
                             for (int i = 0; i <= columnIndexMax; i++) {
-                                Object field = inspector.getStructFieldData(value, fields.get(i));
+                                Object field = inspector.getStructFieldData(rowData, fields.get(i));
                                 recordFields.add(field);
                             }
                             List<ColumnEntry> hivePartitionColumnEntrys = UnstructuredStorageReaderUtil.getListColumnEntry(readerSliceConfig, com.alibaba.datax.plugin.unstructuredstorage.reader.Key.HIVE_PARTION_COLUMN);
@@ -560,14 +586,50 @@ public class DFSUtil {
         return record;
     }
 
-    private int getAllColumnsCount(String filePath) {
+    /**
+     * 打开 ORC footer，识别是否为 Hive ACID 布局，并给出有效列数。
+     * ACID 文件的有效列是 row struct 内层的业务字段；普通文件就是顶层字段。
+     */
+    private OrcSchemaInfo getOrcSchemaInfo(String filePath) {
         Path path = new Path(filePath);
         // OrcFile.createReader 会打开文件，Reader 实现了 Closeable，用完必须关闭
         try (Reader reader = OrcFile.createReader(path, OrcFile.readerOptions(hadoopConf))) {
-            return reader.getTypes().get(0).getSubtypesCount();
+            TypeDescription schema = reader.getSchema();
+            boolean acid = isAcidOrcSchema(schema);
+            TypeDescription effective = acid ? schema.getChildren().get(ORC_ACID_ROW_FIELD_INDEX) : schema;
+            int columnCount = effective.getCategory() == TypeDescription.Category.STRUCT
+                    ? effective.getChildren().size() : 0;
+            return new OrcSchemaInfo(acid, columnCount);
         } catch (IOException e) {
             String message = "读取orcfile column列数失败，请联系系统管理员";
             throw DataXException.asDataXException(HdfsReaderErrorCode.READ_FILE_ERROR, message);
+        }
+    }
+
+    /**
+     * 判断 ORC 顶层 schema 是否为 Hive ACID 的 row 结构：顶层是 struct，字段名与顺序
+     * 恰好是 5 个事务元数据列 + row，且 row 本身是 struct。只有完全匹配才认定为 ACID，
+     * 避免误伤恰好有同名列的普通文件。
+     */
+    static boolean isAcidOrcSchema(TypeDescription schema) {
+        if (schema == null || schema.getCategory() != TypeDescription.Category.STRUCT) {
+            return false;
+        }
+        if (!ORC_ACID_TOP_FIELDS.equals(schema.getFieldNames())) {
+            return false;
+        }
+        List<TypeDescription> children = schema.getChildren();
+        return children.size() == ORC_ACID_TOP_FIELDS.size()
+                && children.get(ORC_ACID_ROW_FIELD_INDEX).getCategory() == TypeDescription.Category.STRUCT;
+    }
+
+    private static final class OrcSchemaInfo {
+        final boolean acid;
+        final int columnCount;
+
+        OrcSchemaInfo(boolean acid, int columnCount) {
+            this.acid = acid;
+            this.columnCount = columnCount;
         }
     }
 
