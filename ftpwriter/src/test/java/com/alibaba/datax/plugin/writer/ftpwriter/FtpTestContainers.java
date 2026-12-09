@@ -139,7 +139,23 @@ public final class FtpTestContainers {
      * 起一个 sshd（atmoz/sftp），sshd_config 已替换为全部内置 jsch 版本都能协商的算法集合。
      */
     public static GenericContainer<?> sftp() throws IOException {
-        Path sshdConfig = writeSshdCompatConfig();
+        return sftpWithConfig(writeSshdCompatConfig(true));
+    }
+
+    /**
+     * 起一个**不做 chroot** 的 sshd（atmoz/sftp），算法集合同 {@link #sftp()}。
+     *
+     * <p>用于根目录写入的端到端回归（#961）：{@link #sftp()} 的 {@code ChrootDirectory %h}
+     * 受 OpenSSH 安全约束，chroot 根目录必须 root 属主且不可被登录用户写，
+     * 因此客户端视角的「/」永远写不进文件，无法验证「写 /test.txt 落在根目录」。
+     * 本夹具去掉 chroot，客户端的「/」就是容器真实根目录，
+     * 用例侧把根目录临时置为可写（一次性测试容器）后即可端到端验证。</p>
+     */
+    public static GenericContainer<?> sftpNoChroot() throws IOException {
+        return sftpWithConfig(writeSshdCompatConfig(false));
+    }
+
+    private static GenericContainer<?> sftpWithConfig(Path sshdConfig) {
         // SFTP_USERS 格式：user:pass:uid:gid:subdir，最后一个字段会建成 /home/<user>/<subdir>
         String usersConf = USERNAME + ":" + PASSWORD + ":1001:1001:upload";
 
@@ -154,8 +170,10 @@ public final class FtpTestContainers {
      * 生成兼容全部内置 jsch 版本（含 com.jcraft 原版）的 sshd_config。
      *
      * <p>内容与镜像原生 sshd_config 保持一致，仅追加 legacy KEX / 主机密钥 / 加密算法。</p>
+     *
+     * @param chroot 是否保留镜像原生的 {@code ChrootDirectory %h}
      */
-    private static Path writeSshdCompatConfig() throws IOException {
+    private static Path writeSshdCompatConfig(boolean chroot) throws IOException {
         String config = ""
                 + "Port 22\n"
                 + "Protocol 2\n"
@@ -167,7 +185,7 @@ public final class FtpTestContainers {
                 + "AllowTcpForwarding no\n"
                 + "Subsystem sftp internal-sftp\n"
                 + "ForceCommand internal-sftp\n"
-                + "ChrootDirectory %h\n"
+                + (chroot ? "ChrootDirectory %h\n" : "")
                 // 以下几行是为原版 jsch 保留的 legacy 算法
                 + "KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group1-sha1\n"
                 + "HostKeyAlgorithms +ssh-rsa\n"
