@@ -4,6 +4,7 @@ import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.datax.plugin.rdbms.writer.Key;
 
@@ -27,6 +28,7 @@ public class MysqlWriter extends Writer {
         @Override
         public void init() {
             this.originalConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.originalConfig, "mysql", "writer");
             this.commonRdbmsWriterJob = new CommonRdbmsWriter.Job(DATABASE_TYPE);
             this.commonRdbmsWriterJob.init(this.originalConfig);
         }
@@ -64,6 +66,7 @@ public class MysqlWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "mysql", "writer");
             this.commonRdbmsWriterTask = new CommonRdbmsWriter.Task(DATABASE_TYPE);
             this.commonRdbmsWriterTask.init(this.writerSliceConfig);
         }

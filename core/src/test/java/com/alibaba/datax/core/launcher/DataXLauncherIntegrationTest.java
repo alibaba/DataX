@@ -150,6 +150,26 @@ class DataXLauncherIntegrationTest {
                 "mysqlreader");
         installPlugin(home, "writer", "com.alibaba.datax.plugin.writer.streamwriter.StreamWriter",
                 "streamwriter");
+        provisionMysqlDriverExtLibs(home);
+    }
+
+    /**
+     * mysqlreader 驱动现以 .candidate 后缀放 ext_libs，由 DriverLoader 运行时加载。
+     * 这里把 lib 下的 mysql 驱动 jar 复制一份到插件 ext_libs（加 .candidate 后缀），
+     * 以复刻发行包布局。
+     */
+    private static void provisionMysqlDriverExtLibs(Path home) throws IOException {
+        Path lib = home.resolve("lib");
+        Path extLibs = Files.createDirectories(
+                home.resolve("plugin").resolve("reader").resolve("mysqlreader").resolve("ext_libs"));
+        try (Stream<Path> jars = Files.list(lib)) {
+            for (Path jar : (Iterable<Path>) jars
+                    .filter(p -> p.getFileName().toString().startsWith("mysql-connector-java-"))
+                    .filter(p -> p.getFileName().toString().endsWith(".jar"))::iterator) {
+                Files.copy(jar, extLibs.resolve(jar.getFileName().toString() + ".candidate"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
     }
 
     /**

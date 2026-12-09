@@ -19,7 +19,8 @@ public enum CommonErrorCode implements ErrorCode {
     HOOK_INTERNAL_ERROR("Common-12", "errorcode.hook_internal_error", "Hook运行错误 ."),
     SHUT_DOWN_TASK("Common-20", "errorcode.shut_down_task", "Task收到了shutdown指令，为failover做准备"),
     WAIT_TIME_EXCEED("Common-21", "errorcode.wait_time_exceed", "等待时间超出范围"),
-    TASK_HUNG_EXPIRED("Common-22", "errorcode.task_hung_expired", "任务hung住，Expired");
+    TASK_HUNG_EXPIRED("Common-22", "errorcode.task_hung_expired", "任务hung住，Expired"),
+    DRIVER_LOAD_ERROR("Common-13", "errorcode.driver_load_error", "依赖加载错误. 请确认 driverVersion 配置正确，且插件 ext_libs 目录存在对应版本的依赖.");
 
     private final String code;
 

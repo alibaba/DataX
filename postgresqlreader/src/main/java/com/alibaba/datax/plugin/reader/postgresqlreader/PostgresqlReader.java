@@ -7,6 +7,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 
 import java.util.List;
 
@@ -22,6 +23,7 @@ public class PostgresqlReader extends Reader {
         @Override
         public void init() {
             this.originalConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.originalConfig, "postgresql", "reader");
             int fetchSize = this.originalConfig.getInt(com.alibaba.datax.plugin.rdbms.reader.Constant.FETCH_SIZE,
                     Constant.DEFAULT_FETCH_SIZE);
             if (fetchSize < 1) {
@@ -59,6 +61,7 @@ public class PostgresqlReader extends Reader {
         @Override
         public void init() {
             this.readerSliceConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.readerSliceConfig, "postgresql", "reader");
             this.commonRdbmsReaderSlave = new PgCommonRdbmsReader.Task(DATABASE_TYPE, super.getTaskGroupId(), super.getTaskId());
             this.commonRdbmsReaderSlave.init(this.readerSliceConfig);
         }

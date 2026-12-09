@@ -7,6 +7,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.datax.plugin.rdbms.writer.Constant;
 import com.alibaba.datax.plugin.rdbms.writer.Key;
@@ -40,6 +41,7 @@ public class PostgresqlWriter extends Writer {
 		@Override
 		public void init() {
 			this.originalConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.originalConfig, "postgresql", "writer");
 
 			String writeMode = this.originalConfig.getString(Key.WRITE_MODE);
 			if (null != writeMode) {
@@ -131,6 +133,7 @@ public class PostgresqlWriter extends Writer {
 		@Override
 		public void init() {
 			this.writerSliceConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.writerSliceConfig, "postgresql", "writer");
 			this.commonRdbmsWriterSlave = new PgCommonWriter.Task(this.writerSliceConfig);
 			this.commonRdbmsWriterSlave.init(this.writerSliceConfig);
 		}

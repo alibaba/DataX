@@ -213,6 +213,16 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 	* 默认值：replace <br />
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 PostgreSQL 驱动版本。PostgresqlWriter 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `postgresql-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `42.3.3`、`42.7.12`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `42.7.12`） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 ### 3.3 upsert 配置样例
 
 目的表存在主键/唯一约束时，可用 `writeMode: upsert` 实现"存在则更新、不存在则插入"：

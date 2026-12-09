@@ -95,6 +95,14 @@
             <scope>test</scope>
         </dependency>
 
+        <!-- mysqlreader 驱动已改 provided（不再传递）；启动脚本集成测试需显式引入驱动以 provision ext_libs -->
+        <dependency>
+            <groupId>mysql</groupId>
+            <artifactId>mysql-connector-java</artifactId>
+            <version>${mysql.driver.version}</version>
+            <scope>test</scope>
+        </dependency>
+
         <dependency>
             <groupId>com.alibaba.datax</groupId>
             <artifactId>streamwriter</artifactId>

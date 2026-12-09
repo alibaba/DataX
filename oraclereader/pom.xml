@@ -47,6 +47,9 @@
             <groupId>com.oracle</groupId>
             <artifactId>ojdbc6</artifactId>
             <version>11.2.0.3</version>
+            <!-- 驱动不再打进 libs：多版本由下方 maven-dependency-plugin 构建期拉取到
+                 target/ext_libs，经 assembly 以 .candidate 后缀发布，运行时由 DriverLoader 选用。 -->
+            <scope>provided</scope>
         </dependency>
 
     </dependencies>
@@ -61,6 +64,40 @@
                     <target>${jdk-version}</target>
                     <encoding>${project-sourceEncoding}</encoding>
                 </configuration>
+            </plugin>
+            <!-- 构建期拉取多版本 Oracle 驱动到 target/ext_libs（git 零 jar），.candidate 后缀避开 JarLoader 全量扫描。
+                 ojdbc6 覆盖 11g；ojdbc8(19c LTS, JDK8) 覆盖 12c+。ojdbc7/ojdbc14 不在 Central，需用户自行补充。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.7.0</version>
+                <executions>
+                    <execution>
+                        <id>copy-driver-candidates</id>
+                        <phase>process-test-resources</phase>
+                        <goals>
+                            <goal>copy</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/ext_libs</outputDirectory>
+                            <stripVersion>false</stripVersion>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>com.oracle</groupId>
+                                    <artifactId>ojdbc6</artifactId>
+                                    <version>11.2.0.3</version>
+                                    <destFileName>ojdbc6-11.2.0.3.jar.candidate</destFileName>
+                                </artifactItem>
+                                <artifactItem>
+                                    <groupId>com.oracle.database.jdbc</groupId>
+                                    <artifactId>ojdbc8</artifactId>
+                                    <version>19.23.0.0</version>
+                                    <destFileName>ojdbc8-19.23.0.0.jar.candidate</destFileName>
+                                </artifactItem>
+                            </artifactItems>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
             <!-- assembly plugin -->
             <plugin>

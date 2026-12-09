@@ -76,4 +76,24 @@
             <version>18.0</version>
         </dependency>
 	</dependencies>
+
+	<build>
+		<plugins>
+			<!-- 发布 test-jar：DriverLoaderTestSupport 供各插件模块的驱动版本集成测试复用 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>test-jar</id>
+						<!-- 绑定到 test 阶段之前：CI 跑 clean test 时消费方即可解析到 test-jar -->
+						<phase>process-test-classes</phase>
+						<goals>
+							<goal>test-jar</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+		</plugins>
+	</build>
 </project>
