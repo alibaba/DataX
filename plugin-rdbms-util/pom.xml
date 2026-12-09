@@ -86,6 +86,8 @@
 				<executions>
 					<execution>
 						<id>test-jar</id>
+						<!-- 绑定到 test 阶段之前：CI 跑 clean test 时消费方即可解析到 test-jar -->
+						<phase>process-test-classes</phase>
 						<goals>
 							<goal>test-jar</goal>
 						</goals>

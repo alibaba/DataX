@@ -162,7 +162,7 @@ public final class DriverLoaderTestSupport {
         URL[] urls = ((URLClassLoader) sys).getURLs();
         List<URL> out = new ArrayList<URL>();
         for (URL u : urls) {
-            out.add(u);
+            addCanonical(out, u);
             File f = new File(u.toURI());
             if (f.isFile() && f.getName().endsWith(".jar")) {
                 JarFile jf = null;
@@ -176,7 +176,7 @@ public final class DriverLoaderTestSupport {
                                 if (entry.isEmpty()) {
                                     continue;
                                 }
-                                out.add(entry.contains("://") ? new URL(entry)
+                                addCanonical(out, entry.contains("://") ? new URL(entry)
                                         : new File(f.getParentFile(), entry).toURI().toURL());
                             }
                         }
@@ -189,6 +189,16 @@ public final class DriverLoaderTestSupport {
             }
         }
         return out.toArray(new URL[0]);
+    }
+
+    /** 规范化为绝对路径（解析 surefire booter manifest 里的 "../" 相对条目），避免 URLClassLoader 打不开。 */
+    private static void addCanonical(List<URL> out, URL u) {
+        try {
+            File f = new File(u.toURI()).getCanonicalFile();
+            out.add(f.toURI().toURL());
+        } catch (Exception e) {
+            out.add(u);
+        }
     }
 
     private static Object invoke(java.lang.reflect.Method m, Object target, Object... args) throws Exception {

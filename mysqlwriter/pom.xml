@@ -139,6 +139,14 @@
 					</execution>
 				</executions>
 			</plugin>
+			<!-- 驱动版本集成测试会操纵全局 DriverManager/类加载器，按类 fork 隔离，避免污染同模块其它测试 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-surefire-plugin</artifactId>
+				<configuration>
+					<reuseForks>false</reuseForks>
+				</configuration>
+			</plugin>
 			<!-- assembly plugin -->
 			<plugin>
 				<artifactId>maven-assembly-plugin</artifactId>
