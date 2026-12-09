@@ -303,6 +303,101 @@ jobs:
           fi
           echo "产物校验通过"
 
+      # 轻量版 release：只带自研 jar + git 内置驱动 + core lib + mvnw + 每插件 deps-pom.xml，
+      # Maven 三方依赖运行时按插件粒度用 mvnw 拉取。设计与生成逻辑见 scripts/build-lite.py。
+      - name: Build lite package
+        run: |
+          set -euo pipefail
+          python3 scripts/build-lite.py --version "${{ steps.ver.outputs.version }}"
+          ls -l target/datax-lite.tar.gz
+          size=$(stat -c %s target/datax-lite.tar.gz)
+          if [ "$size" -ge $((2 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::datax-lite.tar.gz 超过 GitHub Release 单文件 2 GiB 上限"
+            exit 1
+          fi
+
+      - name: Verify lite package
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf target/datax-lite.tar.gz -C "$work"
+          lite="$work/datax"
+          # 结构护栏：wrapper 与许可证必须随附
+          for f in bin/datax.py mvnw mvnw.cmd .mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
+            if [ ! -e "$lite/$f" ]; then
+              echo "::error::轻量包缺少 $f"
+              exit 1
+            fi
+          done
+          if [ ! -d "$lite/plugin" ]; then
+            echo "::error::轻量包缺少 plugin/"
+            exit 1
+          fi
+          # 包根必须是 datax/，与全量包一致
+          root=$(tar -tzf target/datax-lite.tar.gz | sed -n '1p')
+          if [ "$root" != "datax/" ]; then
+            echo "::error::轻量包根目录应为 datax/，实际为 ${root}"
+            exit 1
+          fi
+
+          # 冒烟1：stream→stream 零三方依赖，应完全离线跑通、不触发任何下载
+          run_out="$( cd "$lite" && python3 bin/datax.py job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包 stream 冒烟失败"
+            exit 1
+          fi
+          if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+            echo "::error::stream 插件零三方依赖，不应触发下载"
+            exit 1
+          fi
+
+          # 冒烟2：txtfilereader→streamwriter，用全新空本地仓库触发真实网络拉取，
+          # 证明「轻量包 → mvnw 按插件拉依赖 → 作业跑通」整条链路。
+          printf '1,alice\n2,bob\n3,carol\n' > "$work/input.csv"
+          cat > "$work/txt2stream.json" <<JSON
+          {
+            "job": {
+              "setting": {"speed": {"channel": 1}},
+              "content": [{
+                "reader": {
+                  "name": "txtfilereader",
+                  "parameter": {
+                    "path": ["$work/input.csv"],
+                    "encoding": "UTF-8",
+                    "column": [{"index": 0, "type": "string"}, {"index": 1, "type": "string"}],
+                    "fieldDelimiter": ","
+                  }
+                },
+                "writer": {"name": "streamwriter", "parameter": {"print": true, "encoding": "UTF-8"}}
+              }]
+            }
+          }
+          JSON
+          fetch_repo="$(mktemp -d)"
+          run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$fetch_repo" python3 bin/datax.py "$work/txt2stream.json" 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 8
+          if ! grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+            echo "::error::txtfilereader 应触发依赖下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包拉取后作业失败"
+            exit 1
+          fi
+
+          # 对账护栏：拉取后的 libs 必须与全量包逐文件名一致（BOM 保真）。
+          # 这条专治「清单与全量包解析结果漂移」——assembly 2.2-beta-5 与
+          # dependency:list 仲裁不一致，清单必须以全量包实际 libs 为准。
+          full="$(mktemp -d)"
+          tar -xzf target/datax.tar.gz -C "$full"
+          if ! diff <(ls "$lite/plugin/reader/txtfilereader/libs" | sort) \
+                    <(ls "$full/datax/plugin/reader/txtfilereader/libs" | sort); then
+            echo "::error::轻量包拉取后的 txtfilereader libs 与全量包不一致"
+            exit 1
+          fi
+          echo "轻量包校验通过（离线冒烟 + 真实拉取 + libs 对账）"
+
       - name: Upload assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -310,7 +405,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
           version="${{ steps.ver.outputs.version }}"
-          assets="target/datax.tar.gz target/datax.tar.gz.sha256"
+          assets="target/datax.tar.gz target/datax.tar.gz.sha256 target/datax-lite.tar.gz target/datax-lite.tar.gz.sha256"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag 已存在，追加/覆盖 asset"
             gh release upload "$tag" $assets --clobber --repo "$GITHUB_REPOSITORY"
@@ -334,4 +429,6 @@ jobs:
             echo "| pom 中的版本 | \`${{ steps.ver.outputs.pom_version }}\` |"
             echo "| datax.tar.gz | $(du -h target/datax.tar.gz | cut -f1) |"
             echo "| sha256 | \`$(cut -d' ' -f1 target/datax.tar.gz.sha256)\` |"
+            echo "| datax-lite.tar.gz | $(du -h target/datax-lite.tar.gz | cut -f1) |"
+            echo "| lite sha256 | \`$(cut -d' ' -f1 target/datax-lite.tar.gz.sha256)\` |"
           } >> "$GITHUB_STEP_SUMMARY"

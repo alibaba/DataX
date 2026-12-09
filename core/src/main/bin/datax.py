@@ -2,6 +2,7 @@
 # -*- coding:utf-8 -*-
 
 import codecs
+import hashlib
 import json
 import os
 import platform
@@ -220,6 +221,134 @@ def readPluginTemplate(plugin):
         return json.load(f)
 
 
+def readJobConfig(jobResource):
+    """读 job 配置（本地文件或 URL），仅供轻量版依赖补齐用。
+
+    读不到/解析不了就返回 None：真正的报错留给 Engine，这里不掩盖。
+    """
+    try:
+        if isUrl(jobResource):
+            if sys.version_info.major >= 3:
+                from urllib.request import urlopen
+            else:
+                from urllib2 import urlopen
+            raw = urlopen(jobResource, timeout=30).read()
+            if isinstance(raw, bytes):
+                raw = raw.decode('utf-8')
+            return json.loads(raw)
+        path = jobResource
+        if path.lower().startswith('file://'):
+            path = path[len('file://'):]
+        with open(path, 'r') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def lockPluginDeps(f):
+    """插件级下载锁：同一机器多个 job 并发时，只让一个进程拉依赖。"""
+    if isWindows():
+        import msvcrt
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                time.sleep(1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def unlockPluginDeps(f):
+    if isWindows():
+        import msvcrt
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        except Exception:
+            pass
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def ensureOnePluginDeps(ptype, name):
+    """按插件粒度补齐 Maven 三方依赖（轻量版 release）。
+
+    插件目录下有构建期生成的 deps-pom.xml（钉死 GAV，见 scripts/build-lite.py）
+    才需要下载；全量包与零三方依赖的插件（如 streamreader）没有该文件，直接跳过。
+    .deps-ok 标记存 deps-pom.xml 的 sha256：清单变了（换版本/升级）会自动重拉。
+    下载只增不删：用户手动放进 libs/ 的 jar 不受影响。
+    """
+    pluginDir = os.path.join(DATAX_HOME, 'plugin', ptype, name)
+    depsPom = os.path.join(pluginDir, 'deps-pom.xml')
+    if not os.path.isfile(depsPom):
+        return
+    with open(depsPom, 'rb') as f:
+        expected = hashlib.sha256(f.read()).hexdigest()
+    marker = os.path.join(pluginDir, '.deps-ok')
+
+    def markerReady():
+        try:
+            with open(marker, 'r') as f:
+                return f.read().strip() == expected
+        except Exception:
+            return False
+
+    if markerReady():
+        return
+    lockFile = open(os.path.join(pluginDir, '.deps.lock'), 'a+')
+    try:
+        lockPluginDeps(lockFile)
+        if markerReady():  # 并发 job 可能已经拉好
+            return
+        print('[DataX] 插件 %s/%s 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...' % (ptype, name))
+        sys.stdout.flush()
+        mvnw = os.path.join(DATAX_HOME, 'mvnw.cmd' if isWindows() else 'mvnw')
+        if not os.path.isfile(mvnw):
+            sys.stderr.write('[Error] 轻量版缺少 Maven Wrapper：%s\n' % mvnw)
+            sys.exit(RET_STATE['FAIL'])
+        cmd = [mvnw, '-B', '-f', depsPom, 'generate-resources']
+        if isWindows():
+            cmd = ['cmd', '/c'] + cmd
+        try:
+            subprocess.check_call(cmd, cwd=DATAX_HOME)
+        except subprocess.CalledProcessError as e:
+            sys.stderr.write('[Error] 插件 %s 依赖下载失败（exit %d）。请检查网络与 Maven 镜像；'
+                             '离线环境请改用完整版 release。\n' % (name, e.returncode))
+            sys.exit(RET_STATE['FAIL'])
+        tmp = marker + '.tmp.%d' % os.getpid()
+        with open(tmp, 'w') as f:
+            f.write(expected + '\n')
+        if hasattr(os, 'replace'):
+            os.replace(tmp, marker)
+        else:
+            if os.path.exists(marker):
+                os.remove(marker)
+            os.rename(tmp, marker)
+        print('[DataX] 插件 %s/%s 依赖就绪。' % (ptype, name))
+        sys.stdout.flush()
+    finally:
+        unlockPluginDeps(lockFile)
+        lockFile.close()
+
+
+def ensurePluginDependencies(jobResource):
+    """启动 JVM 前，按 job 里用到的 reader/writer 逐个补齐依赖（插件粒度）。"""
+    config = readJobConfig(jobResource)
+    if not config:
+        return
+    seen = set()
+    for content in (config.get('job', {}).get('content') or []):
+        for ptype in ('reader', 'writer'):
+            name = (content.get(ptype) or {}).get('name')
+            if name and (ptype, name) not in seen:
+                seen.add((ptype, name))
+                ensureOnePluginDeps(ptype, name)
+
+
 def isUrl(path):
     if not path:
         return False
@@ -325,6 +454,9 @@ if __name__ == "__main__":
     if len(args) != 1:
         parser.print_help()
         sys.exit(RET_STATE['FAIL'])
+
+    # 轻量版 release：启动 JVM 前按插件粒度补齐 Maven 三方依赖（全量包无感跳过）
+    ensurePluginDependencies(args[0])
 
     startCommand = buildJavaCommand(options, args)
     # print startCommand
