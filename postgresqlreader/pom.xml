@@ -50,6 +50,19 @@
   			<artifactId>postgresql</artifactId>
   			<version>42.3.3</version>
 		</dependency>
+
+        <!-- PostGIS geometry/geography 列读取时将 EWKB 转换为 EWKT 文本；驱动沿用本模块声明的版本 -->
+        <dependency>
+            <groupId>net.postgis</groupId>
+            <artifactId>postgis-jdbc</artifactId>
+            <version>2.5.1</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.postgresql</groupId>
+                    <artifactId>postgresql</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
 		
         <!-- Stage-2 集成测试：Testcontainers + Mockito（版本统一由根 pom 管理） -->
         <dependency>
