@@ -25,7 +25,7 @@ public class PostgresqlReaderDriverVersionIntegrationTest {
     private static final String DATABASE = "datax_it";
     private static final String USERNAME = "datax";
     private static final String PASSWORD = "datax123";
-    private static final String DEFAULT_VERSION = "42.3.3";
+    private static final String DEFAULT_VERSION = "42.7.15";
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14.15")
@@ -35,8 +35,8 @@ public class PostgresqlReaderDriverVersionIntegrationTest {
 
     private static Map<String, File> candidates() throws Exception {
         return DriverLoaderTestSupport.versions(
-                "42.3.3", DriverLoaderTestSupport.findJar("postgresql-42.3.3"),
-                "42.7.12", DriverLoaderTestSupport.findJar("postgresql-42.7.12"));
+                "42.3.10", DriverLoaderTestSupport.findJar("postgresql-42.3.10"),
+                "42.7.15", DriverLoaderTestSupport.findJar("postgresql-42.7.15"));
     }
 
     private void assertConnectsWithVersion(String selectVersion, String expected) throws Exception {
@@ -50,14 +50,14 @@ public class PostgresqlReaderDriverVersionIntegrationTest {
     }
 
     @Test
-    @DisplayName("未配置 driverVersion：回退默认 42.3.3")
+    @DisplayName("未配置 driverVersion：回退默认 42.7.15")
     public void defaultDriverVersion() throws Exception {
-        assertConnectsWithVersion(null, "42.3.3");
+        assertConnectsWithVersion(null, "42.7.15");
     }
 
     @Test
-    @DisplayName("driverVersion=42.7.12：实际连接驱动为 42.7.12")
-    public void selectDriverVersion427() throws Exception {
-        assertConnectsWithVersion("42.7.12", "42.7.12");
+    @DisplayName("driverVersion=42.3.10：实际连接驱动为 42.3.10")
+    public void selectDriverVersion423() throws Exception {
+        assertConnectsWithVersion("42.3.10", "42.3.10");
     }
 }

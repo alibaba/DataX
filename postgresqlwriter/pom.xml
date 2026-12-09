@@ -46,7 +46,7 @@
 		<dependency>
 			<groupId>org.postgresql</groupId>
 			<artifactId>postgresql</artifactId>
-			<version>42.7.12</version>
+			<version>42.7.15</version>
 			<!-- 驱动不再打进 libs：多版本由下方 maven-dependency-plugin 构建期拉取到
 			     target/ext_libs，经 assembly 以 .candidate 后缀发布，运行时由 DriverLoader 选用。 -->
 			<scope>provided</scope>
@@ -125,14 +125,14 @@
 								<artifactItem>
 									<groupId>org.postgresql</groupId>
 									<artifactId>postgresql</artifactId>
-									<version>42.3.3</version>
-									<destFileName>postgresql-42.3.3.jar.candidate</destFileName>
+									<version>42.3.10</version>
+									<destFileName>postgresql-42.3.10.jar.candidate</destFileName>
 								</artifactItem>
 								<artifactItem>
 									<groupId>org.postgresql</groupId>
 									<artifactId>postgresql</artifactId>
-									<version>42.7.12</version>
-									<destFileName>postgresql-42.7.12.jar.candidate</destFileName>
+									<version>42.7.15</version>
+									<destFileName>postgresql-42.7.15.jar.candidate</destFileName>
 								</artifactItem>
 							</artifactItems>
 						</configuration>
