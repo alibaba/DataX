@@ -1,0 +1,6 @@
+{
+    "name": "yashandbwriter",
+    "class": "com.alibaba.datax.plugin.writer.yashandbwriter.YashanDBWriter",
+    "description": "useScene: prod. mechanism: JDBC connection using the database, execute INSERT SQL. warn: The more you know about the database, the less problems you encounter.",
+    "developer": "alibaba"
+}
