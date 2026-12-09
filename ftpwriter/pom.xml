@@ -74,6 +74,16 @@
 			<artifactId>junit-jupiter</artifactId>
 			<scope>test</scope>
 		</dependency>
+
+		<!-- jsch 版本集成测试：共享 DriverLoaderTestSupport（test-jar）；
+		     多版本 jsch 由 dependency:copy 产出到 target/ext_libs -->
+		<dependency>
+			<groupId>com.alibaba.datax</groupId>
+			<artifactId>datax-common</artifactId>
+			<version>${datax-project-version}</version>
+			<type>test-jar</type>
+			<scope>test</scope>
+		</dependency>
 		<dependency>
 			<groupId>junit</groupId>
 			<artifactId>junit</artifactId>
@@ -96,7 +106,10 @@
 			     同一 groupId:artifactId 的多版本无法同时声明为 dependency（Maven 仲裁只留一个），
 			     mwiede 与 jcraft 坐标不同但类名完全相同，更不能同时进 libs；
 			     故用 dependency:copy 的 artifactItems 逐个指定版本，绕开仲裁。
-			     destFileName 以 .candidate 结尾，避开 JarLoader 初始化时对 .jar 的全量扫描。 -->
+			     destFileName 以 .candidate 结尾，避开 JarLoader 初始化时对 .jar 的全量扫描。
+			     默认版本 2.28.9 用版本目录布局（ext_libs/2.28.9/），随包内置 BouncyCastle
+			     （mwiede 的可选依赖，Java 8 下无它则 curve25519/ed25519 不可用），
+			     DriverLoader 匹配到版本目录时递归加载其中全部 jar。 -->
 			<plugin>
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-dependency-plugin</artifactId>
@@ -113,12 +126,6 @@
 							<stripVersion>false</stripVersion>
 							<artifactItems>
 								<artifactItem>
-									<groupId>com.github.mwiede</groupId>
-									<artifactId>jsch</artifactId>
-									<version>2.28.9</version>
-									<destFileName>jsch-2.28.9.jar.candidate</destFileName>
-								</artifactItem>
-								<artifactItem>
 									<groupId>com.jcraft</groupId>
 									<artifactId>jsch</artifactId>
 									<version>0.1.54</version>
@@ -129,6 +136,32 @@
 									<artifactId>jsch</artifactId>
 									<version>0.1.55</version>
 									<destFileName>jsch-0.1.55.jar.candidate</destFileName>
+								</artifactItem>
+							</artifactItems>
+						</configuration>
+					</execution>
+					<!-- 默认版本目录：jsch 2.28.9 + BouncyCastle（版本取 mwiede 官方构建所用 1.87） -->
+					<execution>
+						<id>copy-default-version-dir</id>
+						<phase>process-test-resources</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/ext_libs/2.28.9</outputDirectory>
+							<stripVersion>false</stripVersion>
+							<artifactItems>
+								<artifactItem>
+									<groupId>com.github.mwiede</groupId>
+									<artifactId>jsch</artifactId>
+									<version>2.28.9</version>
+									<destFileName>jsch-2.28.9.jar.candidate</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.bouncycastle</groupId>
+									<artifactId>bcprov-jdk18on</artifactId>
+									<version>1.87</version>
+									<destFileName>bcprov-jdk18on-1.87.jar.candidate</destFileName>
 								</artifactItem>
 							</artifactItems>
 						</configuration>

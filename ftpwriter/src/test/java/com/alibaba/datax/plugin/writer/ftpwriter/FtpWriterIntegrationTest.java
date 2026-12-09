@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.writer.ftpwriter;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -55,13 +56,22 @@ public class FtpWriterIntegrationTest {
     private static int ftpPort;
 
     @BeforeAll
-    public void setUp() {
+    public void setUp() throws Exception {
+        // Job/Task.init 经 DriverLoader 加载 jsch：搭含 ext_libs 的插件布局并设 datax.home
+        System.setProperty("datax.home", DriverLoaderTestSupport.buildPluginLayout(
+                "ftp", "writer", "2.28.9",
+                DriverLoaderTestSupport.versions(
+                        "2.28.9", DriverLoaderTestSupport.findJar("jsch-2.28.9"),
+                        "0.1.54", DriverLoaderTestSupport.findJar("jsch-0.1.54"),
+                        "0.1.55", DriverLoaderTestSupport.findJar("jsch-0.1.55")))
+                .toAbsolutePath().toString());
         ftpPort = FTP.getMappedPort(21);
         sftpPort = SFTP.getMappedPort(22);
     }
 
     @AfterAll
     public void tearDown() {
+        System.clearProperty("datax.home");
         // 容器由 Testcontainers 负责回收（Ryuk），这里只做日志兜底
         if (FTP.isRunning()) {
             System.out.println("ftp container: " + FTP.getContainerId());
