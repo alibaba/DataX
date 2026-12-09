@@ -122,7 +122,7 @@ public class DorisStreamLoadObserver {
                         case RESULT_LABEL_PREPARE:
                             continue;
                         case RESULT_LABEL_ABORTED:
-                            throw new DorisWriterExcetion (String.format("Failed to flush data to Doris, Error " +
+                            throw new DorisWriterException(String.format("Failed to flush data to Doris, Error " +
                                     "label[%s] state[%s]\n", label, labelState), null, true);
                         case RESULT_LABEL_UNKNOWN:
                         default:

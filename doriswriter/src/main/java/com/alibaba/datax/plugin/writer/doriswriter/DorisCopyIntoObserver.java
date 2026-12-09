@@ -87,7 +87,7 @@ public class DorisCopyIntoObserver {
         if (statusCode != 200) {
             String result = response.getEntity() == null ? null : EntityUtils.toString(response.getEntity());
             LOG.error("upload file {} error, response {}", fileName, result);
-            throw new DorisWriterExcetion("upload file error: " + fileName, true);
+            throw new DorisWriterException("upload file error: " + fileName, true);
         }
     }
 
@@ -116,7 +116,7 @@ public class DorisCopyIntoObserver {
         String loadResult = "";
         if (statusCode != 200) {
             LOG.warn("commit failed with status {} {}, reason {}", statusCode, hostPort, reasonPhrase);
-            throw new DorisWriterExcetion("commit error with file: " + fileName, true);
+            throw new DorisWriterException("commit error with file: " + fileName, true);
         } else if (response.getEntity() != null) {
             loadResult = EntityUtils.toString(response.getEntity());
             boolean success = handleCommitResponse(loadResult);
@@ -126,7 +126,7 @@ public class DorisCopyIntoObserver {
                 LOG.error("commit error with status {}, reason {}, response {}", statusCode, reasonPhrase, loadResult);
                 String copyErrMsg = String.format("commit error, status: %d, reason: %s, response: %s, copySQL: %s",
                     statusCode, reasonPhrase, loadResult, copySQL);
-                throw new DorisWriterExcetion(copyErrMsg, true);
+                throw new DorisWriterException(copyErrMsg, true);
             }
         }
     }

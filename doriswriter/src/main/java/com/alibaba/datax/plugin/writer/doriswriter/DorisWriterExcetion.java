@@ -1,34 +1,27 @@
 package com.alibaba.datax.plugin.writer.doriswriter;
 
-import java.io.IOException;
 import java.util.Map;
 
-public class DorisWriterExcetion extends IOException {
+/**
+ * @deprecated 请改用 {@link DorisWriterException}。本类是其兼容别名（子类），
+ * 构造器签名与访问器行为不变，引用旧类名的下游代码（构造、catch、instanceof）
+ * 仍可编译和加载。注意 DataX 内部抛出的是新类型 {@link DorisWriterException}，
+ * 仅 catch 旧类名的代码块不会捕获它；catch {@link IOException} 不受影响。
+ */
+@Deprecated
+public class DorisWriterExcetion extends DorisWriterException {
 
-    private Map<String, Object> response;
-    private boolean reCreateLabel;
+    private static final long serialVersionUID = 1L;
 
     public DorisWriterExcetion(String message, Map<String, Object> response) {
-        super(message);
-        this.response = response;
+        super(message, response);
     }
 
     public DorisWriterExcetion(String message, boolean reCreateLabel) {
-        super(message);
-        this.reCreateLabel = reCreateLabel;
+        super(message, reCreateLabel);
     }
 
     public DorisWriterExcetion(String message, Map<String, Object> response, boolean reCreateLabel) {
-        super(message);
-        this.response = response;
-        this.reCreateLabel = reCreateLabel;
-    }
-
-    public Map<String, Object> getFailedResponse() {
-        return response;
-    }
-
-    public boolean needReCreateLabel() {
-        return reCreateLabel;
+        super(message, response, reCreateLabel);
     }
 }
