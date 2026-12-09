@@ -50,6 +50,17 @@ public final class ConfigParser {
         pluginList.add(readerPluginName);
         pluginList.add(writerPluginName);
 
+        // job.content 可能有多对 reader->writer（多任务串行运行），
+        // 除 content[0] 外其余 content 的插件也必须注册，否则运行期找不到插件配置
+        List<Configuration> contents = configuration
+                .getListConfiguration(CoreConstant.DATAX_JOB_CONTENT);
+        if (contents != null) {
+            for (Configuration content : contents) {
+                pluginList.add(content.getString(CoreConstant.JOB_READER_NAME));
+                pluginList.add(content.getString(CoreConstant.JOB_WRITER_NAME));
+            }
+        }
+
         if(StringUtils.isNotEmpty(preHandlerName)) {
             pluginList.add(preHandlerName);
         }

@@ -22,7 +22,9 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -54,42 +56,108 @@ public class Engine {
 
         boolean isJob = !("taskGroup".equalsIgnoreCase(allConf
                 .getString(CoreConstant.DATAX_CORE_CONTAINER_MODEL)));
-        //JobContainer会在schedule后再行进行设置和调整值
-        int channelNumber =0;
-        AbstractContainer container;
-        long instanceId;
-        int taskGroupId = -1;
         if (isJob) {
-            allConf.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_MODE, RUNTIME_MODE);
-            container = new JobContainer(allConf);
-            instanceId = allConf.getLong(
-                    CoreConstant.DATAX_CORE_CONTAINER_JOB_ID, 0);
-
+            startJob(allConf);
         } else {
-            container = new TaskGroupContainer(allConf);
-            instanceId = allConf.getLong(
-                    CoreConstant.DATAX_CORE_CONTAINER_JOB_ID);
-            taskGroupId = allConf.getInt(
-                    CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_ID);
-            channelNumber = allConf.getInt(
-                    CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_CHANNEL);
+            startTaskGroup(allConf);
+        }
+    }
+
+    /**
+     * job 模式：job.content 是数组，每个元素是一对独立的 reader->writer 同步任务。
+     * 单元素时保持原有行为；多元素时在同一 JVM 内按数组顺序串行运行，
+     * 每个元素独享一个 JobContainer（各自的 init/split/schedule/post 与统计隔离）。
+     * 注意 job 级配置（setting/preHandler/postHandler/hooks）对每个 content 各生效一次。
+     */
+    private void startJob(Configuration allConf) {
+        List<Configuration> contents = allConf.getListConfiguration(CoreConstant.DATAX_JOB_CONTENT);
+        if (contents == null || contents.isEmpty()) {
+            throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
+                    messageSource().message("engine.job_content_empty"));
         }
 
+        if (contents.size() == 1) {
+            startSingleJob(allConf);
+            return;
+        }
+
+        int total = contents.size();
+        boolean continueOnError = allConf.getBool(
+                CoreConstant.DATAX_JOB_SETTING_MULTIJOB_CONTINUEONERROR, false);
+        LOG.info(messageSource().message("engine.multi_job_start", total, continueOnError));
+
+        List<Integer> failedIndexes = new ArrayList<Integer>();
+        for (int i = 0; i < total; i++) {
+            Configuration content = contents.get(i);
+            // getListConfiguration 返回的已是脱离原配置的副本；clone 保证 job 级配置互不影响
+            Configuration subConf = allConf.clone();
+            subConf.set(CoreConstant.DATAX_JOB_CONTENT, Collections.singletonList(content));
+
+            LOG.info(messageSource().message("engine.multi_job_item_start", i + 1, total,
+                    content.getString("reader.name"), content.getString("writer.name")));
+            // PerfTrace 是 JVM 级单例：每个子 job 开始前重置，避免 perf 统计跨 job 累加
+            PerfTrace.reset();
+            try {
+                startSingleJob(subConf);
+                LOG.info(messageSource().message("engine.multi_job_item_success", i + 1, total));
+            } catch (Throwable e) {
+                failedIndexes.add(i);
+                LOG.error(messageSource().message("engine.multi_job_item_failed", i + 1, total), e);
+                if (!continueOnError) {
+                    // 缺省 fail-fast：第一个失败即终止，沿用原异常的错误码与退出码
+                    if (e instanceof DataXException) {
+                        throw (DataXException) e;
+                    }
+                    throw DataXException.asDataXException(FrameworkErrorCode.RUNTIME_ERROR, e);
+                }
+            }
+        }
+
+        if (!failedIndexes.isEmpty()) {
+            throw DataXException.asDataXException(FrameworkErrorCode.RUNTIME_ERROR,
+                    messageSource().message("engine.multi_job_partial_failure",
+                            failedIndexes.size(), total, failedIndexes.toString()));
+        }
+        LOG.info(messageSource().message("engine.multi_job_all_success", total));
+    }
+
+    private void startSingleJob(Configuration allConf) {
+        //JobContainer会在schedule后再行进行设置和调整值
+        allConf.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_MODE, RUNTIME_MODE);
+        JobContainer container = new JobContainer(allConf);
+        long instanceId = allConf.getLong(
+                CoreConstant.DATAX_CORE_CONTAINER_JOB_ID, 0);
+        bindPerfTrace(allConf, true, instanceId, -1, 0);
+        container.start();
+    }
+
+    private void startTaskGroup(Configuration allConf) {
+        TaskGroupContainer container = new TaskGroupContainer(allConf);
+        long instanceId = allConf.getLong(
+                CoreConstant.DATAX_CORE_CONTAINER_JOB_ID);
+        int taskGroupId = allConf.getInt(
+                CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_ID);
+        int channelNumber = allConf.getInt(
+                CoreConstant.DATAX_CORE_CONTAINER_TASKGROUP_CHANNEL);
+        bindPerfTrace(allConf, false, instanceId, taskGroupId, channelNumber);
+        container.start();
+    }
+
+    private void bindPerfTrace(Configuration allConf, boolean isJob, long instanceId,
+                               int taskGroupId, int channelNumber) {
         //缺省打开perfTrace
         boolean traceEnable = allConf.getBool(CoreConstant.DATAX_CORE_CONTAINER_TRACE_ENABLE, true);
         boolean perfReportEnable = allConf.getBool(CoreConstant.DATAX_CORE_REPORT_DATAX_PERFLOG, true);
 
         //standalone模式的 datax shell任务不进行汇报
-        if(instanceId == -1){
+        if (instanceId == -1) {
             perfReportEnable = false;
         }
 
         Configuration jobInfoConfig = allConf.getConfiguration(CoreConstant.DATAX_JOB_JOBINFO);
         //初始化PerfTrace
         PerfTrace perfTrace = PerfTrace.getInstance(isJob, instanceId, taskGroupId, traceEnable);
-        perfTrace.setJobInfo(jobInfoConfig,perfReportEnable,channelNumber);
-        container.start();
-
+        perfTrace.setJobInfo(jobInfoConfig, perfReportEnable, channelNumber);
     }
 
 

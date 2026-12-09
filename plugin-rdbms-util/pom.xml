@@ -70,7 +70,10 @@
         <dependency>
             <groupId>com.google.guava</groupId>
             <artifactId>guava</artifactId>
-            <version>r05</version>
+            <!-- r05 缺 Ints.fromBytes(BBBB)I，clickhouse-jdbc 的 LZ4 解压（LittleEndianDataInputStream.readInt）
+                 会抛 NoSuchMethodError（issue #1812）。该 API 自 guava 14 起提供，18.0 与现有
+                 ThreadFactoryBuilder / Lists 用法兼容，且随本模块进入所有 rdbms 插件的 libs。 -->
+            <version>18.0</version>
         </dependency>
 	</dependencies>
 </project>

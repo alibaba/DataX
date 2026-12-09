@@ -4,7 +4,6 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredStorageReaderErrorCode;
 import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredStorageReaderUtil;
 import com.google.common.collect.Sets;
 
@@ -174,13 +173,8 @@ public class TxtFileReader extends Reader {
 
 			String delimiterInStr = this.originConfig
 					.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER);
-			// warn: if have, length must be one
-			if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-				throw DataXException.asDataXException(
-						UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-						String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]",
-								delimiterInStr));
-			}
+			// 允许单字符或多字符分隔符（useMultiCharDelimiter 默认 true）；空分隔符报错
+			UnstructuredStorageReaderUtil.validateDelimiterValue(this.originConfig, delimiterInStr);
 
 			UnstructuredStorageReaderUtil.validateCsvReaderConfig(this.originConfig);
 		}
