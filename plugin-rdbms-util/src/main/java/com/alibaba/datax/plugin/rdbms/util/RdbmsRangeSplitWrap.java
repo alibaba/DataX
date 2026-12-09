@@ -4,6 +4,7 @@ import com.alibaba.datax.common.util.RangeSplitUtil;
 import org.apache.commons.lang3.StringUtils;
 
 import java.math.BigInteger;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -24,6 +25,12 @@ public final class RdbmsRangeSplitWrap {
     public static List<String> splitAndWrap(BigInteger left, BigInteger right, int expectSliceNumber, String columnName) {
         BigInteger[] tempResult = RangeSplitUtil.doBigIntegerSplit(left, right, expectSliceNumber);
         return RdbmsRangeSplitWrap.wrapRange(tempResult, columnName);
+    }
+
+    public static List<String> splitAndWrap(Timestamp left, Timestamp right, int expectSliceNumber,
+                                            String columnName, String quote, DataBaseType dataBaseType) {
+        String[] tempResult = RangeSplitUtil.doTimestampSplit(left, right, expectSliceNumber);
+        return RdbmsRangeSplitWrap.wrapRange(tempResult, columnName, quote, dataBaseType);
     }
 
     public static List<String> wrapRange(long[] rangeResult, String columnName) {

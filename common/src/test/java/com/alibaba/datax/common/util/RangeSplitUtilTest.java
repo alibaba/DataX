@@ -3,6 +3,7 @@ package com.alibaba.datax.common.util;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -141,5 +142,102 @@ public class RangeSplitUtilTest {
         assertEquals(2, result.size());
         assertEquals(Arrays.asList("a"), result.get(0));
         assertEquals(Arrays.asList("b"), result.get(1));
+    }
+
+    // ---------- doTimestampSplit：时间区间切分（#201） ----------
+
+    private static Timestamp ts(String value) {
+        return Timestamp.valueOf(value);
+    }
+
+    @Test
+    @DisplayName("timestamp 多切分点：按毫秒均分，端点连续且末段上界为真实 max")
+    public void testDoTimestampSplitMultiplePoints() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-01 00:00:10"), 5);
+        assertEquals(6, split.length);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-01 00:00:02", split[1]);
+        assertEquals("2024-01-01 00:00:04", split[2]);
+        assertEquals("2024-01-01 00:00:06", split[3]);
+        assertEquals("2024-01-01 00:00:08", split[4]);
+        assertEquals("2024-01-01 00:00:10", split[5]);
+        // 端点严格递增，保证不重不漏
+        for (int i = 1; i < split.length; i++) {
+            assertTrue(split[i].compareTo(split[i - 1]) > 0);
+        }
+    }
+
+    @Test
+    @DisplayName("timestamp 亚秒精度 max：末段上界保留真实值，不被秒级截断丢数据")
+    public void testDoTimestampSplitKeepsSubSecondMax() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-01 00:00:10.500"), 5);
+        assertEquals(6, split.length);
+        assertEquals("2024-01-01 00:00:08", split[4]);
+        // 末段上界必须是真实的 10.5，而不是截断后的 10
+        assertEquals("2024-01-01 00:00:10.5", split[5]);
+    }
+
+    @Test
+    @DisplayName("date 列（午夜值）多切分点：输出 yyyy-MM-dd HH:mm:ss")
+    public void testDoTimestampSplitDateValues() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-11 00:00:00"), 5);
+        assertEquals(6, split.length);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-03 00:00:00", split[1]);
+        assertEquals("2024-01-11 00:00:00", split[5]);
+    }
+
+    @Test
+    @DisplayName("单切分点（份数=1）：返回首尾两个端点")
+    public void testDoTimestampSplitSingleSlice() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-02 00:00:00"), 1);
+        assertEquals(2, split.length);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-02 00:00:00", split[1]);
+    }
+
+    @Test
+    @DisplayName("min==max：退化为两个相同端点（单个闭区间）")
+    public void testDoTimestampSplitSameBoundary() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-01 00:00:00"), 3);
+        assertEquals(2, split.length);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-01 00:00:00", split[1]);
+    }
+
+    @Test
+    @DisplayName("亚秒区间 + 大份数：秒级截断后去重，仍保留首尾不产生空分片")
+    public void testDoTimestampSplitSubSecondRangeCollapses() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-01 00:00:00"), ts("2024-01-01 00:00:00.900"), 10);
+        assertEquals(2, split.length);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-01 00:00:00.9", split[1]);
+    }
+
+    @Test
+    @DisplayName("左右端点顺序颠倒时自动纠正")
+    public void testDoTimestampSplitReversesRange() {
+        String[] split = RangeSplitUtil.doTimestampSplit(
+                ts("2024-01-11 00:00:00"), ts("2024-01-01 00:00:00"), 5);
+        assertEquals("2024-01-01 00:00:00", split[0]);
+        assertEquals("2024-01-11 00:00:00", split[split.length - 1]);
+    }
+
+    @Test
+    @DisplayName("null 区间或份数 < 1 报错")
+    public void testDoTimestampSplitValidation() {
+        assertThrows(IllegalArgumentException.class,
+                () -> RangeSplitUtil.doTimestampSplit(null, ts("2024-01-01 00:00:00"), 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> RangeSplitUtil.doTimestampSplit(ts("2024-01-01 00:00:00"), null, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> RangeSplitUtil.doTimestampSplit(
+                        ts("2024-01-01 00:00:00"), ts("2024-01-02 00:00:00"), 0));
     }
 }

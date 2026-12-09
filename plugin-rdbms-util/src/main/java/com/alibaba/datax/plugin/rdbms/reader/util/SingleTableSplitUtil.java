@@ -18,6 +18,7 @@ import java.math.BigInteger;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
@@ -52,7 +53,7 @@ public class SingleTableSplitUtil {
             Pair<Object, Object> minMaxPK = getPkRange(configuration);
             if (null == minMaxPK) {
                 throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                        "根据切分主键切分表失败. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                        "根据切分主键切分表失败. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
             }
 
             configuration.set(Key.QUERY_SQL, buildQuerySql(column, table, where));
@@ -66,6 +67,8 @@ public class SingleTableSplitUtil {
                     .getString(Constant.PK_TYPE));
             boolean isLongType = Constant.PK_TYPE_LONG.equals(configuration
                     .getString(Constant.PK_TYPE));
+            boolean isTimestampType = Constant.PK_TYPE_TIMESTAMP.equals(configuration
+                    .getString(Constant.PK_TYPE));
 
             
             if (isStringType) {
@@ -78,9 +81,14 @@ public class SingleTableSplitUtil {
                         new BigInteger(minMaxPK.getLeft().toString()),
                         new BigInteger(minMaxPK.getRight().toString()),
                         adviceNum, splitPkName);
+            } else if (isTimestampType) {
+                rangeList = RdbmsRangeSplitWrap.splitAndWrap(
+                        (Timestamp) minMaxPK.getLeft(),
+                        (Timestamp) minMaxPK.getRight(), adviceNum,
+                        splitPkName, "'", DATABASE_TYPE);
             } else {
                 throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                        "您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                        "您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
             }
         }
         String tempQuerySql;
@@ -164,7 +172,7 @@ public class SingleTableSplitUtil {
         Pair<Object, Object> minMaxPK = checkSplitPk(conn, pkRangeSQL, fetchSize, table, username, null);
         if (null == minMaxPK) {
             throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                    "根据切分主键切分表失败. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                    "根据切分主键切分表失败. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
         }
     }
 
@@ -208,16 +216,24 @@ public class SingleTableSplitUtil {
                         String minMax = rs.getString(1) + rs.getString(2);
                         if (StringUtils.contains(minMax, '.')) {
                             throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                                    "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                                    "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
                         }
+                    }
+                } else if (isTimestampType(rsMetaData.getColumnType(1))) {
+                    if (configuration != null) {
+                        configuration.set(Constant.PK_TYPE, Constant.PK_TYPE_TIMESTAMP);
+                    }
+                    while (DBUtil.asyncResultSetNext(rs)) {
+                        minMaxPK = new ImmutablePair<Object, Object>(
+                                rs.getTimestamp(1), rs.getTimestamp(2));
                     }
                 } else {
                     throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                            "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                            "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
                 }
             } else {
                 throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_SPLIT_PK,
-                        "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数或者字符串类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
+                        "您配置的DataX切分主键(splitPk)有误. 因为您配置的切分主键(splitPk) 类型 DataX 不支持. DataX 仅支持切分主键为一个,并且类型为整数、字符串或者时间类型. 请尝试使用其他的切分主键或者联系 DBA 进行处理.");
             }
         } catch(DataXException e) {
             throw e;
@@ -240,7 +256,9 @@ public class SingleTableSplitUtil {
 
             boolean isStringType = isStringType(minType);
 
-            if (minType == maxType && (isNumberType || isStringType)) {
+            boolean isTimestampType = isTimestampType(minType);
+
+            if (minType == maxType && (isNumberType || isStringType || isTimestampType)) {
                 ret = true;
             }
         } catch (Exception e) {
@@ -272,6 +290,10 @@ public class SingleTableSplitUtil {
         return type == Types.CHAR || type == Types.NCHAR
                 || type == Types.VARCHAR || type == Types.LONGVARCHAR
                 || type == Types.NVARCHAR;
+    }
+
+    private static boolean isTimestampType(int type) {
+        return type == Types.TIMESTAMP || type == Types.DATE;
     }
 
     private static String genPKRangeSQL(Configuration configuration) {
