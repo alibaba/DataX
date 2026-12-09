@@ -114,6 +114,7 @@
         <module>postgresqlreader</module>
         <module>kingbaseesreader</module>
         <module>oraclereader</module>
+        <module>yashandbreader</module>
         <module>cassandrareader</module>
         <module>oceanbasev10reader</module>
         <module>obhbasereader</module>
