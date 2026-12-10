@@ -24,7 +24,17 @@ public class Key {
 
 	public static final String INDEX = "index";
 
+	public static final String JSON_PATH = "jsonPath";
+
+	public static final String NAME = "name";
+
 	public static final String VALUE = "value";
+
+	/**
+	 * true -> 从 jsonl 每行中按 jsonPath 抽取字段并展开<br/>
+	 * false -> jsonl 一行原样作为一个字段
+	 */
+	public static final String EXTRACT_FROM_JSON_LINES = "extractFromJsonLines";
 
 	public static final String COMPRESS = "compress";
 
@@ -56,7 +66,7 @@ public class Key {
 	public static final String OUTPUT_SHEET_NAME = "outputSheetName";
 
 	/**
-	 * csv or text or excel
+	 * csv or text or excel or json or jsonl
 	 */
 	public static final String FILE_FORMAT = "fileFormat";
 

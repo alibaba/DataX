@@ -96,7 +96,7 @@ public final class RdbmsRangeSplitWrap {
             return aString;
         }
 
-        if (dataBaseType.equals(DataBaseType.MySql)) {
+        if (dataBaseType.equals(DataBaseType.MySql) || dataBaseType.equals(DataBaseType.MariaDB)) {
             return aString.replace("'", "''").replace("\\", "\\\\");
         } else if (dataBaseType.equals(DataBaseType.Oracle) || dataBaseType.equals(DataBaseType.SQLServer)) {
             return aString.replace("'", "''");

@@ -1,0 +1,3 @@
+[{"itemId": "I001", "name": "键盘", "price": 99.00, "stock": 50}, {"itemId": "I002", "name": "鼠标", "price": 49.00, "stock": 120}, {"itemId": "I003", "name": "显示器", "price": 1299.00, "stock": 30}]
+[{"itemId": "I004", "name": "U盘", "price": 39.90, "stock": 200}, {"itemId": "I005", "name": "移动硬盘", "price": 399.00, "stock": 80}]
+[{"itemId": "I006", "name": "耳机", "price": 199.00, "stock": 65}]

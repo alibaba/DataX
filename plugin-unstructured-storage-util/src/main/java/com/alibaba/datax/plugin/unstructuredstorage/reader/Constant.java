@@ -22,6 +22,10 @@ public class Constant {
 
 	public static final String FILE_FORMAT_EXCEL = "excel";
 
+	public static final String FILE_FORMAT_JSON = "json";
+
+	public static final String FILE_FORMAT_JSONL = "jsonl";
+
 	public static final String FILE_FORMAT_BINARY = "binary";
 
 	public static final String DEFAULT_FILE_FORMAT = "csv";

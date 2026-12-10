@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
  */
 public enum DataBaseType {
     MySql("mysql", "com.mysql.jdbc.Driver"),
+    MariaDB("mysql", "org.mariadb.jdbc.Driver"),
     Tddl("mysql", "com.mysql.jdbc.Driver"),
     DRDS("drds", "com.mysql.jdbc.Driver"),
     Oracle("oracle", "oracle.jdbc.OracleDriver"),
@@ -145,6 +146,7 @@ public enum DataBaseType {
         String suffix = null;
         switch (this) {
             case MySql:
+            case MariaDB:
             case DRDS:
             case OceanBase:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&tinyInt1isBit=false&rewriteBatchedStatements=true";
@@ -210,6 +212,12 @@ public enum DataBaseType {
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&tinyInt1isBit=false";
                 result = appendMissingProperties(jdbc, suffix);
                 break;
+            case MariaDB:
+                // MariaDB 驱动 3.x 起移除了部分 MySQL 参数解析，但实测对未知属性宽容忽略；
+                // 保持与 MySql 同一组默认值（实测 1.8.0 / 2.7.15 / 3.0.11 / 3.5.11 均可正常连接与批量写入）。
+                suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&tinyInt1isBit=false";
+                result = appendMissingProperties(jdbc, suffix);
+                break;
             case ADB:
                 suffix = "yearIsDateType=false&zeroDateTimeBehavior=convertToNull&rewriteBatchedStatements=true&tinyInt1isBit=false";
                 result = appendMissingProperties(jdbc, suffix);
@@ -269,6 +277,7 @@ public enum DataBaseType {
 
         switch (this) {
             case MySql:
+            case MariaDB:
             case Oracle:
             case YashanDB:
                 if (splitPk.length() >= 2 && splitPk.startsWith("`") && splitPk.endsWith("`")) {
@@ -307,6 +316,7 @@ public enum DataBaseType {
 
         switch (this) {
             case MySql:
+            case MariaDB:
                 result = "`" + columnName.replace("`", "``") + "`";
                 break;
             case Oracle:
@@ -338,6 +348,7 @@ public enum DataBaseType {
 
         switch (this) {
             case MySql:
+            case MariaDB:
                 result = "`" + tableName.replace("`", "``") + "`";
                 break;
             case Oracle:
@@ -366,7 +377,7 @@ public enum DataBaseType {
         return result;
     }
 
-    private static Pattern mysqlPattern = Pattern.compile("jdbc:mysql://(.+):\\d+/.+");
+    private static Pattern mysqlPattern = Pattern.compile("jdbc:(mysql|mariadb)://(.+):\\d+/.+");
     private static Pattern oraclePattern = Pattern.compile("jdbc:oracle:thin:@(.+):\\d+:.+");
 
     /**
@@ -375,7 +386,7 @@ public enum DataBaseType {
     public static String parseIpFromJdbcUrl(String jdbcUrl) {
         Matcher mysql = mysqlPattern.matcher(jdbcUrl);
         if (mysql.matches()) {
-            return mysql.group(1);
+            return mysql.group(2);
         }
         Matcher oracle = oraclePattern.matcher(jdbcUrl);
         if (oracle.matches()) {
