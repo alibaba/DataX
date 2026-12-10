@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.reader.ftpreader;
 
+import com.alibaba.datax.testsupport.containers.FtpTestContainers;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;

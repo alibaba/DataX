@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.ftpwriter;
 
+import com.alibaba.datax.testsupport.containers.FtpTestContainers;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

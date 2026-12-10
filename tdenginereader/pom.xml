@@ -58,8 +58,9 @@
 
         <dependency>
             <groupId>com.alibaba.datax</groupId>
-            <artifactId>datax-core</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <artifactId>datax-common</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
         <!-- Stage-2 集成测试：Testcontainers（版本统一由根 pom 管理） -->

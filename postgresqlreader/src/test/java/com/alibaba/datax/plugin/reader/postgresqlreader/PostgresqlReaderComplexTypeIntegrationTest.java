@@ -1,9 +1,9 @@
 package com.alibaba.datax.plugin.reader.postgresqlreader;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import org.junit.jupiter.api.AfterAll;
@@ -18,10 +18,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,11 +49,7 @@ public class PostgresqlReaderComplexTypeIntegrationTest {
             "id", "uid", "doc", "raw_doc", "rng", "ts_rng", "x", "tags", "nums", "matrix");
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14.15")
-            // 固定补丁版本，避免浮动 tag 在小版本间改变初始化脚本/默认参数
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD);
+    private static final PostgreSQLContainer<?> POSTGRESQL = DataxContainers.postgres(DATABASE);
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
@@ -150,7 +144,7 @@ public class PostgresqlReaderComplexTypeIntegrationTest {
         task.init(slice);
 
         CollectingRecordSender sender = new CollectingRecordSender();
-        task.startRead(slice, sender, new NoDirtyRecordCollector(), 1000);
+        task.startRead(slice, sender, TestCollectors.noDirty(), 1000);
 
         task.post(slice);
         task.destroy(slice);
@@ -184,121 +178,4 @@ public class PostgresqlReaderComplexTypeIntegrationTest {
         }
     }
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"处理失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("读取出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 仅用于在测试内收集 Reader 产出的 Record，不依赖 datax-core 的默认实现。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-            // 测试中无需缓冲，直接忽略
-        }
-
-        @Override
-        public void terminate() {
-            // 测试中无需终止通知
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-
-        List<Record> getRecords() {
-            return records;
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为了集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

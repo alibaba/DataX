@@ -1,5 +1,8 @@
 package com.alibaba.datax.plugin.writer.tdenginewriter;
 
+import com.alibaba.datax.testsupport.util.Await;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.BytesColumn;
 import com.alibaba.datax.common.element.DateColumn;
@@ -7,10 +10,7 @@ import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -156,28 +156,18 @@ public class TdengineWriterIntegrationTest {
     /**
      * 新建数据库/vnode 后的首次写入可能短暂不可见（查询会返回空结果），这里轮询等待期望行数。
      */
-    private static void awaitCount(String table, int expected) throws Exception {
-        String sql = "select count(*) from " + table;
-        long deadline = System.currentTimeMillis() + 60_000L;
-        int actual;
-        while (true) {
-            actual = 0;
-            try (Connection connection = openConnection();
-                 Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery(sql)) {
-                if (rs.next()) {
-                    actual = rs.getInt(1);
-                }
-            }
-            if (actual == expected) {
-                return;
-            }
-            if (System.currentTimeMillis() > deadline) {
-                assertEquals(expected, actual, "等待数据可见超时: " + sql);
-                return;
-            }
-            Thread.sleep(500L);
-        }
+    private static void awaitCount(final String table, int expected) {
+        Await.untilEquals(table + " 行数变为 " + expected, 60_000L, 500L, expected,
+                new java.util.concurrent.Callable<Integer>() {
+                    @Override
+                    public Integer call() throws Exception {
+                        try (Connection connection = openConnection();
+                             Statement statement = connection.createStatement();
+                             ResultSet rs = statement.executeQuery("select count(*) from " + table)) {
+                            return rs.next() ? rs.getInt(1) : 0;
+                        }
+                    }
+                });
     }
 
     @Test
@@ -186,7 +176,7 @@ public class TdengineWriterIntegrationTest {
         List<String> columns = Arrays.asList("ts", "c_int", "c_big", "c_double", "c_bool", "c_nchar", "c_bin");
         List<Record> records = new ArrayList<Record>();
         for (int i = 1; i <= 5; i++) {
-            Record record = new DefaultRecord();
+            Record record = TestRecords.record();
             record.addColumn(new DateColumn(new Timestamp(BASE_MILLIS + i * 1000L)));
             record.addColumn(new LongColumn(i));
             record.addColumn(new LongColumn(4000000000L + i));
@@ -333,10 +323,10 @@ public class TdengineWriterIntegrationTest {
 
         TDengineWriter.Task task = new TDengineWriter.Task();
         task.setPluginJobConf(slice);
-        task.setTaskPluginCollector(new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(TestCollectors.noDirty());
         task.init();
         try {
-            task.startWrite(new ListRecordReceiver(records));
+            task.startWrite(TestRecords.receiver(records));
         } finally {
             task.destroy();
             job.destroy();
@@ -358,7 +348,7 @@ public class TdengineWriterIntegrationTest {
     }
 
     private static Record stableRecord(String tbname, long ts, int temperature, double humidity, String deviceId) {
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         if (tbname != null) {
             record.addColumn(new StringColumn(tbname));
         }
@@ -398,44 +388,4 @@ public class TdengineWriterIntegrationTest {
         return DriverManager.getConnection(serverUrl(), USERNAME, PASSWORD);
     }
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"写入失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 按顺序向 Writer 提供内存中的 Record，耗尽后返回 null 以结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
 }

@@ -1,6 +1,7 @@
 package com.alibaba.datax.core.launcher;
 
 import com.alibaba.datax.plugin.rdbms.reader.Key;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -56,19 +57,7 @@ class DataXLauncherIntegrationTest {
     private static final String TABLE = "launcher_probe";
 
     @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0.36")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD)
-            .withCommand("--character-set-server=utf8mb4",
-                    "--default-authentication-plugin=mysql_native_password")
-            .withUrlParam("useSSL", "false")
-            .withUrlParam("allowPublicKeyRetrieval", "true")
-            .withUrlParam("serverTimezone", "UTC")
-            .withUrlParam("characterEncoding", "utf8")
-            // 显式设置 socketTimeout/connectTimeout：容器变慢时用例不能一直挂着
-            .withUrlParam("socketTimeout", "60000")
-            .withUrlParam("connectTimeout", "30000");
+    private static final MySQLContainer<?> MYSQL = DataxContainers.mysql(DATABASE, USERNAME, PASSWORD);
 
     @BeforeAll
     static void prepareDatabase() throws Exception {

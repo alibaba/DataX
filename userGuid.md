@@ -112,6 +112,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     common 模块 test-jar 的产出一起跳过，而 mysql/postgresql/ftp 等插件的 test
     依赖需要解析该 test-jar，会报 `Could not find artifact ... datax-common:jar:tests`。
 
+    只跑单个模块的测试时请加 `-am`（如 `./mvnw -pl mysqlwriter -am test`）：
+    公共测试设施（datax-common / plugin-rdbms-util 的 test-jar、datax-test-support）
+    需要随 reactor 一起构建；不带 `-am` 时可能解析到本地仓库里陈旧的旧版本。
+
     如果检出的是不含 Wrapper 的旧 tag（例如 `datax_v202309`），请使用本机的 `mvn`，并参考该 tag 的构建说明。
     
     打包成功，日志显示如下：

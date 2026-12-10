@@ -1,10 +1,10 @@
 package com.alibaba.datax.plugin.writer.doriswriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.testsupport.containers.DorisContainer;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
-import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -15,8 +15,6 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,7 +40,7 @@ public class DorisWriterIntegrationTest {
     private static final String TABLE_TASK = "it_writer_task";
 
     @Container
-    private static final GenericContainer<?> DORIS = DorisContainer.newContainer();
+    private static final GenericContainer<?> DORIS = DorisContainer.newStreamLoadContainer();
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
@@ -111,7 +109,7 @@ public class DorisWriterIntegrationTest {
         task.init();
         task.prepare();
         try {
-            task.startWrite(new ListRecordReceiver(new Record[]{
+            task.startWrite(TestRecords.receiver(new Record[]{
                     record(10, "task-a"),
                     record(11, "task-b"),
                     record(12, "task-c")
@@ -152,92 +150,10 @@ public class DorisWriterIntegrationTest {
     }
 
     private static Record record(long id, String name) {
-        TestRecord record = new TestRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(id));
         record.addColumn(new StringColumn(name));
         return record;
-    }
-
-    /** 按顺序把内存里的 Record 喂给 Writer，耗尽后返回 null 结束。 */
-    private static final class ListRecordReceiver implements RecordReceiver {
-        private final Record[] records;
-        private int index;
-
-        private ListRecordReceiver(Record[] records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            return index >= records.length ? null : records[index++];
-        }
-
-        @Override
-        public void shutdown() {
-        }
-    }
-
-    /** 最小 Record 实现：避免为了集成测试引入 datax-core 依赖。 */
-    private static final class TestRecord implements Record {
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
     }
 
     /** 组装 writer job 配置，避免每个用例重复拼 JSON。 */

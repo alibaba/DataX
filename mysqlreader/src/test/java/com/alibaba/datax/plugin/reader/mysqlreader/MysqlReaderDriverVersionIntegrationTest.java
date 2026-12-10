@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.reader.mysqlreader;
 
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -30,18 +31,7 @@ public class MysqlReaderDriverVersionIntegrationTest {
     private static final String DEFAULT_VERSION = "5.1.49";
 
     @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0.36")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD)
-            .withCommand("--character-set-server=utf8mb4",
-                    "--default-authentication-plugin=mysql_native_password")
-            .withUrlParam("useSSL", "false")
-            .withUrlParam("allowPublicKeyRetrieval", "true")
-            .withUrlParam("serverTimezone", "UTC")
-            .withUrlParam("characterEncoding", "utf8")
-            .withUrlParam("socketTimeout", "60000")
-            .withUrlParam("connectTimeout", "30000");
+    private static final MySQLContainer<?> MYSQL = DataxContainers.mysql(DATABASE, USERNAME, PASSWORD);
 
     private static Map<String, File> candidates() throws Exception {
         return DriverLoaderTestSupport.versions(

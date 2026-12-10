@@ -1,8 +1,9 @@
 package com.alibaba.datax.plugin.reader.ftpreader;
 
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
+import com.alibaba.datax.testsupport.containers.FtpTestContainers;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.AfterAll;
@@ -11,10 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.Network;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
 
 import java.io.ByteArrayOutputStream;
@@ -343,13 +342,13 @@ public class FtpReaderIntegrationTest {
             for (Configuration slice : slices) {
                 FtpReader.Task task = new FtpReader.Task();
                 task.setPluginJobConf(slice);
-                task.setTaskPluginCollector(new FailingTaskPluginCollector());
+                task.setTaskPluginCollector(TestCollectors.noDirty());
                 task.init();
                 task.prepare();
 
                 CollectingRecordSender sender = new CollectingRecordSender();
                 task.startRead(sender);
-                collected.addAll(sender.collected);
+                collected.addAll(sender.getRecords());
 
                 task.post();
                 task.destroy();
@@ -394,114 +393,4 @@ public class FtpReaderIntegrationTest {
 
     // ------------------------------------------------------------------ 测试夹具
 
-    /**
-     * 收集 Reader 发出的记录。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> collected = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new SimpleRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            collected.add(record);
-        }
-
-        @Override
-        public void flush() {
-        }
-
-        @Override
-        public void terminate() {
-        }
-
-        @Override
-        public void shutdown() {
-        }
-    }
-
-    /**
-     * 严格收集器：脏数据直接失败。
-     */
-    private static final class FailingTaskPluginCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("读取出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-        }
-    }
-
-    /**
-     * 最小化的可变 Record 实现，供 Reader 逐列填充。
-     */
-    private static final class SimpleRecord implements Record {
-
-        private final List<com.alibaba.datax.common.element.Column> columns =
-                new ArrayList<com.alibaba.datax.common.element.Column>();
-        private java.util.Map<String, String> meta;
-
-        @Override
-        public void addColumn(com.alibaba.datax.common.element.Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, com.alibaba.datax.common.element.Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public com.alibaba.datax.common.element.Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int size = 0;
-            for (com.alibaba.datax.common.element.Column column : columns) {
-                if (column != null) {
-                    size += column.getByteSize();
-                }
-            }
-            return size;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(java.util.Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public java.util.Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

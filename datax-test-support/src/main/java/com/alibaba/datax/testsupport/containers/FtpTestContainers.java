@@ -1,7 +1,6 @@
-package com.alibaba.datax.plugin.writer.ftpwriter;
+package com.alibaba.datax.testsupport.containers;
 
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.Network;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
 import org.testcontainers.utility.MountableFile;
@@ -59,8 +58,18 @@ public final class FtpTestContainers {
     /** PASV 端口段大小，整段都要映射。 */
     private static final int PASV_PORT_COUNT = 11;
 
-    private static final String FTP_IMAGE = "delfer/alpine-ftp-server:latest";
-    private static final String SFTP_IMAGE = "atmoz/sftp:alpine";
+    /*
+     * 镜像钉 digest：两个上游都只发浮动 tag（delfer 只有 latest，atmoz 只有 alpine），
+     * 而镜像内容漂移会直接破坏算法协商：OpenSSH 10.x 只剩新算法时，
+     * 原版 jsch 直接协商失败（见类注释）。钉 digest 后 CI 不会在未来某天随机变红。
+     * 升级方式：docker pull 验证新镜像后更新 digest，并重跑 ftpreader/ftpwriter 全部
+     * 集成测试（重点：全部内置 jsch 版本的算法协商、PASV 端口段）。
+     * tag 仅作可读注释保留，digest 优先生效。
+     */
+    private static final String FTP_IMAGE =
+            "delfer/alpine-ftp-server:latest@sha256:b27013e7436cea343826ba7edb77aa3a8b2d22df14e366b82d10a3b0b5ecc880";
+    private static final String SFTP_IMAGE =
+            "atmoz/sftp:alpine@sha256:20b882ac9063f3e27f7598cabb5e06d1451ca6b9ca89de0a33e845d4686c2023";
 
     private FtpTestContainers() {
     }
@@ -173,7 +182,7 @@ public final class FtpTestContainers {
      *
      * @param chroot 是否保留镜像原生的 {@code ChrootDirectory %h}
      */
-    private static Path writeSshdCompatConfig(boolean chroot) throws IOException {
+    static Path writeSshdCompatConfig(boolean chroot) throws IOException {
         String config = ""
                 + "Port 22\n"
                 + "Protocol 2\n"
@@ -222,7 +231,7 @@ public final class FtpTestContainers {
     }
 
     /** 生成仅新算法的 sshd_config（无 legacy，原版 jsch 无法协商）。 */
-    private static Path writeModernOnlyConfig() throws IOException {
+    static Path writeModernOnlyConfig() throws IOException {
         String config = ""
                 + "Port 22\n"
                 + "HostKey /etc/ssh/ssh_host_ed25519_key\n"

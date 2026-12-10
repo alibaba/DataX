@@ -1,5 +1,8 @@
 package com.alibaba.datax.plugin.writer.ftpwriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.testsupport.containers.FtpTestContainers;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
@@ -355,13 +358,13 @@ public class FtpWriterIntegrationTest {
             for (Configuration slice : slices) {
                 FtpWriter.Task task = new FtpWriter.Task();
                 task.setPluginJobConf(slice);
-                task.setTaskPluginCollector(new TestRecords.FailingTaskPluginCollector());
+                task.setTaskPluginCollector(TestCollectors.noDirty());
                 task.init();
                 task.prepare();
 
                 // 每个 slice 独立写自己的那部分数据
                 List<Record> sliceRecords = pickRecords(remaining, slices.size());
-                RecordReceiver receiver = new TestRecords.ListRecordReceiver(sliceRecords);
+                RecordReceiver receiver = TestRecords.receiver(sliceRecords);
                 task.startWrite(receiver);
 
                 task.post();

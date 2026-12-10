@@ -1,10 +1,11 @@
 package com.alibaba.datax.plugin.reader.dorisreader;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
+import com.alibaba.datax.testsupport.containers.DorisContainer;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import org.junit.jupiter.api.AfterAll;
@@ -12,27 +13,20 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.DockerImageName;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.ResultSet;
 import java.sql.Statement;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -45,16 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Testcontainers(disabledWithoutDocker = true)
 @DisplayName("Doris Reader 真实数据库集成测试")
 public class DorisReaderIntegrationTest {
-
-    private static final String IMAGE = "apache/doris:all-in-one-4.1.5";
-
-    /**
-     * 只走 JDBC，不触碰 Stream Load 的 307 重定向，因此端口可以全部随机映射，
-     * 不会与 doriswriter（必须固定 BE 端口）抢宿主端口。
-     */
-    private static final int FE_HTTP_CONTAINER_PORT = 8030;
-    private static final int FE_QUERY_CONTAINER_PORT = 9030;
-    private static final int BE_HTTP_CONTAINER_PORT = 8040;
 
     private static final String DATABASE = "datax_it_reader";
     private static final String TABLE_ALL = "it_reader_all";
@@ -69,34 +53,18 @@ public class DorisReaderIntegrationTest {
     private static final String USERNAME = "datax_it_reader";
     private static final String PASSWORD = "datax_it_reader_pwd";
 
+    /**
+     * 只走 JDBC，不触碰 Stream Load 的 307 重定向，因此用全随机映射模式，
+     * 不会与 doriswriter（必须固定 BE 端口）抢宿主端口。
+     */
     @Container
-    private static final GenericContainer<?> DORIS = newContainer();
-
-    private static GenericContainer<?> newContainer() {
-        GenericContainer<?> container =
-                new GenericContainer<>(DockerImageName.parse(IMAGE))
-                        .withExposedPorts(FE_HTTP_CONTAINER_PORT, FE_QUERY_CONTAINER_PORT, BE_HTTP_CONTAINER_PORT)
-                        // BE 是 C++ 进程，线程数远超默认 cgroup pids.max（Podman/CI 上常见 2048），
-                        // 不够时 BE 直接 abort：Could not create thread (error 11) Resource temporarily unavailable
-                        .withCreateContainerCmdModifier(cmd -> cmd.getHostConfig().withPidsLimit(65536L))
-                        // 用 entrypoint 的 ready 日志而不是镜像 HEALTHCHECK：
-                        // Podman 4.3 不解析镜像里的 HEALTHCHECK，Wait.forHealthcheck() 在那边永远等不到
-                        .waitingFor(Wait.forLogMessage(".*cluster is ready.*", 1)
-                                .withStartupTimeout(Duration.ofMinutes(5)));
-        // 全部随机映射；用 setPortBindings 让 Testcontainers 自己下发绑定，
-        // 它启动后要轮询 inspect 里的端口映射，手工改 HostConfig 在 Podman 上会超时
-        container.setPortBindings(Arrays.asList(
-                ":" + FE_HTTP_CONTAINER_PORT,
-                ":" + FE_QUERY_CONTAINER_PORT,
-                ":" + BE_HTTP_CONTAINER_PORT));
-        return container;
-    }
+    private static final GenericContainer<?> DORIS = DorisContainer.newContainer();
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
         // 镜像 ready 只保证 BE 注册且进程活着，建表还需要 BE 上报磁盘容量，
         // 否则 CI 上会出现 Failed to find enough backend ... hdd disks count={}
-        awaitBackendReady();
+        DorisContainer.awaitBackendReady(DORIS);
         try (Connection admin = openConnectionAsRoot();
              Statement statement = admin.createStatement()) {
             statement.execute("CREATE DATABASE IF NOT EXISTS " + DATABASE);
@@ -200,7 +168,7 @@ public class DorisReaderIntegrationTest {
             CommonRdbmsReader.Task task = new CommonRdbmsReader.Task(DataBaseType.Doris, 0, 1);
             task.init(slice);
             CollectingRecordSender sender = new CollectingRecordSender();
-            task.startRead(slice, sender, new NoDirtyRecordCollector(), 1000);
+            task.startRead(slice, sender, TestCollectors.noDirty(), 1000);
             task.post(slice);
             task.destroy(slice);
             for (Record record : sender.getRecords()) {
@@ -229,121 +197,39 @@ public class DorisReaderIntegrationTest {
         CommonRdbmsReader.Task task = new CommonRdbmsReader.Task(DataBaseType.Doris, 0, 1);
         task.init(slices.get(0));
         CollectingRecordSender sender = new CollectingRecordSender();
-        task.startRead(slices.get(0), sender, new NoDirtyRecordCollector(), 1000);
+        task.startRead(slices.get(0), sender, TestCollectors.noDirty(), 1000);
         task.post(slices.get(0));
         task.destroy(slices.get(0));
         return sender.getRecords();
     }
 
     private static Configuration buildConfiguration(String table, List<String> columns, String where, String splitPk) {
-        StringBuilder json = new StringBuilder();
-        json.append("{")
-                .append("\"username\":\"").append(USERNAME).append("\",")
-                .append("\"password\":\"").append(PASSWORD).append("\",")
-                .append("\"column\":[");
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) {
-                json.append(",");
-            }
-            json.append("\"").append(columns.get(i)).append("\"");
-        }
-        json.append("],")
-                .append("\"fetchSize\":1000,")
-                .append("\"connection\":[{")
-                .append("\"jdbcUrl\":[\"").append(jdbcUrl(DATABASE)).append("\"],")
-                .append("\"table\":[\"").append(table).append("\"]")
-                .append("}]");
+        RdbmsConfigBuilder builder = RdbmsConfigBuilder.reader()
+                .username(USERNAME).password(PASSWORD)
+                .jdbcUrl(jdbcUrl(DATABASE))
+                .table(table)
+                .columns(columns)
+                .fetchSize(1000);
         if (where != null) {
-            json.append(",\"where\":\"").append(where).append("\"");
+            builder.where(where);
         }
         if (splitPk != null) {
-            json.append(",\"splitPk\":\"").append(splitPk).append("\"");
+            builder.splitPk(splitPk);
         }
-        json.append("}");
-        return Configuration.from(json.toString());
+        return builder.build();
     }
 
     private static String jdbcUrl(String database) {
-        return "jdbc:mysql://127.0.0.1:" + DORIS.getMappedPort(FE_QUERY_CONTAINER_PORT) + "/" + database
-                + "?useSSL=false&allowPublicKeyRetrieval=true"
-                + "&serverTimezone=UTC&characterEncoding=utf8"
-                // DataX 默认 socketTimeout 是 172800s，容器半死时会挂到 job 超时
-                + "&socketTimeout=60000&connectTimeout=30000";
+        return DorisContainer.jdbcUrl(DORIS, database);
     }
 
     private static Connection openConnection(String database) throws Exception {
-        return openConnection(database, USERNAME, PASSWORD);
+        return DorisContainer.openConnection(DORIS, database, USERNAME, PASSWORD);
     }
 
     /** 建库/建用户/清理用 root：all-in-one 镜像的 root 默认空密码。 */
     private static Connection openConnectionAsRoot() throws Exception {
-        return openConnection("", "root", "");
-    }
-
-    private static Connection openConnection(String database, String user, String password) throws Exception {
-        Class.forName("com.mysql.jdbc.Driver");
-        Properties props = new Properties();
-        props.setProperty("user", user);
-        props.setProperty("password", password);
-        props.setProperty("useSSL", "false");
-        props.setProperty("allowPublicKeyRetrieval", "true");
-        return DriverManager.getConnection(jdbcUrl(database), props);
-    }
-
-    /**
-     * 等 BE 真的可用：{@code Alive} 且已经上报磁盘容量。
-     *
-     * <p>镜像的 ready 日志只保证「BE 注册且进程活着」，但建表还需要 BE 上报
-     * storage_root_path。CI 上出现过 BE 已 alive、磁盘列表却是空的情况，于是
-     * {@code CREATE TABLE} 直接失败：
-     * {@code Failed to find enough backend ... hdd disks count={}}。</p>
-     */
-    private static void awaitBackendReady() throws Exception {
-        long deadline = System.currentTimeMillis() + 180_000L;
-        String last = "(未查询到 backends)";
-        while (System.currentTimeMillis() < deadline) {
-            try (Connection connection = openConnectionAsRoot();
-                 Statement statement = connection.createStatement();
-                 ResultSet rs = statement.executeQuery("SHOW BACKENDS")) {
-                while (rs.next()) {
-                    boolean alive = rs.getBoolean("Alive");
-                    String total = rs.getString("TotalCapacity");
-                    String avail = rs.getString("AvailCapacity");
-                    last = "Alive=" + alive + " TotalCapacity=" + total + " AvailCapacity=" + avail;
-                    if (alive && hasPositiveNumber(total) && hasPositiveNumber(avail)) {
-                        return;
-                    }
-                }
-            } catch (Exception e) {
-                // FE 刚起来时 SHOW BACKENDS 偶发不可用，重试
-                last = e.getClass().getSimpleName() + ": " + e.getMessage();
-            }
-            Thread.sleep(1000L);
-        }
-        throw new AssertionError("等待 BE 上报可用磁盘超时（180s），最后一次状态：" + last);
-    }
-
-    /** 容量列形如 {@code "117.809 GB"}；只判断前缀数字是否为正。 */
-    private static boolean hasPositiveNumber(String raw) {
-        if (raw == null) {
-            return false;
-        }
-        StringBuilder numeric = new StringBuilder();
-        for (char c : raw.trim().toCharArray()) {
-            if ((c >= '0' && c <= '9') || c == '.') {
-                numeric.append(c);
-            } else {
-                break;
-            }
-        }
-        if (numeric.length() == 0) {
-            return false;
-        }
-        try {
-            return Double.parseDouble(numeric.toString()) > 0d;
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        return DorisContainer.openConnection(DORIS, "");
     }
 
     private static Map<Long, Record> indexById(List<Record> records) {
@@ -354,109 +240,4 @@ public class DorisReaderIntegrationTest {
         return byId;
     }
 
-    /** 严格收集器：任何记录被判为脏数据都立即失败，避免"读失败但测试通过"。 */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("读取出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-        }
-    }
-
-    /** 收集 Reader 产出的 Record，不依赖 datax-core 的默认实现。 */
-    private static final class CollectingRecordSender implements RecordSender {
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-        }
-
-        @Override
-        public void terminate() {
-        }
-
-        @Override
-        public void shutdown() {
-        }
-
-        private List<Record> getRecords() {
-            return records;
-        }
-    }
-
-    /** 最小 Record 实现：避免为了集成测试引入 datax-core 依赖。 */
-    private static final class TestRecord implements Record {
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-    }
 }

@@ -1,12 +1,11 @@
 package com.alibaba.datax.plugin.reader.mysqlreader;
 
-import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
+import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
+import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsTestHarness;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +17,6 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,20 +48,7 @@ public class MysqlReaderIntegrationTest {
     private static final List<String> COLUMNS_WHERE = Arrays.asList("id", "name");
 
     @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0.36")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD)
-            .withCommand("--character-set-server=utf8mb4",
-                    "--default-authentication-plugin=mysql_native_password")
-            .withUrlParam("useSSL", "false")
-            .withUrlParam("allowPublicKeyRetrieval", "true")
-            .withUrlParam("serverTimezone", "UTC")
-            .withUrlParam("characterEncoding", "utf8")
-            // 显式设置 socketTimeout/connectTimeout：DataX 默认 socketTimeout 为 172800s，
-            // 一旦 CI 上容器变慢或半死，用例会一直挂到 job 超时，无法定位问题。
-            .withUrlParam("socketTimeout", "60000")
-            .withUrlParam("connectTimeout", "30000");
+    private static final MySQLContainer<?> MYSQL = DataxContainers.mysql(DATABASE);
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
@@ -140,51 +125,19 @@ public class MysqlReaderIntegrationTest {
     }
 
     /**
-     * 使用 CommonRdbmsReader.Job 完成配置预处理与切分，再由 Task 真正读取数据。
+     * 使用 CommonRdbmsReader.Job 完成配置预处理与切分，再由 Task 真正读取数据，无脏数据即通过。
      */
     private static List<Record> readTable(String table, List<String> columns, String where) {
-        Configuration jobConf = buildReaderConfiguration(table, columns, where);
-
-        CommonRdbmsReader.Job job = new CommonRdbmsReader.Job(DataBaseType.MySql);
-        job.init(jobConf);
-        List<Configuration> slices = job.split(jobConf, 1);
-        assertEquals(1, slices.size(), "单表读取应当只切分出一个 Task");
-        Configuration slice = slices.get(0);
-
-        CommonRdbmsReader.Task task = new CommonRdbmsReader.Task(DataBaseType.MySql, 0, 1);
-        task.init(slice);
-
-        CollectingRecordSender sender = new CollectingRecordSender();
-        TaskPluginCollector collector = new NoDirtyRecordCollector();
-        task.startRead(slice, sender, collector, 1000);
-
-        task.post(slice);
-        task.destroy(slice);
-        return sender.getRecords();
-    }
-
-    private static Configuration buildReaderConfiguration(String table, List<String> columns, String where) {
-        StringBuilder json = new StringBuilder();
-        json.append("{")
-                .append("\"username\":\"").append(USERNAME).append("\",")
-                .append("\"password\":\"").append(PASSWORD).append("\",")
-                .append("\"column\":[");
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) {
-                json.append(",");
-            }
-            json.append("\"").append(columns.get(i)).append("\"");
-        }
-        json.append("],")
-                .append("\"connection\":[{")
-                .append("\"jdbcUrl\":[\"").append(MYSQL.getJdbcUrl()).append("\"],")
-                .append("\"table\":[\"").append(table).append("\"]")
-                .append("}]");
+        RdbmsConfigBuilder builder = RdbmsConfigBuilder.reader()
+                .username(USERNAME).password(PASSWORD)
+                .jdbcUrl(MYSQL.getJdbcUrl())
+                .table(table)
+                .columns(columns);
         if (where != null) {
-            json.append(",\"where\":\"").append(where).append("\"");
+            builder.where(where);
         }
-        json.append("}");
-        return Configuration.from(json.toString());
+        Configuration jobConf = builder.build();
+        return RdbmsTestHarness.read(DataBaseType.MySql, jobConf);
     }
 
     private static Map<Long, Record> indexById(List<Record> records) {
@@ -197,123 +150,5 @@ public class MysqlReaderIntegrationTest {
 
     private static Connection openConnection() throws Exception {
         return DriverManager.getConnection(MYSQL.getJdbcUrl(), USERNAME, PASSWORD);
-    }
-
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"处理失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("读取出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 仅用于在测试内收集 Reader 产出的 Record，不依赖 datax-core 的默认实现。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-            // 测试中无需缓冲，直接忽略
-        }
-
-        @Override
-        public void terminate() {
-            // 测试中无需终止通知
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-
-        List<Record> getRecords() {
-            return records;
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为了集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
     }
 }

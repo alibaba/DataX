@@ -104,6 +104,7 @@
 
     <modules>
         <module>common</module>
+        <module>datax-test-support</module>
         <module>core</module>
         <module>transformer</module>
 
@@ -315,6 +316,12 @@
                 <scope>test</scope>
             </dependency>
             <!-- Testcontainers：集成测试按需拉起真实数据库 -->
+            <dependency>
+                <groupId>com.alibaba.datax</groupId>
+                <artifactId>datax-test-support</artifactId>
+                <version>${datax-project-version}</version>
+                <scope>test</scope>
+            </dependency>
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>testcontainers</artifactId>

@@ -1,10 +1,9 @@
 package com.alibaba.datax.plugin.writer.mongodbwriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.reader.mongodbreader.MongoDBReader;
 import com.mongodb.MongoClient;
@@ -18,6 +17,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.alibaba.datax.testsupport.containers.MongoTlsFixtures;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -175,7 +175,7 @@ public class MongodbTlsRoundTripIntegrationTest {
         for (Configuration slice : slices) {
             MongoDBReader.Task task = new MongoDBReader.Task();
             task.setPluginJobConf(slice);
-            task.setTaskPluginCollector(new NoDirtyRecordCollector());
+            task.setTaskPluginCollector(TestCollectors.noDirty());
             task.init();
             try {
                 CollectingRecordSender sender = new CollectingRecordSender();
@@ -205,11 +205,11 @@ public class MongodbTlsRoundTripIntegrationTest {
 
         MongoDBWriter.Task task = new MongoDBWriter.Task();
         task.setPluginJobConf(slices.get(0));
-        task.setTaskPluginCollector(new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(TestCollectors.noDirty());
         task.init();
         task.prepare();
         try {
-            task.startWrite(new ListRecordReceiver(records));
+            task.startWrite(TestRecords.receiver(records));
         } finally {
             task.destroy();
         }
@@ -305,147 +305,4 @@ public class MongodbTlsRoundTripIntegrationTest {
     // 插件接口的最小实现
     // ------------------------------------------------------------------
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"读写失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("TLS 读写链路上出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 收集 reader 产出的 Record，供后续交给 writer。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-            // 测试中无需缓冲
-        }
-
-        @Override
-        public void terminate() {
-            // 测试中无需终止通知
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-
-        private List<Record> getRecords() {
-            return records;
-        }
-    }
-
-    /**
-     * 按顺序把 reader 读出的 Record 供给 writer，耗尽后返回 null 结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private java.util.Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(java.util.Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public java.util.Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

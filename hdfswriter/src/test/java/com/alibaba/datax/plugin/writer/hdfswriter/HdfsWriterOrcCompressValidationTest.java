@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.hdfswriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
@@ -76,10 +77,10 @@ class HdfsWriterOrcCompressValidationTest {
     }
 
     private static RecordReceiver twoRecords() {
-        Record first = new TestRecord();
+        Record first = TestRecords.record();
         first.addColumn(new LongColumn(1L));
         first.addColumn(new StringColumn("alice"));
-        Record second = new TestRecord();
+        Record second = TestRecords.record();
         second.addColumn(new LongColumn(2L));
         second.addColumn(new StringColumn("bob"));
         RecordReceiver receiver = mock(RecordReceiver.class);

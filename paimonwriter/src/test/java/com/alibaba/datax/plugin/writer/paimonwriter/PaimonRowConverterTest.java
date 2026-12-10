@@ -6,7 +6,7 @@ import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.DataXException;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
+import com.alibaba.datax.common.testdoubles.TestRecords;
 import org.apache.paimon.data.GenericRow;
 import org.apache.paimon.types.DataTypes;
 import org.apache.paimon.types.IntType;
@@ -37,7 +37,7 @@ public class PaimonRowConverterTest {
 
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.TIMESTAMP()));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DateColumn(input));
         GenericRow row = converter.convert(record);
 
@@ -55,7 +55,7 @@ public class PaimonRowConverterTest {
         java.util.Date input = new SimpleDateFormat("yyyy-MM-dd").parse("2024-03-01");
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.DATE()));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DateColumn(input));
         GenericRow row = converter.convert(record);
 
@@ -69,7 +69,7 @@ public class PaimonRowConverterTest {
         // 不能让整列静默变 NULL，必须报错。
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.DECIMAL(10, 2)));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new StringColumn("12345678901.23")); // precision 13 > 10
         DataXException e = assertThrows(DataXException.class,
                 () -> converter.convert(record));
@@ -80,7 +80,7 @@ public class PaimonRowConverterTest {
     public void testDecimalNormalRounds() throws Exception {
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.DECIMAL(10, 2)));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new StringColumn("123.456"));
         GenericRow row = converter.convert(record);
         assertEquals("123.46", row.getField(0).toString());
@@ -90,7 +90,7 @@ public class PaimonRowConverterTest {
     public void testIntOverflowRejected() throws Exception {
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(new IntType()));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(123456789012L)); // > Integer.MAX_VALUE
         assertThrows(DataXException.class, () -> converter.convert(record));
     }
@@ -99,7 +99,7 @@ public class PaimonRowConverterTest {
     public void testVarcharLengthRejected() throws Exception {
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.VARCHAR(3)));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new StringColumn("abcdefgh"));
         assertThrows(DataXException.class, () -> converter.convert(record));
     }
@@ -108,7 +108,7 @@ public class PaimonRowConverterTest {
     public void testColumnNumberMismatchRejected() throws Exception {
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.INT(), DataTypes.STRING()));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(1));
         assertThrows(DataXException.class, () -> converter.convert(record));
     }
@@ -118,7 +118,7 @@ public class PaimonRowConverterTest {
         // DoubleColumn 写 TIMESTAMP 列：asDate() 会失败，错误信息必须带上列号和目标类型
         PaimonRowConverter converter = PaimonRowConverter.create(
                 RowType.of(DataTypes.TIMESTAMP()));
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DoubleColumn(3.5));
         DataXException e = assertThrows(DataXException.class,
                 () -> converter.convert(record));

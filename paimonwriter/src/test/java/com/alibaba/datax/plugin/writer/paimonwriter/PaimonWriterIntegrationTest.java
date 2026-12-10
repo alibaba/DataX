@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.paimonwriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
@@ -9,7 +10,6 @@ import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
 import org.apache.paimon.catalog.Catalog;
 import org.apache.paimon.catalog.CatalogContext;
 import org.apache.paimon.catalog.CatalogFactory;
@@ -24,6 +24,7 @@ import org.apache.paimon.table.source.TableScan;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -49,17 +50,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * MySQL 容器作为数据源，Paimon 仓库落在临时目录（file catalog），
  * 写完再通过 Paimon 自己的读接口把数据读回来断言。
  */
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 public class PaimonWriterIntegrationTest {
 
     private static final String DB = "paimon";
     private static final String TABLE = "user_info";
 
+    /**
+     * mysql_native_password 与本模块 8.0.28 驱动兼容；connect() 直接用 getJdbcUrl()
+     * （已含 serverTimezone=UTC 等参数），写入与读回同会话时区，TIMESTAMP 往返不受影响。
+     */
     @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
-            .withDatabaseName("source")
-            .withUsername("datax")
-            .withPassword("datax");
+    private static final MySQLContainer<?> MYSQL = DataxContainers.mysql("source", "datax", "datax");
 
     @TempDir
     java.nio.file.Path tempDir;
@@ -299,7 +301,7 @@ public class PaimonWriterIntegrationTest {
                 if (!resultSet.next()) {
                     return null;
                 }
-                Record record = new DefaultRecord();
+                Record record = TestRecords.record();
                 record.addColumn(new LongColumn(resultSet.getLong("id")));
                 record.addColumn(new StringColumn(resultSet.getString("name")));
                 record.addColumn(new DoubleColumn(resultSet.getDouble("score")));
@@ -326,7 +328,6 @@ public class PaimonWriterIntegrationTest {
     }
 
     private static Connection connect() throws Exception {
-        return DriverManager.getConnection(MYSQL.getJdbcUrl() + "?useSSL=false&allowPublicKeyRetrieval=true",
-                MYSQL.getUsername(), MYSQL.getPassword());
+        return DriverManager.getConnection(MYSQL.getJdbcUrl(), MYSQL.getUsername(), MYSQL.getPassword());
     }
 }
