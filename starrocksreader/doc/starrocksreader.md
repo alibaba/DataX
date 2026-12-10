@@ -77,13 +77,13 @@ starrocksreader 通过 JDBC 从 StarRocks 读取数据，配置模型与 `mysqlr
 | `connection[].querySql` | 自定义查询语句数组，配置后 `table`/`column` 失效 | 否 | - |
 | `column` | 需要读取的列，`["*"]` 表示全列 | table 模式必填 | - |
 | `splitPk` | 用于数据分片的主键列，建议为整型或可比较类型 | 否 | - |
+| `splitFactor` | 切分放大倍数：单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为 1 不放大 | 否 | 5 |
 | `fetchSize` | 每次从 ResultSet 拉取的记录数 | 否 | 由驱动决定 |
 | `where` | 附加过滤条件（table 模式） | 否 | - |
-| `splitPkSql` | 自定义分片 SQL 片段，与 `splitPk` 二选一 | 否 | - |
-| `session` | 会话级参数数组，如 `["set query_timeout=600"]` | 否 | - |
 
 ### 2.3 约束限制
 
 - `splitPk` 只支持能被 `>` / `<` 比较的列，字符串主键分片效果较差。
+- `splitFactor` 仅 table 模式、配置 `splitPk`、单 connection 单表时生效，实际份数可能更少；多 connection 各单表时倍数累乘，分库分表建议设 1。
 - `querySql` 模式下 DataX 无法拆分任务，并发度受 `speed.channel` 限制。
 - 读取大表建议开启 `splitPk` 并把 `speed.channel` 提高到 5 以上。

@@ -58,7 +58,7 @@ obhbasereader插件支持sql和hbase api两种读取方式，两种方式存在�
             ],
             "mode": "normal",
             "readByPartition": "true",
-            "scanCacheSize": "",
+            "scanCache": "",
             "readerHint": "",
             "readBatchSize": "1000",
             "connection": [
@@ -120,6 +120,10 @@ obhbasereader插件支持sql和hbase api两种读取方式，两种方式存在�
    - 描述：所选取的需要同步的表。使用JSON的数组描述，因此支持多张表同时抽取。当配置为多张表时，用户自己需保证多张表是同一schema结构，obhbasereader不予检查表是否同一逻辑表。注意，table必须包含在connection配置单元中。
    - 必选：是
    - 默认值：无
+- **splitFactor**
+   - 描述：切分放大倍数（sql读取方式）。期望切分份数 = ceil(channel数/表总数) × splitFactor，再按rowkey切分（分区表均摊到各分区），设为1不放大。仅useSqlReader=true（默认）、单connection单表、readByPartition=false时生效，hbase api方式不生效。
+   - 必选：否
+   - 默认值：5
 - **readByPartition**
    - 描述：使用sql方式读取时，配置**仅**按照分区进行切片。
    - 必须：否
@@ -136,7 +140,7 @@ obhbasereader插件支持sql和hbase api两种读取方式，两种方式存在�
    - 描述：使用sql方式读取时，控制每次读取数据时从结果集中获取的数据行数。
    - 必须：否
    - 默认值：-2147483648
-- **scanCacheSize**
+- **scanCache**
    - 描述：使用hbase api读取时，每次rpc从服务器端读取的行数
    - 必须：否
    - 默认值：256

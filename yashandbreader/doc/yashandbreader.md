@@ -134,6 +134,11 @@ YashanDBReader 通过 JDBC 连接远程 YashanDB，并根据用户配置生成�
   - 必选：否
   - 默认值：无
 
+- **splitFactor**
+  - 描述：切分放大倍数。单表期望切分份数 = ceil(channel 数 / 表总数) × splitFactor，设为 1 不放大。仅 table 模式、配置 `splitPk`、单 connection 单表时生效，实际份数可能更少；多 connection 各单表时倍数累乘，分库分表建议设 1。
+  - 必选：否
+  - 默认值：5
+
 - **where**
   - 描述：筛选条件。`yashandbreader` 根据指定的 `column`、`table`、`where` 拼接 SQL。`querySql` 模式下此配置无效。
   - 必选：否
