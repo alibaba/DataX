@@ -28,6 +28,8 @@ OSSReader实现了从OSS读取数据并转为DataX协议的功能，OSS本身是
 
 7. 支持读取 parquet orc 文件
 
+8. 支持读取 JSON / JSONL 文件（`fileFormat` 配置为 `json` 或 `jsonl`），按 JSONPath 逐列提取，支持嵌套对象与数组展开，见 3.5 节。
+
 我们暂时不能做到：
 
 1. 单个Object(File)支持多线程并发读取，这里涉及到单个Object内部切分算法。二期考虑支持。
@@ -229,17 +231,25 @@ OSSReader实现了从OSS读取数据并转为DataX协议的功能，OSS本身是
         }
 		```
 
-		对于用户指定Column信息，type必须填写，index/value必须选择其一。
+		对于用户指定Column信息，type必须填写，index/value必须选择其一。`fileFormat` 为 `json`/`jsonl` 时改用 `jsonPath`/`value`，见 3.5 节。
 
 	* 必选：是 <br />
 
 	* 默认值：全部按照string类型读取 <br />
 
+* **fileFormat**
+
+	* 描述：文件格式。可选 `csv`（默认）、`text`、`json`、`jsonl`、`parquet`、`orc`、`binary`。`json`/`jsonl` 按 JSONPath 提取字段，不需要 `fieldDelimiter`，见 3.5 节。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：csv <br />
+
 * **fieldDelimiter**
 
-	* 描述：读取的字段分隔符 <br />
+	* 描述：读取的字段分隔符。`fileFormat` 为 `json`/`jsonl` 时不参与解析，可不配置。<br />
 
-	* 必选：是 <br />
+	* 必选：`fileFormat` 为 `json`/`jsonl` 时否，其余是 <br />
 
 	* 默认值：, <br />
 
@@ -360,6 +370,56 @@ OSS本身不提供数据类型，该类型是DataX OSSReader定义：
 * OSS Double是指OSS文本中使用Double的字符串表示形式，例如"3.1415"。
 * OSS Boolean是指OSS文本中使用Boolean的字符串表示形式，例如"true"、"false"。不区分大小写。
 * OSS Date是指OSS文本中使用Date的字符串表示形式，例如"2014-12-31"，Date可以指定format格式。
+
+### 3.5 读取 JSON / JSONL 文件
+
+`fileFormat` 配置为 `json` 或 `jsonl` 时，OSSReader 按 JSONPath 逐列提取字段，不再按分隔符切分：
+
+* **json**：整个 object 是一个 JSON 文档（单个对象，或根数组）。根数组用 `$[*].字段名` 把每个元素展开成一行。
+* **jsonl**（JSON Lines）：每行一个独立 JSON，逐行提取；空行跳过。每行也可以是数组，同样用 `$[*]` 展开。
+
+列配置（`column`）中每列用 `jsonPath` 指定取值路径，或用 `value` 指定常量列，二者至少配置其一；`type` 仍必填，类型转换规则同 3.4 节。`index` 在 json/jsonl 格式下不使用。`column: ["*"]` 时不做提取：json 把整个文件原文作为一列输出一条记录，jsonl 逐行原文输出。
+
+列级可选参数：
+
+| 参数 | 说明 | 默认值 |
+| ---- | ---- | ------ |
+| `jsonPath` | 取值路径，如 `$.id`、`$.user.name`、`$[*].price`、`$.items[*].qty` | 无 |
+| `value` | 常量列，与 `jsonPath` 二选一 | 无 |
+| `nullOrInvalidDataAction` | 路径未命中/值为 null 时的处理策略：`AS_NULL`（作为 null 传递）、`DEFAULT_VALUE`（用 `defaultValue` 填充）、`DIRTY_DATA`（该行计入脏数据） | `AS_NULL` |
+| `defaultValue` | 仅 `nullOrInvalidDataAction=DEFAULT_VALUE` 时生效 | 无 |
+
+插件级可选参数 `extractFromJsonLines`（仅 jsonl，默认 `true`）：设为 `false` 时不解析 JSON，每行原样作为一个字段输出（含空行）。
+
+数组展开（`[*]`）语义：共享同一 `[*]` 前缀的多列按父数组下标对齐（缺失字段为 null）；不同前缀的 `[*]` 列在轴间做笛卡尔积；非数组列在展开的每一行重复。
+
+配置样例（JSONL 逐行提取）：
+
+```json
+{
+    "name": "ossreader",
+    "parameter": {
+        "endpoint": "http://oss.aliyuncs.com",
+        "accessId": "",
+        "accessKey": "",
+        "bucket": "myBucket",
+        "object": ["logs/users_*.jsonl"],
+        "fileFormat": "jsonl",
+        "column": [
+            {"jsonPath": "$.userId", "type": "long"},
+            {"jsonPath": "$.name", "type": "string"},
+            {"jsonPath": "$.grade", "type": "string",
+             "nullOrInvalidDataAction": "DEFAULT_VALUE", "defaultValue": "N/A"}
+        ]
+    }
+}
+```
+
+注意：
+
+* json 格式需要把整个文件读入内存后解析，不适合单文件过大的场景；大文件建议改用 jsonl 逐行流式读取。
+* json/jsonl 同样支持 `compress`（zip、gzip、bzip2）与 `encoding`；不做文件内部切分，一个 object 一个读取单元，多 object 可并发。
+* 同一作业下多个 object 需适配同一套列配置。
 
 ## 4 性能报告
 

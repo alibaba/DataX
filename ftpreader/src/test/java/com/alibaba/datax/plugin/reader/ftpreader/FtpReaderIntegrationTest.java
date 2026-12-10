@@ -91,6 +91,12 @@ public class FtpReaderIntegrationTest {
         seedPlainFile(FTP, ftpDir + "/plain", "plain.csv");
         seedPlainFile(FTP, ftpDir + "/nested/inner", "deep.csv");
         seedGzipFile(FTP, ftpDir + "/gz", "zipped.csv.gz");
+        writeToContainer(FTP, ftpDir + "/json", "orders.json",
+                "[{\"id\":1,\"name\":\"Alice\"},{\"id\":2,\"name\":\"Bob\"}]"
+                        .getBytes(StandardCharsets.UTF_8));
+        writeToContainer(FTP, ftpDir + "/jsonl", "users.jsonl",
+                ("{\"id\":1,\"name\":\"Alice\"}\n{\"id\":2,\"name\":\"Bob\"}\n")
+                        .getBytes(StandardCharsets.UTF_8));
 
         // sftp 开了 chroot，容器内真实路径 = ROOT + /upload
         String sftpDir = FtpTestContainers.ROOT + "/upload/reader";
@@ -167,6 +173,61 @@ public class FtpReaderIntegrationTest {
         assertEquals(5, records.get(0).getColumnNumber(),
                 "column 为 \"*\" 时应按分隔符把整行拆成 5 列");
         assertEquals("1", records.get(0).getColumn(0).asString());
+    }
+
+    @Test
+    @DisplayName("ftp + json：根数组按 $[*] 展开为多行，不需要 fieldDelimiter")
+    public void testFtpReadJson() throws Exception {
+        Configuration configuration = buildReaderConfig(
+                "ftp", "127.0.0.1", ftpPort,
+                FtpTestContainers.ROOT + "/reader/json",
+                null, "[{\"jsonPath\":\"$[*].id\",\"type\":\"long\"},"
+                        + "{\"jsonPath\":\"$[*].name\",\"type\":\"string\"}]");
+        configuration.set("fileFormat", "json");
+        configuration.remove("fieldDelimiter");
+
+        List<Record> records = read(configuration);
+
+        assertEquals(2, records.size(), "根数组应展开为 2 行");
+        assertEquals(1L, records.get(0).getColumn(0).asLong().longValue());
+        assertEquals("Alice", records.get(0).getColumn(1).asString());
+        assertEquals("Bob", records.get(1).getColumn(1).asString());
+    }
+
+    @Test
+    @DisplayName("ftp + jsonl：逐行 jsonPath 提取")
+    public void testFtpReadJsonl() throws Exception {
+        Configuration configuration = buildReaderConfig(
+                "ftp", "127.0.0.1", ftpPort,
+                FtpTestContainers.ROOT + "/reader/jsonl",
+                null, "[{\"jsonPath\":\"$.id\",\"type\":\"long\"},"
+                        + "{\"jsonPath\":\"$.name\",\"type\":\"string\"}]");
+        configuration.set("fileFormat", "jsonl");
+        configuration.remove("fieldDelimiter");
+
+        List<Record> records = read(configuration);
+
+        assertEquals(2, records.size());
+        assertEquals("Alice", records.get(0).getColumn(1).asString());
+        assertEquals(2L, records.get(1).getColumn(0).asLong().longValue());
+    }
+
+    @Test
+    @DisplayName("ftp + jsonl + extractFromJsonLines=false：整行原样单列输出")
+    public void testFtpReadJsonlRawLines() throws Exception {
+        Configuration configuration = buildReaderConfig(
+                "ftp", "127.0.0.1", ftpPort,
+                FtpTestContainers.ROOT + "/reader/jsonl",
+                null, "[{\"type\":\"string\"}]");
+        configuration.set("fileFormat", "jsonl");
+        configuration.set("extractFromJsonLines", false);
+        configuration.remove("fieldDelimiter");
+
+        List<Record> records = read(configuration);
+
+        assertEquals(2, records.size());
+        assertEquals(1, records.get(0).getColumnNumber());
+        assertEquals("{\"id\":1,\"name\":\"Alice\"}", records.get(0).getColumn(0).asString());
     }
 
     @Test

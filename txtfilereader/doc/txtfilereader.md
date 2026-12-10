@@ -26,6 +26,8 @@ TxtFileReader实现了从本地文件读取数据并转为DataX协议的功能�
 
 6. 多个File可以支持并发读取。
 
+7. 支持读取 JSON / JSONL 文件（`fileFormat` 配置为 `json` 或 `jsonl`），按 JSONPath 逐列提取，支持嵌套对象与数组展开，见 3.4 节。
+
 我们暂时不能做到：
 
 1. 单个File支持多线程并发读取，这里涉及到单个File内部切分算法。二期考虑支持。
@@ -138,17 +140,25 @@ TxtFileReader实现了从本地文件读取数据并转为DataX协议的功能�
         }
 		```
 
-		对于用户指定Column信息，type必须填写，index/value必须选择其一。
+		对于用户指定Column信息，type必须填写，index/value必须选择其一。`fileFormat` 为 `json`/`jsonl` 时改用 `jsonPath`/`value`，见 3.4 节。
 
 	* 必选：是 <br />
 
 	* 默认值：全部按照string类型读取 <br />
 
+* **fileFormat**
+
+	* 描述：文件格式。可选 `csv`（默认，类CSV语义解析）、`text`、`json`、`jsonl`。`json`/`jsonl` 按 JSONPath 提取字段，不需要 `fieldDelimiter`，见 3.4 节。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：csv <br />
+
 * **fieldDelimiter**
 
-	* 描述：读取的字段分隔符，默认 `,`。单字符分隔符按类 CSV 语义解析：被引号（`"`）包裹的字段内部出现的分隔符视为数据，引号内的换行不会提前结束记录，引号/转义可通过 `csvReaderConfig` 配置，行为与历史版本一致。也支持多字符分隔符（长度大于 1，例如 `"||"`、`"|@|"`），但**仅限 `"fileFormat": "text"`**：此时不做引号处理，逐行按“完整分隔符字符串”切分，相邻分隔符之间保留空字段。CSV（默认 fileFormat）仍只支持单字符分隔符，配置多字符会报错。<br />
+	* 描述：读取的字段分隔符，默认 `,`。单字符分隔符按类 CSV 语义解析：被引号（`"`）包裹的字段内部出现的分隔符视为数据，引号内的换行不会提前结束记录，引号/转义可通过 `csvReaderConfig` 配置，行为与历史版本一致。也支持多字符分隔符（长度大于 1，例如 `"||"`、`"|@|"`），但**仅限 `"fileFormat": "text"`**：此时不做引号处理，逐行按“完整分隔符字符串”切分，相邻分隔符之间保留空字段。CSV（默认 fileFormat）仍只支持单字符分隔符，配置多字符会报错。`fileFormat` 为 `json`/`jsonl` 时此参数不参与解析，可不配置。<br />
 
-	* 必选：是 <br />
+	* 必选：`fileFormat` 为 `json`/`jsonl` 时否，其余是 <br />
 
 	* 默认值：, <br />
 
@@ -248,6 +258,73 @@ boolean captureRawRecord = true;
 * 本地文件 Double是指本地文件文本中使用Double的字符串表示形式，例如"3.1415"。
 * 本地文件 Boolean是指本地文件文本中使用Boolean的字符串表示形式，例如"true"、"false"。不区分大小写。
 * 本地文件 Date是指本地文件文本中使用Date的字符串表示形式，例如"2014-12-31"，Date可以指定format格式。
+
+### 3.4 读取 JSON / JSONL 文件
+
+`fileFormat` 配置为 `json` 或 `jsonl` 时，TxtFileReader 按 JSONPath 逐列提取字段，不再按分隔符切分：
+
+* **json**：整个文件是一个 JSON 文档（单个对象，或根数组）。根数组用 `$[*].字段名` 把每个元素展开成一行。
+* **jsonl**（JSON Lines）：每行一个独立 JSON，逐行提取；空行跳过。每行也可以是数组，同样用 `$[*]` 展开。
+
+列配置（`column`）中每列用 `jsonPath` 指定取值路径，或用 `value` 指定常量列，二者至少配置其一；`type` 仍必填，类型转换规则同 3.3 节。`index` 在 json/jsonl 格式下不使用。`column: ["*"]` 时不做提取：json 把整个文件原文作为一列输出一条记录，jsonl 逐行原文输出。
+
+列级可选参数：
+
+| 参数 | 说明 | 默认值 |
+| ---- | ---- | ------ |
+| `jsonPath` | 取值路径，如 `$.id`、`$.user.name`、`$[*].price`、`$.items[*].qty` | 无 |
+| `value` | 常量列，与 `jsonPath` 二选一 | 无 |
+| `nullOrInvalidDataAction` | 路径未命中/值为 null 时的处理策略：`AS_NULL`（作为 null 传递）、`DEFAULT_VALUE`（用 `defaultValue` 填充）、`DIRTY_DATA`（该行计入脏数据） | `AS_NULL` |
+| `defaultValue` | 仅 `nullOrInvalidDataAction=DEFAULT_VALUE` 时生效 | 无 |
+
+插件级可选参数 `extractFromJsonLines`（仅 jsonl，默认 `true`）：设为 `false` 时不解析 JSON，每行原样作为一个字段输出（含空行），适合把 JSONL 当普通文本透传。
+
+数组展开（`[*]`）语义：
+
+* 共享同一 `[*]` 前缀的多列（如 `$[*].id` 与 `$[*].name`）按父数组下标对齐，缺失字段为 null；
+* 不同前缀的 `[*]` 列（如 `$[*].items[*].name` 与 `$[*].orderId`）在轴间做笛卡尔积；
+* 非数组列在展开的每一行重复。
+
+配置样例（JSON 根数组，一元素一行）：
+
+```json
+{
+    "name": "txtfilereader",
+    "parameter": {
+        "path": ["/data/orders.json"],
+        "fileFormat": "json",
+        "column": [
+            {"jsonPath": "$[*].orderId", "type": "string"},
+            {"jsonPath": "$[*].amount", "type": "double"},
+            {"jsonPath": "$[*].status", "type": "string",
+             "nullOrInvalidDataAction": "DEFAULT_VALUE", "defaultValue": "unknown"}
+        ]
+    }
+}
+```
+
+配置样例（JSONL 嵌套数组展开，一元素一行，标量列逐行重复）：
+
+```json
+{
+    "name": "txtfilereader",
+    "parameter": {
+        "path": ["/data/orders.jsonl"],
+        "fileFormat": "jsonl",
+        "column": [
+            {"jsonPath": "$.orderId", "type": "string"},
+            {"jsonPath": "$.items[*].name", "type": "string"},
+            {"jsonPath": "$.items[*].qty", "type": "long"}
+        ]
+    }
+}
+```
+
+注意：
+
+* json 格式需要把整个文件读入内存后解析，不适合单文件过大的场景；大文件建议改用 jsonl 逐行流式读取。
+* json/jsonl 同样支持 `compress`（zip、gzip、bzip2）与 `encoding`。
+* 同一作业下多个文件需适配同一套列配置。
 
 
 ## 4 性能报告
