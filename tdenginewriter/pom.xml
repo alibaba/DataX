@@ -53,8 +53,9 @@
         </dependency>
         <dependency>
             <groupId>com.alibaba.datax</groupId>
-            <artifactId>datax-core</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <artifactId>datax-common</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
             <scope>test</scope>
         </dependency>
         <dependency>

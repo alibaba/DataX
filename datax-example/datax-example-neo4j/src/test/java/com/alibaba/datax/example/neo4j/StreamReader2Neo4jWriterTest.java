@@ -4,12 +4,14 @@ import com.alibaba.datax.example.ExampleContainer;
 import com.alibaba.datax.example.util.PathUtil;
 import org.junit.After;
 import org.junit.Assert;
+import org.junit.Assume;
 import org.junit.Before;
 import org.junit.Test;
 import org.neo4j.driver.*;
 import org.neo4j.driver.types.Node;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.Network;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
@@ -49,6 +51,9 @@ public class StreamReader2Neo4jWriterTest {
 
     @Before
     public void init() {
+        // 与仓库其它集成测试一致：无 Docker 环境时跳过而不是失败（JUnit4 用 Assume）
+        Assume.assumeTrue("本机没有可用的 Docker，跳过 Neo4j 集成测试",
+                DockerClientFactory.instance().isDockerAvailable());
         DockerImageName imageName = DockerImageName.parse(CONTAINER_IMAGE);
         container =
                 new GenericContainer<>(imageName)

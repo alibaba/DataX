@@ -1,5 +1,7 @@
 package com.alibaba.datax.plugin.writer.iotdbwriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.BytesColumn;
 import com.alibaba.datax.common.element.Column;
@@ -8,10 +10,7 @@ import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
 import org.apache.iotdb.isession.SessionDataSet;
 import org.apache.iotdb.isession.util.Version;
 import org.apache.iotdb.session.Session;
@@ -129,7 +128,7 @@ public class IoTDBWriterIntegrationTest {
         List<String> measurements = Arrays.asList("c_bool", "c_long", "c_double", "c_str");
         List<Record> records = new ArrayList<Record>();
         for (int i = 1; i <= 3; i++) {
-            Record record = new DefaultRecord();
+            Record record = TestRecords.record();
             record.addColumn(new DateColumn(BASE_MILLIS + i * 1000L));   // 时间列，位置 0
             record.addColumn(new BoolColumn(i % 2 == 1));
             record.addColumn(new LongColumn(4000000000L + i));
@@ -177,7 +176,7 @@ public class IoTDBWriterIntegrationTest {
         List<String> measurements = Collections.singletonList("c_int");
         List<Record> records = new ArrayList<Record>();
         for (int i = 1; i <= 5; i++) {
-            Record record = new DefaultRecord();
+            Record record = TestRecords.record();
             record.addColumn(new DateColumn(BASE_MILLIS + i * 1000L));
             record.addColumn(new LongColumn(i));
             records.add(record);
@@ -192,12 +191,12 @@ public class IoTDBWriterIntegrationTest {
     @DisplayName("NULL 列：Column.Type.NULL 下发 null 类型与 null 值，不被计为脏数据")
     public void testWriteNullColumn() throws Exception {
         List<String> measurements = Arrays.asList("c_int", "c_str");
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DateColumn(BASE_MILLIS + 1000L));
         record.addColumn(new LongColumn(7L));
         record.addColumn(new StringColumn());   // 无参构造 → rawData=null，type=STRING
 
-        Record nullTyped = new DefaultRecord();
+        Record nullTyped = TestRecords.record();
         nullTyped.addColumn(new DateColumn(BASE_MILLIS + 2000L));
         nullTyped.addColumn(new LongColumn(8L));
         nullTyped.addColumn(NullColumnHolder.NULL_COLUMN);
@@ -211,7 +210,7 @@ public class IoTDBWriterIntegrationTest {
     @DisplayName("DATE 列：DataX 的 DATE（epoch millis）折算成 IoTDB 的 DATE(LocalDate) 并正确回查")
     public void testWriteDateColumn() throws Exception {
         List<String> measurements = Collections.singletonList("c_date");
-        Record record = new DefaultRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DateColumn(BASE_MILLIS + 1000L));
         // 2024-03-01T00:00:00Z
         record.addColumn(new DateColumn(BASE_MILLIS));
@@ -237,7 +236,7 @@ public class IoTDBWriterIntegrationTest {
     public void testPreSql() throws Exception {
         List<String> measurements = Collections.singletonList("c_int");
 
-        Record first = new DefaultRecord();
+        Record first = TestRecords.record();
         first.addColumn(new DateColumn(BASE_MILLIS + 1000L));
         first.addColumn(new LongColumn(1L));
         writeRecords(DEVICE_PRESQL, measurements, 10, Collections.singletonList(first), null);
@@ -246,7 +245,7 @@ public class IoTDBWriterIntegrationTest {
         // 第二次写入：preSql 先删掉 1 秒之前的点，新点落在 2 秒。
         // 注意 IoTDB 的 delete 必须带层级通配符：`delete from root.it_writer.presql`
         // 会**静默不生效**（不报错也不删），必须写成 `delete from root.it_writer.presql.*`。
-        Record second = new DefaultRecord();
+        Record second = TestRecords.record();
         second.addColumn(new DateColumn(BASE_MILLIS + 2000L));
         second.addColumn(new LongColumn(2L));
         writeRecords(DEVICE_PRESQL, measurements, 10, Collections.singletonList(second),
@@ -274,18 +273,18 @@ public class IoTDBWriterIntegrationTest {
         List<String> measurements = Arrays.asList("c_a", "c_b");
 
         // 第 1 条正常：时间 + 2 个测点
-        Record good1 = new DefaultRecord();
+        Record good1 = TestRecords.record();
         good1.addColumn(new DateColumn(BASE_MILLIS + 1000L));
         good1.addColumn(new LongColumn(1L));
         good1.addColumn(new LongColumn(2L));
 
         // 第 2 条脏数据：只有 1 个测点，与 measurements 的 2 个不匹配
-        Record bad = new DefaultRecord();
+        Record bad = TestRecords.record();
         bad.addColumn(new DateColumn(BASE_MILLIS + 2000L));
         bad.addColumn(new LongColumn(3L));
 
         // 第 3 条正常
-        Record good2 = new DefaultRecord();
+        Record good2 = TestRecords.record();
         good2.addColumn(new DateColumn(BASE_MILLIS + 3000L));
         good2.addColumn(new LongColumn(4L));
         good2.addColumn(new LongColumn(5L));
@@ -302,12 +301,12 @@ public class IoTDBWriterIntegrationTest {
     public void testUnsupportedColumnTypeIsIsolated() throws Exception {
         List<String> measurements = Collections.singletonList("c_str");
 
-        Record good = new DefaultRecord();
+        Record good = TestRecords.record();
         good.addColumn(new DateColumn(BASE_MILLIS + 1000L));
         good.addColumn(new StringColumn("ok"));
 
         // BYTES 类型在 writer 的 switch 里没有分支，会走 default 抛 RuntimeException
-        Record bad = new DefaultRecord();
+        Record bad = TestRecords.record();
         bad.addColumn(new DateColumn(BASE_MILLIS + 2000L));
         bad.addColumn(new BytesColumn("bytes".getBytes()));
 
@@ -344,12 +343,12 @@ public class IoTDBWriterIntegrationTest {
 
         IoTDBWriter.Task task = new IoTDBWriter.Task();
         task.setPluginJobConf(slices.get(0));
-        task.setTaskPluginCollector(tolerateDirty ? new CountingDirtyRecordCollector() : new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(tolerateDirty ? TestCollectors.counting() : TestCollectors.noDirty());
         task.init();
         try {
             // preSql 在 Task.prepare 阶段执行（由框架调用），这里显式模拟一遍
             task.prepare();
-            task.startWrite(new ListRecordReceiver(records));
+            task.startWrite(TestRecords.receiver(records));
         } finally {
             task.destroy();
             job.destroy();
@@ -456,61 +455,4 @@ public class IoTDBWriterIntegrationTest {
         };
     }
 
-    /**
-     * 宽容收集器：只计数不报错，用于验证“某条记录脏了、其它记录仍能正常写入”。
-     */
-    private static final class CountingDirtyRecordCollector extends TaskPluginCollector {
-
-        private int count;
-
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            count++;
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-        }
-    }
-
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"写入失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 按顺序向 Writer 提供内存中的 Record，耗尽后返回 null 以结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
 }

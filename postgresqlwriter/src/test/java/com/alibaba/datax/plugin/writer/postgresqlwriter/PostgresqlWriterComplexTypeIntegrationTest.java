@@ -1,21 +1,21 @@
 package com.alibaba.datax.plugin.writer.postgresqlwriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.DataXException;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
-import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.datax.plugin.reader.postgresqlreader.PgCommonRdbmsReader;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -28,7 +28,6 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,12 +64,12 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRESQL =
-            new PostgreSQLContainer<>(DockerImageName.parse("postgis/postgis:14-3.3")
-                    .asCompatibleSubstituteFor("postgres"))
-                    // 固定补丁版本，避免浮动 tag 在小版本间改变初始化脚本/默认参数
-                    .withDatabaseName(DATABASE)
-                    .withUsername(USERNAME)
-                    .withPassword(PASSWORD)
+            // 固定补丁版本，避免浮动 tag 在小版本间改变初始化脚本/默认参数；
+            // 非官方镜像的兼容声明必须在传入工厂前完成（校验在构造器内）
+            DataxContainers.postgres(
+                    DockerImageName.parse("postgis/postgis:14-3.3")
+                            .asCompatibleSubstituteFor("postgres"),
+                    DATABASE)
                     // 与现有 PostgresqlWriter 集成测试一致：数值/布尔参数按 varchar 发送需要该参数
                     .withUrlParam("stringtype", "unspecified");
 
@@ -114,7 +113,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
     @Test
     @DisplayName("复杂类型写入：uuid/jsonb/数组/geometry/geography/xml 落库正确，SRID 保留")
     public void testWriteComplexTypes() throws Exception {
-        Record first = new TestRecord();
+        Record first = TestRecords.record();
         first.addColumn(new LongColumn(1L));
         first.addColumn(new StringColumn(UUID_VALUE));
         first.addColumn(new StringColumn(JSONB_VALUE));
@@ -125,13 +124,13 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
         first.addColumn(new StringColumn(POINT_EWKT));
         first.addColumn(new StringColumn("<a>1</a>"));
 
-        Record second = new TestRecord();
+        Record second = TestRecords.record();
         second.addColumn(new LongColumn(2L));
         for (int i = 1; i < COLUMNS.size(); i++) {
             second.addColumn(new StringColumn((String) null));
         }
 
-        Record third = new TestRecord();
+        Record third = TestRecords.record();
         third.addColumn(new LongColumn(3L));
         third.addColumn(new StringColumn((String) null));
         third.addColumn(new StringColumn((String) null));
@@ -142,7 +141,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
         third.addColumn(new StringColumn((String) null));
         third.addColumn(new StringColumn((String) null));
 
-        write(TABLE, Arrays.asList(first, second, third), new NoDirtyRecordCollector());
+        write(TABLE, Arrays.asList(first, second, third), TestCollectors.noDirty());
 
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
@@ -213,7 +212,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
             statement.execute("DELETE FROM " + TABLE);
         }
 
-        write(TABLE, records, new NoDirtyRecordCollector());
+        write(TABLE, records, TestCollectors.noDirty());
 
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
@@ -244,7 +243,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
     @Test
     @DisplayName("range 列写入：任务明确报错，不落任何数据")
     public void testRangeColumnRejected() throws Exception {
-        Record record = new TestRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(1L));
         record.addColumn(new StringColumn("[1,5)"));
 
@@ -268,7 +267,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
 
         // range 不支持属于配置级错误：DataXException 直接上抛使任务失败，而不是静默写脏数据
         DataXException exception = assertThrows(DataXException.class,
-                () -> task.startWrite(new ListRecordReceiver(Arrays.asList(record)), slice, dirtyRecorder));
+                () -> task.startWrite(TestRecords.receiver(Arrays.asList(record)), slice, dirtyRecorder));
         assertTrue(String.valueOf(exception.getMessage()).contains("range"), exception.getMessage());
         assertTrue(String.valueOf(exception.getMessage()).contains("暂不支持"), exception.getMessage());
         assertTrue(String.valueOf(exception.getMessage()).contains("int4range"), exception.getMessage());
@@ -294,7 +293,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
         PgCommonWriter.Task task = new PgCommonWriter.Task(slice);
         task.init(slice);
         task.prepare(slice);
-        task.startWrite(new ListRecordReceiver(records), slice, collector);
+        task.startWrite(TestRecords.receiver(records), slice, collector);
         task.post(slice);
         task.destroy(slice);
     }
@@ -349,7 +348,7 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
         PgCommonRdbmsReader.Task task = new PgCommonRdbmsReader.Task(DataBaseType.PostgreSQL, 0, 1);
         task.init(slice);
         CollectingRecordSender sender = new CollectingRecordSender();
-        task.startRead(slice, sender, new NoDirtyRecordCollector(), 1000);
+        task.startRead(slice, sender, TestCollectors.noDirty(), 1000);
         task.post(slice);
         task.destroy(slice);
         return sender.getRecords();
@@ -359,147 +358,4 @@ public class PostgresqlWriterComplexTypeIntegrationTest {
         return DriverManager.getConnection(POSTGRESQL.getJdbcUrl(), USERNAME, PASSWORD);
     }
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"处理失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 按顺序向 Writer 提供内存中的 Record，耗尽后返回 null 以结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
-
-    /**
-     * 仅用于在测试内收集 Reader 产出的 Record，不依赖 datax-core 的默认实现。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-            // 测试中无需缓冲，直接忽略
-        }
-
-        @Override
-        public void terminate() {
-            // 测试中无需终止通知
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-
-        List<Record> getRecords() {
-            return records;
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为了集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

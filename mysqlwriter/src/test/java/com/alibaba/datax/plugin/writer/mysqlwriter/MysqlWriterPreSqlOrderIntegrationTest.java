@@ -1,12 +1,13 @@
 package com.alibaba.datax.plugin.writer.mysqlwriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import org.junit.jupiter.api.DisplayName;
@@ -19,7 +20,6 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -51,18 +51,7 @@ public class MysqlWriterPreSqlOrderIntegrationTest {
 
     /** 与既有集成测试一致；本机经 TESTCONTAINERS_HUB_IMAGE_NAME_PREFIX 走镜像站。 */
     @Container
-    private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0.36")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD)
-            .withCommand("--character-set-server=utf8mb4",
-                    "--default-authentication-plugin=mysql_native_password")
-            .withUrlParam("useSSL", "false")
-            .withUrlParam("allowPublicKeyRetrieval", "true")
-            .withUrlParam("serverTimezone", "UTC")
-            .withUrlParam("characterEncoding", "utf8")
-            .withUrlParam("socketTimeout", "60000")
-            .withUrlParam("connectTimeout", "30000");
+    private static final MySQLContainer<?> MYSQL = DataxContainers.mysql(DATABASE, USERNAME, PASSWORD);
 
     private static final String CREATE_TEMPLATE =
             "CREATE TABLE @table (id BIGINT NOT NULL PRIMARY KEY, name VARCHAR(64) NOT NULL) DEFAULT CHARSET=utf8mb4";
@@ -203,7 +192,7 @@ public class MysqlWriterPreSqlOrderIntegrationTest {
             CommonRdbmsWriter.Task task = new CommonRdbmsWriter.Task(DataBaseType.MySql);
             task.init(slice);
             task.prepare(slice);
-            task.startWrite(new ListRecordReceiver(records), slice, new NoDirtyRecordCollector());
+            task.startWrite(TestRecords.receiver(records), slice, TestCollectors.noDirty());
             task.post(slice);
             task.destroy(slice);
         }
@@ -213,41 +202,26 @@ public class MysqlWriterPreSqlOrderIntegrationTest {
 
     private static Configuration buildConf(List<String> tables, List<String> columns,
                                            List<String> preSqls, boolean dryRun) {
-        // 必须用 JSON 字符串构造：simplifyConf 会对 connection 元素调 Configuration.from(conn.toString())，
-        // 只有 JSONObject 的 toString() 才是合法 JSON（用 conf.set("connection[0]..") 会生成 Map，toString 为 {k=v}）。
-        StringBuilder json = new StringBuilder();
-        json.append("{")
-                .append("\"username\":\"").append(USERNAME).append("\",")
-                .append("\"password\":\"").append(PASSWORD).append("\",")
-                .append("\"column\":").append(toJsonArray(columns)).append(",")
-                .append("\"batchSize\":2,")
-                .append("\"writeMode\":\"insert\",");
+        // RdbmsConfigBuilder 经 Configuration.from(Map) 序列化，connection 元素是 JSONObject，
+        // toString() 为合法 JSON，满足 simplifyConf 对 conn.toString() 的要求
+        RdbmsConfigBuilder builder = RdbmsConfigBuilder.writer()
+                .username(USERNAME).password(PASSWORD)
+                .jdbcUrl(MYSQL.getJdbcUrl())
+                .tables(tables.toArray(new String[0]))
+                .columns(columns)
+                .batchSize(2)
+                .writeMode("insert");
         if (dryRun) {
-            json.append("\"dryRun\":true,");
+            builder.set("dryRun", true);
         }
         if (preSqls != null) {
-            json.append("\"preSql\":").append(toJsonArray(preSqls)).append(",");
+            builder.preSql(preSqls.toArray(new String[0]));
         }
-        json.append("\"connection\":[{")
-                .append("\"jdbcUrl\":\"").append(MYSQL.getJdbcUrl()).append("\",")
-                .append("\"table\":").append(toJsonArray(tables))
-                .append("}]}");
-        return Configuration.from(json.toString());
-    }
-
-    private static String toJsonArray(List<String> items) {
-        StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < items.size(); i++) {
-            if (i > 0) {
-                sb.append(",");
-            }
-            sb.append("\"").append(items.get(i)).append("\"");
-        }
-        return sb.append("]").toString();
+        return builder.build();
     }
 
     private static Record record(long id, String name) {
-        Record r = new TestRecord();
+        Record r = TestRecords.record();
         r.addColumn(new LongColumn(id));
         r.addColumn(new StringColumn(name));
         return r;
@@ -289,93 +263,4 @@ public class MysqlWriterPreSqlOrderIntegrationTest {
         }
     }
 
-    /** 任何脏数据立即失败，避免「处理失败但测试通过」。 */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-        }
-    }
-
-    private static final class ListRecordReceiver implements RecordReceiver {
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            return index >= records.size() ? null : records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-        }
-    }
-
-    /** 最小 Record 实现，避免引入 datax-core 依赖。 */
-    private static final class TestRecord implements Record {
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            return (i < 0 || i >= columns.size()) ? null : columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

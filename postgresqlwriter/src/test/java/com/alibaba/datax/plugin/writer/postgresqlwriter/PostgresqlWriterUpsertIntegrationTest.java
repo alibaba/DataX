@@ -1,13 +1,13 @@
 package com.alibaba.datax.plugin.writer.postgresqlwriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -23,10 +23,8 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.Timestamp;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -55,10 +53,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
     private static final String TABLE_KEY_ONLY = "it_pg_upsert_keyonly";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14.15")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD);
+    private static final PostgreSQLContainer<?> POSTGRESQL = DataxContainers.postgres(DATABASE);
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
@@ -233,7 +228,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
         seed("INSERT INTO " + TABLE + " VALUES (1, 'old', 10.00, '2018-01-10 22:00:00')");
 
         Configuration conf = baseConf(TABLE);
-        CountingCollector collector = new CountingCollector();
+        TestCollectors.Counting collector = TestCollectors.counting();
         PostgresqlWriter.Job job = new PostgresqlWriter.Job();
         job.setPluginJobConf(conf);
         job.init();
@@ -244,14 +239,14 @@ public class PostgresqlWriterUpsertIntegrationTest {
         task.setTaskPluginCollector(collector);
         task.init();
         task.prepare();
-        task.startWrite(new ListRecordReceiver(Arrays.asList(
+        task.startWrite(TestRecords.receiver(Arrays.asList(
                 record(1L, "conflict", 99.00d, "2020-01-01 00:00:00"))));
         task.post();
         task.destroy();
         job.post();
         job.destroy();
 
-        assertEquals(1, collector.dirtyCount, "主键冲突应产生一条脏数据");
+        assertEquals(1, collector.getDirtyCount(), "主键冲突应产生一条脏数据");
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery("SELECT name, score FROM " + TABLE + " WHERE id = 1")) {
@@ -272,11 +267,11 @@ public class PostgresqlWriterUpsertIntegrationTest {
         conf.set("writeMode", "upsert");
         conf.set("uniqueIndexColumn", Arrays.asList("a", "b"));
 
-        Record r1 = new TestRecord();
+        Record r1 = TestRecords.record();
         r1.addColumn(new LongColumn(1L));
         r1.addColumn(new LongColumn(1L));
         r1.addColumn(new StringColumn("new"));
-        Record r2 = new TestRecord();
+        Record r2 = TestRecords.record();
         r2.addColumn(new LongColumn(1L));
         r2.addColumn(new LongColumn(2L));
         r2.addColumn(new StringColumn("other"));
@@ -352,10 +347,10 @@ public class PostgresqlWriterUpsertIntegrationTest {
         for (Configuration slice : slices) {
             PostgresqlWriter.Task task = new PostgresqlWriter.Task();
             task.setPluginJobConf(slice);
-            task.setTaskPluginCollector(new NoDirtyRecordCollector());
+            task.setTaskPluginCollector(TestCollectors.noDirty());
             task.init();
             task.prepare();
-            task.startWrite(new ListRecordReceiver(Arrays.asList(
+            task.startWrite(TestRecords.receiver(Arrays.asList(
                     record(1L, "updated", 66.00d, "2022-02-02 00:00:00"))));
             task.post();
             task.destroy();
@@ -380,7 +375,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
     @DisplayName("upsert：冲突目标无匹配唯一约束时响亮失败，全部计为脏数据")
     public void upsertWithoutMatchingConstraintFailsLoudly() throws Exception {
         Configuration conf = upsertConf(TABLE_NO_CONSTRAINT, "\"uniqueIndexColumn\":[\"id\"]");
-        CountingCollector collector = new CountingCollector();
+        TestCollectors.Counting collector = TestCollectors.counting();
 
         PostgresqlWriter.Job job = new PostgresqlWriter.Job();
         job.setPluginJobConf(conf);
@@ -392,7 +387,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
         task.setTaskPluginCollector(collector);
         task.init();
         task.prepare();
-        task.startWrite(new ListRecordReceiver(Arrays.asList(
+        task.startWrite(TestRecords.receiver(Arrays.asList(
                 record(1L, "a", 1.00d, "2024-01-01 00:00:00"),
                 record(2L, "b", 2.00d, "2024-01-02 00:00:00"))));
         task.post();
@@ -400,10 +395,10 @@ public class PostgresqlWriterUpsertIntegrationTest {
         job.post();
         job.destroy();
 
-        assertEquals(2, collector.dirtyCount, "无匹配约束时所有记录都应写入失败");
-        assertTrue(collector.lastThrowableMessage != null
-                        && collector.lastThrowableMessage.contains("ON CONFLICT"),
-                "报错应指向 ON CONFLICT 规格: " + collector.lastThrowableMessage);
+        assertEquals(2, collector.getDirtyCount(), "无匹配约束时所有记录都应写入失败");
+        assertTrue(collector.getLastErrorMessage() != null
+                        && collector.getLastErrorMessage().contains("ON CONFLICT"),
+                "报错应指向 ON CONFLICT 规格: " + collector.getLastErrorMessage());
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + TABLE_NO_CONSTRAINT)) {
@@ -428,9 +423,9 @@ public class PostgresqlWriterUpsertIntegrationTest {
                 + "\"table\":[\"" + TABLE_KEY_ONLY + "\"]"
                 + "}]}");
 
-        Record r1 = new TestRecord();
+        Record r1 = TestRecords.record();
         r1.addColumn(new LongColumn(1L));
-        Record r2 = new TestRecord();
+        Record r2 = TestRecords.record();
         r2.addColumn(new LongColumn(2L));
         writeWithPlugin(TABLE_KEY_ONLY, conf, Arrays.asList(r1, r2));
 
@@ -445,14 +440,14 @@ public class PostgresqlWriterUpsertIntegrationTest {
     @Test
     @DisplayName("upsert：批量写入失败回退逐行写入，违反约束的行计为脏数据")
     public void upsertDirtyRecordOnNotNullViolation() throws Exception {
-        Record bad = new TestRecord();
+        Record bad = TestRecords.record();
         bad.addColumn(new LongColumn(2L));
         bad.addColumn(new StringColumn((String) null));
         bad.addColumn(new DoubleColumn(2.00d));
         bad.addColumn(new DateColumn(Timestamp.valueOf("2024-01-02 00:00:00")));
 
         Configuration conf = upsertConf(TABLE, "\"uniqueIndexColumn\":[\"id\"]");
-        CountingCollector collector = new CountingCollector();
+        TestCollectors.Counting collector = TestCollectors.counting();
         PostgresqlWriter.Job job = new PostgresqlWriter.Job();
         job.setPluginJobConf(conf);
         job.init();
@@ -464,7 +459,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
         task.init();
         task.prepare();
         // batchSize=2：首批 [好,坏] 整体回滚后逐行写入，第二批 [好] 正常提交
-        task.startWrite(new ListRecordReceiver(Arrays.asList(
+        task.startWrite(TestRecords.receiver(Arrays.asList(
                 record(1L, "a", 1.00d, "2024-01-01 00:00:00"),
                 bad,
                 record(3L, "c", 3.00d, "2024-01-03 00:00:00"))));
@@ -473,7 +468,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
         job.post();
         job.destroy();
 
-        assertEquals(1, collector.dirtyCount, "仅违反 NOT NULL 的行应成为脏数据");
+        assertEquals(1, collector.getDirtyCount(), "仅违反 NOT NULL 的行应成为脏数据");
         try (Connection connection = openConnection();
              Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery("SELECT id FROM " + TABLE + " ORDER BY id")) {
@@ -525,10 +520,10 @@ public class PostgresqlWriterUpsertIntegrationTest {
         PostgresqlWriter.Task task = new PostgresqlWriter.Task();
         task.setPluginJobConf(slices.get(0));
         // 写入失败会被 CommonRdbmsWriter 当作脏数据吞掉，这里用严格收集器让它直接失败
-        task.setTaskPluginCollector(new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(TestCollectors.noDirty());
         task.init();
         task.prepare();
-        task.startWrite(new ListRecordReceiver(records));
+        task.startWrite(TestRecords.receiver(records));
         task.post();
         task.destroy();
 
@@ -559,7 +554,7 @@ public class PostgresqlWriterUpsertIntegrationTest {
     }
 
     private static Record record(long id, String name, double score, String createdAt) {
-        Record record = new TestRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(id));
         record.addColumn(new StringColumn(name));
         record.addColumn(new DoubleColumn(score));
@@ -578,130 +573,4 @@ public class PostgresqlWriterUpsertIntegrationTest {
         return DriverManager.getConnection(POSTGRESQL.getJdbcUrl(), USERNAME, PASSWORD);
     }
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"写入失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 计数收集器：用于验证冲突/约束违反场景的脏数据行为。
-     * 注：CommonRdbmsWriter 通过两参 collectDirtyRecord 上报，errorMessage 为空串，真实报错在 Throwable 中。
-     */
-    private static final class CountingCollector extends TaskPluginCollector {
-        private int dirtyCount;
-        private String lastThrowableMessage;
-
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            dirtyCount++;
-            lastThrowableMessage = t != null ? t.getMessage() : errorMessage;
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 按顺序向 Writer 提供内存中的 Record，耗尽后返回 null 以结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为了集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

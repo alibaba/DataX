@@ -1,10 +1,9 @@
 package com.alibaba.datax.plugin.reader;
 
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -21,7 +20,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -357,40 +355,4 @@ public class TdengineReaderIntegrationTest {
         return DriverManager.getConnection(serverUrl(), USERNAME, PASSWORD);
     }
 
-    /**
-     * 仅用于在测试内收集 Reader 产出的 Record；Record 本身使用框架的 DefaultRecord。
-     */
-    private static final class CollectingRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new DefaultRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-            // 测试中无需缓冲
-        }
-
-        @Override
-        public void terminate() {
-            // 测试中无需终止通知
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-
-        List<Record> getRecords() {
-            return records;
-        }
-    }
 }

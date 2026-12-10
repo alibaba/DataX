@@ -1,11 +1,10 @@
 package com.alibaba.datax.plugin.reader.iotdbreader;
 
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.transport.record.DefaultRecord;
 import org.apache.iotdb.isession.SessionDataSet;
 import org.apache.iotdb.isession.util.Version;
 import org.apache.iotdb.session.Session;
@@ -305,9 +304,9 @@ public class IoTDBReaderIntegrationTest {
     private static List<Record> readSlice(Configuration slice) {
         IoTDBReader.Task task = new IoTDBReader.Task();
         task.setPluginJobConf(slice);
-        task.setTaskPluginCollector(new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(TestCollectors.noDirty());
         task.init();
-        ListRecordSender sender = new ListRecordSender();
+        CollectingRecordSender sender = new CollectingRecordSender();
         try {
             task.startRead(sender);
         } finally {
@@ -339,55 +338,6 @@ public class IoTDBReaderIntegrationTest {
                 .build();
         session.open(false);
         return session;
-    }
-
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"读失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("读取出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 把 Reader 发出的 Record 收进内存列表，便于断言。
-     */
-    private static final class ListRecordSender implements RecordSender {
-
-        private final List<Record> records = new ArrayList<Record>();
-
-        @Override
-        public Record createRecord() {
-            return new DefaultRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-        }
-
-        @Override
-        public void terminate() {
-        }
-
-        @Override
-        public void shutdown() {
-        }
-
-        private List<Record> getRecords() {
-            return records;
-        }
     }
 
     /**

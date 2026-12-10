@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.postgresqlwriter;
 
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,10 +29,7 @@ public class PostgresqlWriterDriverVersionIntegrationTest {
     private static final String DEFAULT_VERSION = "42.7.15";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:14.15")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD);
+    private static final PostgreSQLContainer<?> POSTGRESQL = DataxContainers.postgres(DATABASE);
 
     private static Map<String, File> candidates() throws Exception {
         return DriverLoaderTestSupport.versions(

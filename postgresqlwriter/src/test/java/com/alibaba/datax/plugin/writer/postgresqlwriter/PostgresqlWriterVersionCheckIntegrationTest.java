@@ -1,17 +1,17 @@
 package com.alibaba.datax.plugin.writer.postgresqlwriter;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestRecords;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.DataXException;
-import com.alibaba.datax.common.plugin.RecordReceiver;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import com.alibaba.datax.testsupport.containers.DataxContainers;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -20,10 +20,8 @@ import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -47,10 +45,8 @@ public class PostgresqlWriterVersionCheckIntegrationTest {
     private static final String TABLE = "it_pg_version_check";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRESQL = new PostgreSQLContainer<>("postgres:9.4")
-            .withDatabaseName(DATABASE)
-            .withUsername(USERNAME)
-            .withPassword(PASSWORD);
+    private static final PostgreSQLContainer<?> POSTGRESQL =
+            DataxContainers.postgres("postgres:9.4", DATABASE);
 
     @BeforeAll
     public static void setUpDatabase() throws Exception {
@@ -106,14 +102,14 @@ public class PostgresqlWriterVersionCheckIntegrationTest {
 
         PostgresqlWriter.Task task = new PostgresqlWriter.Task();
         task.setPluginJobConf(slices.get(0));
-        task.setTaskPluginCollector(new NoDirtyRecordCollector());
+        task.setTaskPluginCollector(TestCollectors.noDirty());
         task.init();
         task.prepare();
 
-        Record record = new TestRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(1L));
         record.addColumn(new StringColumn("legacy"));
-        task.startWrite(new ListRecordReceiver(Arrays.asList(record)));
+        task.startWrite(TestRecords.receiver(Arrays.asList(record)));
         task.post();
         task.destroy();
         job.post();
@@ -143,110 +139,4 @@ public class PostgresqlWriterVersionCheckIntegrationTest {
         return DriverManager.getConnection(POSTGRESQL.getJdbcUrl(), USERNAME, PASSWORD);
     }
 
-    /**
-     * 严格收集器：任何一条记录被判为脏数据都立即失败，避免"写入失败但测试通过"。
-     */
-    private static final class NoDirtyRecordCollector extends TaskPluginCollector {
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            throw new AssertionError("写入出现脏数据: " + dirtyRecord + " | " + errorMessage, t);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-            // 集成测试不关心自定义消息
-        }
-    }
-
-    /**
-     * 按顺序向 Writer 提供内存中的 Record，耗尽后返回 null 以结束写入。
-     */
-    private static final class ListRecordReceiver implements RecordReceiver {
-
-        private final List<Record> records;
-        private int index;
-
-        private ListRecordReceiver(List<Record> records) {
-            this.records = records;
-        }
-
-        @Override
-        public Record getFromReader() {
-            if (index >= records.size()) {
-                return null;
-            }
-            return records.get(index++);
-        }
-
-        @Override
-        public void shutdown() {
-            // 测试中无需关闭资源
-        }
-    }
-
-    /**
-     * 最小化的 Record 实现，避免为了集成测试引入 datax-core 依赖。
-     */
-    private static final class TestRecord implements Record {
-
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            while (columns.size() <= i) {
-                columns.add(null);
-            }
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            if (i < 0 || i >= columns.size()) {
-                return null;
-            }
-            return columns.get(i);
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            int byteSize = 0;
-            for (Column column : columns) {
-                if (column != null) {
-                    byteSize += column.getByteSize();
-                }
-            }
-            return byteSize;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return getByteSize();
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

@@ -1,10 +1,13 @@
 package com.alibaba.datax.plugin.unstructuredstorage.reader;
 
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.util.Configuration;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import com.alibaba.datax.common.testsupport.ResetStaticsExtension;
 
 import java.io.BufferedReader;
 import java.io.StringReader;
@@ -23,19 +26,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
  */
 public class UnstructuredStorageReaderUtilTest {
 
-	@AfterEach
-	public void tearDown() {
-		// csvReaderConfigMap 是静态共享配置，避免用例间相互影响
-		UnstructuredStorageReaderUtil.csvReaderConfigMap = null;
-	}
+	/** csvReaderConfigMap 是静态共享配置：用例前快照、用例后还原，避免用例间相互影响。 */
+	@RegisterExtension
+	static ResetStaticsExtension resetStatics = ResetStaticsExtension.of(UnstructuredStorageReaderUtil.class);
 
 	private static List<List<String>> read(String content, String jsonConfig) {
 		Configuration conf = Configuration.from(jsonConfig);
-		RecordCapture.Sender sender = new RecordCapture.Sender();
-		RecordCapture.Collector collector = new RecordCapture.Collector();
+		CollectingRecordSender sender = new CollectingRecordSender();
+		TestCollectors.Recording collector = TestCollectors.recording();
 		BufferedReader reader = new BufferedReader(new StringReader(content));
 		UnstructuredStorageReaderUtil.doReadFromStream(reader, "test", conf, sender, collector);
-		return sender.records;
+		return sender.getRows();
 	}
 
 	private static void assertRows(List<List<String>> actual, String[]... expected) {
@@ -150,12 +151,12 @@ public class UnstructuredStorageReaderUtilTest {
 	public void testMultiCharTextColumnOverflowDirty() {
 		Configuration conf = Configuration.from("{\"fieldDelimiter\":\"||\",\"fileFormat\":\"text\","
 				+ "\"column\":[{\"index\":5,\"type\":\"string\"}]}");
-		RecordCapture.Sender sender = new RecordCapture.Sender();
-		RecordCapture.Collector collector = new RecordCapture.Collector();
+		CollectingRecordSender sender = new CollectingRecordSender();
+		TestCollectors.Recording collector = TestCollectors.recording();
 		UnstructuredStorageReaderUtil.doReadFromStream(new BufferedReader(new StringReader("a||b")),
 				"test", conf, sender, collector);
-		assertEquals(0, sender.records.size());
-		assertEquals(1, collector.dirtyMessages.size());
+		assertEquals(0, sender.getRows().size());
+		assertEquals(1, collector.getDirtyRecords().size());
 	}
 
 	// ---------- 校验 ----------
@@ -226,15 +227,15 @@ public class UnstructuredStorageReaderUtilTest {
 	@Test
 	@DisplayName("transportOneRecord(line) 多字符按整串切分，单字符行为不变")
 	public void testTransportOneRecordLine() {
-		RecordCapture.Sender sender = new RecordCapture.Sender();
-		RecordCapture.Collector collector = new RecordCapture.Collector();
+		CollectingRecordSender sender = new CollectingRecordSender();
+		TestCollectors.Recording collector = TestCollectors.recording();
 		UnstructuredStorageReaderUtil.transportOneRecord(sender,
 				Configuration.from("{\"fieldDelimiter\":\"||\",\"fileFormat\":\"text\"}"), collector, "a||b||");
-		assertEquals(Arrays.asList("a", "b", ""), sender.records.get(0));
+		assertEquals(Arrays.asList("a", "b", ""), sender.getRows().get(0));
 
-		RecordCapture.Sender sender2 = new RecordCapture.Sender();
+		CollectingRecordSender sender2 = new CollectingRecordSender();
 		UnstructuredStorageReaderUtil.transportOneRecord(sender2,
 				Configuration.from("{\"fieldDelimiter\":\",\"}"), collector, "a,b");
-		assertEquals(Arrays.asList("a", "b"), sender2.records.get(0));
+		assertEquals(Arrays.asList("a", "b"), sender2.getRows().get(0));
 	}
 }

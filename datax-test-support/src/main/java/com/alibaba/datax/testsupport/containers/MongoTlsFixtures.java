@@ -1,4 +1,4 @@
-package com.alibaba.datax.plugin.writer.mongodbwriter;
+package com.alibaba.datax.testsupport.containers;
 
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -13,28 +13,27 @@ import java.io.RandomAccessFile;
 import java.nio.channels.FileLock;
 
 /**
- * TLS 集成测试的公共夹具：拉起"只接受 TLS 连接"的 mongod，并对外提供证书库路径。
+ * MongoDB TLS 集成测试的公共夹具：拉起"只接受 TLS 连接"的 mongod，并对外提供证书库路径。
  *
  * <p>证书夹具位于仓库根目录 {@code test-resources/mongo-tls/}，由该目录下的
- * {@code generate.sh} 生成，reader 与 writer 两个模块共用同一份。夹具不入库（内含私钥，
- * 提交会被 GitHub 私钥扫描拦截），因此这里在缺失时自动执行 {@code generate.sh}，
- * 让第一次运行测试的人不需要额外步骤。</p>
+ * {@code generate.sh} 生成。夹具不入库（内含私钥，提交会被 GitHub 私钥扫描拦截），
+ * 因此这里在缺失时自动执行 {@code generate.sh}，让第一次运行测试的人不需要额外步骤。</p>
  *
  * <p>夹具通过 {@code user.dir} 向上查找仓库根目录定位，因此要求以模块（或其子目录）为工作目录
  * 运行测试——Maven Surefire 的默认工作目录正是模块目录。</p>
  */
-final class MongoTlsFixtures {
+public final class MongoTlsFixtures {
 
     /**
      * 与其它 MongoDB 集成测试一致固定 mongo:4.4：插件依赖的 mongo-java-driver 3.2.2
      * 只支持到 wire version 4，MongoDB 5.0+ 会在握手阶段拒绝。
      */
-    private static final String MONGO_IMAGE = "mongo:4.4";
+    public static final String MONGO_IMAGE = "mongo:4.4";
 
     /**
      * 证书库口令，与 {@code generate.sh} 中的 PASSWORD 保持一致。
      */
-    static final String STORE_PASSWORD = "changeit";
+    public static final String STORE_PASSWORD = "changeit";
 
     private static final String FIXTURE_DIR_NAME = "mongo-tls";
 
@@ -56,7 +55,7 @@ final class MongoTlsFixtures {
      * <p>{@code --tlsAllowConnectionsWithoutCertificates} 是 no-authentication 与
      * client-authentication 两种模式能连通的前提：这两种模式下客户端不提交证书。</p>
      */
-    static GenericContainer<?> newTlsContainer() {
+    public static GenericContainer<?> newTlsContainer() {
         return new GenericContainer<>(DockerImageName.parse(MONGO_IMAGE))
                 .withExposedPorts(27017)
                 .withCopyFileToContainer(MountableFile.forHostPath(fixturePath("server.pem")), "/certs/server.pem")
@@ -75,7 +74,7 @@ final class MongoTlsFixtures {
      *
      * @param fileName 例如 {@code ca.jks}、{@code client.jks}、{@code server.pem}
      */
-    static String fixturePath(String fileName) {
+    public static String fixturePath(String fileName) {
         File file = new File(fixtureDir(), fileName);
         if (!file.isFile()) {
             throw new IllegalStateException("TLS 夹具缺失: " + file.getAbsolutePath());
@@ -93,7 +92,7 @@ final class MongoTlsFixtures {
             if (candidate.isDirectory()) {
                 ensureFixtures(candidate);
                 fixtureDir = candidate;
-                return fixtureDir;
+                return candidate;
             }
             dir = dir.getParentFile();
         }
@@ -104,7 +103,7 @@ final class MongoTlsFixtures {
     /**
      * 夹具缺失或不完整时执行 generate.sh。需要 openssl 与 keytool（JDK 自带）。
      *
-     * <p>reader 与 writer 两个模块共用同一个夹具目录，CI 的 {@code mvn -T 1C} 与本地并行跑模块时
+     * <p>多个模块共用同一个夹具目录，CI 的 {@code mvn -T 1C} 与本地并行跑模块时
      * 两个 JVM 会同时发现夹具缺失。{@code generate.sh} 内部先删后建（{@code rm -f ca.jks} 等），
      * 并发执行会互相删掉对方刚写出的文件，因此这里用文件锁串行化，并在拿到锁后重新检查一次
      * 夹具是否已被别的进程生成好。</p>

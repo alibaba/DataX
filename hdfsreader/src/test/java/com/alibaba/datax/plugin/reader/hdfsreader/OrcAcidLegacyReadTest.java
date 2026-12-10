@@ -1,9 +1,8 @@
 package com.alibaba.datax.plugin.reader.hdfsreader;
 
-import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.testdoubles.TestCollectors;
+import com.alibaba.datax.common.testdoubles.CollectingRecordSender;
 import com.alibaba.datax.common.element.Record;
-import com.alibaba.datax.common.plugin.RecordSender;
-import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import org.apache.hadoop.fs.Path;
 import org.apache.hadoop.hive.ql.exec.vector.BytesColumnVector;
@@ -21,10 +20,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -233,11 +230,11 @@ public class OrcAcidLegacyReadTest {
 
     private List<Record> read(File file, String sliceJson) {
         DFSUtil dfs = new DFSUtil(Configuration.from("{\"defaultFS\":\"file:///\"}"));
-        CapturingRecordSender sender = new CapturingRecordSender();
-        NoopCollector collector = new NoopCollector();
+        CollectingRecordSender sender = new CollectingRecordSender();
+        TestCollectors.Recording collector = TestCollectors.recording();
         dfs.orcFileStartRead(file.getAbsolutePath(), Configuration.from(sliceJson), sender, collector);
-        assertTrue(collector.dirty.isEmpty(), "不应产生脏数据: " + collector.dirty);
-        return sender.records;
+        assertTrue(collector.getDirtyRecords().isEmpty(), "不应产生脏数据: " + collector.getDirtyMessages());
+        return sender.getRecords();
     }
 
     private static org.apache.hadoop.conf.Configuration localConf() {
@@ -291,94 +288,4 @@ public class OrcAcidLegacyReadTest {
         writer.close();
     }
 
-    /** 收集输出的 RecordSender，避免依赖 core 模块的 DefaultRecord。 */
-    private static final class CapturingRecordSender implements RecordSender {
-        final List<Record> records = new ArrayList<>();
-
-        @Override
-        public Record createRecord() {
-            return new TestRecord();
-        }
-
-        @Override
-        public void sendToWriter(Record record) {
-            records.add(record);
-        }
-
-        @Override
-        public void flush() {
-        }
-
-        @Override
-        public void terminate() {
-        }
-
-        @Override
-        public void shutdown() {
-        }
-    }
-
-    private static final class NoopCollector extends TaskPluginCollector {
-        final List<String> dirty = new ArrayList<>();
-
-        @Override
-        public void collectDirtyRecord(Record dirtyRecord, Throwable t, String errorMessage) {
-            dirty.add(errorMessage);
-        }
-
-        @Override
-        public void collectMessage(String key, String value) {
-        }
-    }
-
-    /** 最小 Record 实现，仅用于单测收集列值。 */
-    private static final class TestRecord implements Record {
-        private final List<Column> columns = new ArrayList<>();
-        private Map<String, String> meta = new HashMap<>();
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            return columns.get(i);
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            return 0;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return 0;
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-
-        @Override
-        public String toString() {
-            return columns.toString();
-        }
-    }
 }

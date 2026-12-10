@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.hdfswriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.Record;
@@ -18,7 +19,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 
 /**
  * DECIMAL 写入的核心约束：不能经过 double，且必须按声明的精度落盘。
@@ -185,7 +185,7 @@ public class DecimalTypeSupportTest {
     /** 写 TEXT 文件时 DECIMAL 列同样不能经 double。 */
     @Test
     public void transportOneRecordKeepsDecimalExactForTextOutput() {
-        Record record = new ListRecord();
+        Record record = TestRecords.record();
         record.addColumn(new DoubleColumn(ISSUE_VALUE));
 
         MutablePair<List<Object>, Boolean> result = new HdfsHelper()
@@ -198,7 +198,7 @@ public class DecimalTypeSupportTest {
     /** 整数位溢出必须变成脏数据，而不是让 ORC 静默写 null。 */
     @Test
     public void transportOneRecordMarksOverflowAsDirty() {
-        Record record = new ListRecord();
+        Record record = TestRecords.record();
         record.addColumn(new StringColumn("999999999999999999"));
 
         MutablePair<List<Object>, Boolean> result = new HdfsHelper()
@@ -215,49 +215,4 @@ public class DecimalTypeSupportTest {
         Assert.assertTrue("实际 schema: " + schema, schema.contains("DECIMAL(17,2)"));
     }
 
-    /** 最小 Record 实现，避免为一个纯逻辑用例引入 core 模块依赖。 */
-    private static final class ListRecord implements Record {
-        private final List<Column> columns = new ArrayList<Column>();
-        private Map<String, String> meta;
-
-        @Override
-        public void addColumn(Column column) {
-            columns.add(column);
-        }
-
-        @Override
-        public void setColumn(int i, Column column) {
-            columns.set(i, column);
-        }
-
-        @Override
-        public Column getColumn(int i) {
-            return columns.get(i);
-        }
-
-        @Override
-        public int getColumnNumber() {
-            return columns.size();
-        }
-
-        @Override
-        public int getByteSize() {
-            return 0;
-        }
-
-        @Override
-        public int getMemorySize() {
-            return 0;
-        }
-
-        @Override
-        public void setMeta(Map<String, String> meta) {
-            this.meta = meta;
-        }
-
-        @Override
-        public Map<String, String> getMeta() {
-            return meta;
-        }
-    }
 }

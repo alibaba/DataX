@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.hdfswriter;
 
+import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
@@ -63,7 +64,7 @@ public class OrcFileCompressTest {
     }
 
     private static Record record(int i) {
-        Record record = new TestRecord();
+        Record record = TestRecords.record();
         record.addColumn(new LongColumn(i));
         record.addColumn(new StringColumn("name_" + i));
         return record;
