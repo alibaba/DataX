@@ -87,6 +87,11 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <mysql.driver.version>5.1.49</mysql.driver.version>
+        <!-- mariadbreader/mariadbwriter 默认驱动：Java 8 兼容的最新稳定版
+             （4.0.0 起要求 Java 17，仓库基线是 JDK 8，不能用）。
+             候选：1.8.0（1.x 末版）/ 2.7.15（2.x 末版）/ 3.0.11（3.0 末版）/ 3.5.11（默认），
+             由 maven-dependency-plugin 拉到 ext_libs，DriverLoader 按 driverVersion 选用。 -->
+        <mariadb.driver.version>3.5.11</mariadb.driver.version>
         <maven-assembly-plugin-version>2.2-beta-5</maven-assembly-plugin-version>
 
         <!--
@@ -110,6 +115,7 @@
 
         <!-- reader -->
         <module>mysqlreader</module>
+        <module>mariadbreader</module>
         <module>drdsreader</module>
         <module>sqlserverreader</module>
         <module>postgresqlreader</module>
@@ -149,6 +155,7 @@
         <module>dorisreader</module>
         <!-- writer -->
         <module>mysqlwriter</module>
+        <module>mariadbwriter</module>
         <module>starrockswriter</module>
         <module>drdswriter</module>
         <module>databendwriter</module>
@@ -337,6 +344,12 @@
             <dependency>
                 <groupId>org.testcontainers</groupId>
                 <artifactId>mysql</artifactId>
+                <version>${testcontainers-version}</version>
+                <scope>test</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>mariadb</artifactId>
                 <version>${testcontainers-version}</version>
                 <scope>test</scope>
             </dependency>

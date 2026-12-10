@@ -50,6 +50,7 @@ public class PreCheckTask implements Callable<Boolean>{
         if(DataBaseType.MySql.equals(dataBaseType) || DataBaseType.DRDS.equals(dataBaseType)) {
             fetchSize = Integer.MIN_VALUE;
         }
+        // MariaDB 驱动 3.x 拒绝负数 fetchSize（invalid fetch size），且默认流式读取，保持 1。
         try{
             for (int i=0;i<querySqls.size();i++) {
 
