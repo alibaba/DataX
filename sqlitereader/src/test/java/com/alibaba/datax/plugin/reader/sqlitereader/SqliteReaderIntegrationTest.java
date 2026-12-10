@@ -154,8 +154,13 @@ public class SqliteReaderIntegrationTest {
         assertEquals(2, rows.size());
         assertEquals("2026-01-02", rows.get(0).getColumn(1).asString());
         assertEquals("03:04:05", rows.get(0).getColumn(2).asString());
-        // TIMESTAMP 走框架 DateColumn 分支，两种存储形态都能解析
-        assertEquals("2026-01-02 03:04:05", rows.get(0).getColumn(3).asString());
+        // TIMESTAMP 走框架 DateColumn 分支，两种存储形态都能解析。
+        // DateColumn.asString 按 DataX 默认时区 GMT+8 格式化（ColumnCast.DateCast），
+        // 断言用同一时区构造期望值，不依赖 CI 机器时区（GitHub runner 是 UTC）。
+        String expectedTs = org.apache.commons.lang3.time.DateFormatUtils.format(
+                java.sql.Timestamp.valueOf("2026-01-02 03:04:05"),
+                "yyyy-MM-dd HH:mm:ss", java.util.TimeZone.getTimeZone("GMT+8"));
+        assertEquals(expectedTs, rows.get(0).getColumn(3).asString());
         // epoch 毫秒形态的 DATE/TIME 原样字符串传递（不丢数据，语义由下游决定）
         assertEquals("1767283200000", rows.get(1).getColumn(1).asString());
     }
