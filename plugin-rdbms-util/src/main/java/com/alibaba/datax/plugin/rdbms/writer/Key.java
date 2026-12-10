@@ -39,4 +39,10 @@ public final class Key {
     public final static String TABLE_RULE = "tableRule";
 
     public final static String DRYRUN = "dryRun";
+
+    //批量写入遇到可恢复连接异常（断开/读超时）时的重连重试次数，默认 3；配置 0 关闭（回退到原有逐条写入行为）
+    public final static String WRITE_RETRY_TIMES = "writeRetryTimes";
+
+    //重连重试的基础间隔（毫秒），按指数退避递增，默认 1000
+    public final static String WRITE_RETRY_INTERVAL_MS = "writeRetryIntervalMs";
 }

@@ -69,6 +69,8 @@ clickhousewriter 通过 JDBC（驱动 `ru.yandex.clickhouse.ClickHouseDriver`）
 | `postSql` | 写入后执行的 SQL 数组 | 否 | - |
 | `batchSize` | 每批次提交的记录数 | 否 | `65536` |
 | `batchByteSize` | 每批次提交的字节上限 | 否 | `134217728`（128 MB） |
+| `writeRetryTimes` | 可恢复连接异常（断开/读超时）时关闭失效连接、重连并整批重试的次数；仅在未发起 commit 时重试，避免部分提交/重复写入；commit 阶段异常直接失败；数据类错误仍逐条回退；`0` 关闭回退旧行为 | 否 | `3` |
+| `writeRetryIntervalMs` | 重连重试前的基础等待毫秒数，按次数指数递增（1×、2×、4×…），单次封顶 60000；`0` 不等待 | 否 | `1000` |
 | `dryRun` | 试运行，只打印不写入 | 否 | `false` |
 
 ### 2.3 约束限制

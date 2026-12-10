@@ -134,6 +134,14 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
   * Description: The number of records to be inserted in each batch.
   * Required: no
   * Default: 1024
+* writeRetryTimes
+  * Description: Maximum number of reconnect-and-retry attempts for the whole batch when a recoverable connection error (e.g. connection lost, read timeout) occurs before commit. The stale connection is closed (the uncommitted transaction is rolled back by the server) and a new one is opened before retrying, so no partial commits or duplicate rows are introduced. Failures during the commit phase are not retried because the transaction outcome is unknown. Data errors (e.g. constraint violations) still fall back to row-by-row inserts. Set `0` to disable and keep the legacy behavior.
+  * Required: no
+  * Default: 3
+* writeRetryIntervalMs
+  * Description: Base wait interval in milliseconds before each reconnect retry, growing exponentially (1x, 2x, 4x, ...) up to 60000. `0` means no wait.
+  * Required: no
+  * Default: 1000
 * preSql
   * Description: A list of SQL statements that will be executed before the write operation.
   * Required: no
