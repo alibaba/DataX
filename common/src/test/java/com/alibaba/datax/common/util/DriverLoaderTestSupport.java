@@ -229,6 +229,7 @@ public final class DriverLoaderTestSupport {
 
     private static boolean isDriverJar(String name) {
         return name.contains("mysql-connector")
+                || name.contains("mariadb-java-client")
                 || name.contains("ojdbc")
                 || name.contains("postgresql-42")
                 || name.contains("mssql-jdbc")

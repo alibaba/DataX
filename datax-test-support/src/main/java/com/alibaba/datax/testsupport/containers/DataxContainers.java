@@ -1,5 +1,6 @@
 package com.alibaba.datax.testsupport.containers;
 
+import org.testcontainers.containers.MariaDBContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
@@ -22,6 +23,7 @@ import org.testcontainers.utility.DockerImageName;
 public final class DataxContainers {
 
     public static final String MYSQL_IMAGE = "mysql:8.0.36";
+    public static final String MARIADB_IMAGE = "mariadb:10.11";
     public static final String POSTGRESQL_IMAGE = "postgres:14.15";
 
     /** 统一测试账号：消费方请引用常量，避免与工厂默认值漂移。 */
@@ -51,6 +53,29 @@ public final class DataxContainers {
                 .withUrlParam("useSSL", "false")
                 .withUrlParam("allowPublicKeyRetrieval", "true")
                 .withUrlParam("serverTimezone", "UTC")
+                .withUrlParam("characterEncoding", "utf8")
+                .withUrlParam("socketTimeout", "60000")
+                .withUrlParam("connectTimeout", "30000");
+    }
+
+    /**
+     * MariaDB 10.11（LTS），统一账号 {@link #USERNAME}/{@link #PASSWORD}。
+     *
+     * <p>getJdbcUrl() 返回 jdbc:mariadb:// 前缀（mariadb-java-client 3.x 只认该前缀）。
+     * 连接参数与 MySQL 工厂同口径：utf8 / 收紧超时，避免容器半死时用例挂到 job 超时。</p>
+     */
+    public static MariaDBContainer<?> mariadb(String database) {
+        return mariadb(database, USERNAME, PASSWORD);
+    }
+
+    /** 同 {@link #mariadb(String)}，账号可定制。 */
+    public static MariaDBContainer<?> mariadb(String database, String username, String password) {
+        return new MariaDBContainer<>(DockerImageName.parse(MARIADB_IMAGE))
+                .withDatabaseName(database)
+                .withUsername(username)
+                .withPassword(password)
+                .withCommand("--character-set-server=utf8mb4")
+                .withUrlParam("useSSL", "false")
                 .withUrlParam("characterEncoding", "utf8")
                 .withUrlParam("socketTimeout", "60000")
                 .withUrlParam("connectTimeout", "30000");
