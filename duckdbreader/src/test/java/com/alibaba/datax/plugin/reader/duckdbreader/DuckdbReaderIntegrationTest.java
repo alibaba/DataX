@@ -83,7 +83,12 @@ public class DuckdbReaderIntegrationTest {
         assertEquals("alice", rows.get(0).getColumn(1).asString());
         assertEquals(95.5, rows.get(0).getColumn(2).asDouble(), 1e-9);
         assertEquals(Boolean.TRUE, rows.get(0).getColumn(3).asBoolean());
-        assertEquals("2026-01-02 03:04:05", rows.get(0).getColumn(4).asString());
+        // DateColumn.asString 按 DataX 默认时区 GMT+8 格式化，期望值按同一时区构造，
+        // 不依赖 CI 机器时区（GitHub runner 是 UTC）
+        String expectedTs = org.apache.commons.lang3.time.DateFormatUtils.format(
+                java.sql.Timestamp.valueOf("2026-01-02 03:04:05"),
+                "yyyy-MM-dd HH:mm:ss", java.util.TimeZone.getTimeZone("GMT+8"));
+        assertEquals(expectedTs, rows.get(0).getColumn(4).asString());
     }
 
     @Test
@@ -209,7 +214,10 @@ public class DuckdbReaderIntegrationTest {
         assertEquals(1, rows.size());
         assertEquals("170141183460469231731687303715884105727", rows.get(0).getColumn(0).asString());
         assertEquals("123e4567-e89b-12d3-a456-426614174000", rows.get(0).getColumn(1).asString());
-        assertTrue(rows.get(0).getColumn(2).asString().contains("+08"), rows.get(0).getColumn(2).asString());
+        // TIMESTAMPTZ 字符串保留瞬时；驱动 getString 按 JVM 时区渲染偏移
+        // （GMT+8 机器显 +08，UTC 机器显 Z），断言解析后的瞬时而非字面偏移
+        java.time.OffsetDateTime parsed = java.time.OffsetDateTime.parse(rows.get(0).getColumn(2).asString());
+        assertEquals(java.time.OffsetDateTime.parse("2026-01-02T03:04:05+08:00").toInstant(), parsed.toInstant());
     }
 
     @Test
