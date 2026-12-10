@@ -6,7 +6,7 @@
 
 ## 1 快速介绍
 
-OracleWriter 插件实现了写入数据到 Oracle 主库的目的表的功能。在底层实现上， OracleWriter 通过 JDBC 连接远程 Oracle 数据库，并执行相应的 insert into ...  sql 语句将数据写入 Oracle，内部会分批次提交入库。
+OracleWriter 插件实现了写入数据到 Oracle 主库的目的表的功能。在底层实现上， OracleWriter 通过 JDBC 连接远程 Oracle 数据库，默认执行 insert into ... sql 语句将数据写入 Oracle，内部会分批次提交入库；配置 `writeMode: "merge"` 后改用原生 `MERGE INTO` 实现冲突更新（upsert）。
 
 OracleWriter 面向ETL开发工程师，他们使用 OracleWriter 从数仓导入数据到 Oracle。同时 OracleWriter 亦可以作为数据迁移工具为DBA等用户提供服务。
 
@@ -16,13 +16,23 @@ OracleWriter 面向ETL开发工程师，他们使用 OracleWriter 从数仓导�
 OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你配置生成相应的SQL语句
 
 
-* `insert into...`(当主键/唯一性索引冲突时会写不进去冲突的行)
+* `insert into...`(默认。当主键/唯一性索引冲突时会写不进去冲突的行)
+
+* `merge`（`writeMode: "merge"`）：执行原生 MERGE INTO，匹配列命中时更新、未命中时插入：
+
+```sql
+MERGE INTO 目标表 t
+USING (SELECT ? AS v1, ? AS v2, ? AS v3 FROM dual) s
+ON (t.id = s.v1)
+WHEN MATCHED THEN UPDATE SET t.name = s.v2, t.score = s.v3
+WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3)
+```
 
 <br />
 
     注意：
     1. 目的表所在数据库必须是主库才能写入数据；整个任务至少需具备 insert into...的权限，是否需要其他权限，取决于你任务配置中在 preSql 和 postSql 中指定的语句。
-    2.OracleWriter和MysqlWriter不同，不支持配置writeMode参数。
+    2.OracleWriter和MysqlWriter不同，不支持 MySQL 风格的 replace / update(ON DUPLICATE KEY UPDATE) 写入模式；writeMode 仅支持 insert(默认) 与 merge。
 
 
 ## 3 功能说明
@@ -98,6 +108,52 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 ```
 
+以 `merge` 模式写入：匹配列命中时更新，未命中时插入（适合幂等重跑/增量覆盖场景）：
+
+```json
+{
+    "job": {
+        "setting": {
+            "speed": {
+                "channel": 1
+            }
+        },
+        "content": [
+            {
+                "reader": {
+                    "name": "streamreader",
+                    "parameter": {
+                        "column": [
+                            {"value": 1, "type": "long"},
+                            {"value": "DataX", "type": "string"}
+                        ],
+                        "sliceRecordCount": 10
+                    }
+                },
+                "writer": {
+                    "name": "oraclewriter",
+                    "parameter": {
+                        "username": "root",
+                        "password": "root",
+                        "column": ["id", "name"],
+                        "writeMode": "merge",
+                        "uniqueIndexColumn": ["id"],
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:oracle:thin:@[HOST_NAME]:PORT:[DATABASE_NAME]",
+                                "table": ["test"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+上例中目标表 `test` 需在 `id` 上有主键或唯一约束；命中时更新 `name`，未命中时插入。只希望更新部分列时可加 `"updateColumn": ["name"]`。
+
 
 ### 3.2 参数说明
 
@@ -152,6 +208,30 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
   * 必选：是 <br />
 
   * 默认值：否 <br />
+
+* **writeMode**
+
+  * 描述：写入模式。`insert`：默认值，执行 `INSERT INTO ...`，与历史行为一致；`merge`：执行原生 `MERGE INTO ... WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED THEN INSERT ...`，匹配列命中时更新、未命中时插入，必须同时配置 `uniqueIndexColumn`。不支持 MySQL 风格的 `replace`/`update`。
+
+  * 必选：否 <br />
+
+  * 默认值：insert <br />
+
+* **uniqueIndexColumn**
+
+  * 描述：`writeMode` 为 `merge` 时的匹配列，即 `MERGE INTO ... ON (t.col = s.col ...)` 中的列，例如 `"uniqueIndexColumn": ["id"]`。应为目标表上主键或唯一约束所包含的列，且必须出现在 `column` 配置中；目标表没有对应约束时无法保证匹配唯一，命中多行会报 ORA-30926，请自行保证目标表约束与配置一致。
+
+  * 必选：`writeMode` 为 `merge` 时必填 <br />
+
+  * 默认值：无 <br />
+
+* **updateColumn**
+
+  * 描述：`writeMode` 为 `merge` 且匹配命中时更新的列，生成 `UPDATE SET t.col = s.col`。必须是 `column` 配置中的列。未配置时默认更新全部非匹配列（即 `column` 中除 `uniqueIndexColumn` 以外的列）。匹配列不允许更新（Oracle 限制 ORA-38104），即使显式配置了也会被自动剔除并告警；剔除后没有可更新列时，命中已有行保持原值。
+
+  * 必选：否 <br />
+
+  * 默认值：更新全部非匹配列 <br />
 
 * **preSql**
 

@@ -48,10 +48,33 @@ public class CommonRdbmsWriter {
         }
 
         public void init(Configuration originalConfig) {
+            // 防御：prepare 会把单表配置的 connection 展平并移除；同一份配置对象再次 init
+            // （如测试驱动、嵌入式复用）时先还原 connection，避免 simplifyConf 处 NPE。
+            restoreConnectionIfFlattened(originalConfig);
             OriginalConfPretreatmentUtil.doPretreatment(originalConfig, this.dataBaseType);
 
             LOG.debug("After job init(), originalConfig now is:[\n{}\n]",
                     originalConfig.toJSON());
+        }
+
+        /**
+         * connection 已被 prepare 展平移除、但顶层留有 jdbcUrl/table 时，还原成 connection 形态。
+         * 正常框架流程（init → prepare → split）不会命中；仅重复 init 同一配置对象时生效。
+         */
+        private static void restoreConnectionIfFlattened(Configuration config) {
+            if (config.get(Constant.CONN_MARK) != null) {
+                return;
+            }
+            String jdbcUrl = config.getString(Key.JDBC_URL);
+            String table = config.getString(Key.TABLE);
+            if (StringUtils.isBlank(jdbcUrl) || StringUtils.isBlank(table)) {
+                // 确实没配 connection，交给 doPretreatment 给出标准报错
+                return;
+            }
+            Configuration conn = Configuration.from("{}");
+            conn.set(Key.JDBC_URL, jdbcUrl);
+            conn.set(Key.TABLE, Collections.singletonList(table));
+            config.set(Constant.CONN_MARK, Collections.singletonList(conn.getInternal()));
         }
 
         /*目前只支持MySQL Writer跟Oracle Writer;检查PreSQL跟PostSQL语法以及insert，delete权限*/
@@ -103,6 +126,11 @@ public class CommonRdbmsWriter {
 
                 List<Object> conns = originalConfig.getList(Constant.CONN_MARK,
                         Object.class);
+                if (null == conns || conns.isEmpty()) {
+                    // 防御：重复 prepare 同一配置对象时 connection 已被上一次移除，
+                    // 顶层 jdbcUrl/table 已展平，无需重复处理
+                    LOG.debug("connection already flattened, skip single-table prepare.");
+                } else {
                 Configuration connConf = Configuration.from(conns.get(0)
                         .toString());
 
@@ -130,6 +158,7 @@ public class CommonRdbmsWriter {
 
                     WriterUtil.executeSqls(conn, renderedPreSqls, jdbcUrl, dataBaseType);
                     DBUtil.closeDBResources(null, null, conn);
+                }
                 }
             }
 
@@ -293,7 +322,7 @@ public class CommonRdbmsWriter {
 
             // 用于写入数据的时候的类型根据目的表字段类型转换
             this.resultSetMetaData = DBUtil.getColumnMetaData(connection,
-                    this.table, StringUtils.join(this.columns, ","));
+                    this.table, StringUtils.join(columnsForMetaProbe(), ","));
             // 写数据库的SQL语句
             calcWriteRecordSql();
 
@@ -728,6 +757,15 @@ public class CommonRdbmsWriter {
                 INSERT_OR_REPLACE_TEMPLATE = WriterUtil.getWriteTemplate(columns, valueHolders, writeMode, dataBaseType, forceUseUpdate);
                 writeRecordSql = String.format(INSERT_OR_REPLACE_TEMPLATE, this.table);
             }
+        }
+
+        /**
+         * 元数据探测（select 列 from 表 where 1=2）使用的列名。默认原样；
+         * 需要对关键字/特殊字符列名加引号的插件（如 SQL Server 的 [ ]）可覆写。
+         * 不影响 this.columns 本身，写入 SQL 的列名仍由插件自行生成。
+         */
+        protected List<String> columnsForMetaProbe() {
+            return this.columns;
         }
 
         /**
