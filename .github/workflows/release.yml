@@ -66,7 +66,7 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "resolved tag=$tag"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.meta.outputs.tag }}
 
@@ -122,7 +122,7 @@ jobs:
           echo "使用版本号=$version（tag 中为 ${tag_version:-无}，pom 中为 $pom_version）"
 
       - name: Set up JDK 8
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: '8'
           distribution: 'temurin'
