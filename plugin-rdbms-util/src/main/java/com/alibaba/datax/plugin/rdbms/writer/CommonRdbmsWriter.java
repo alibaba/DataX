@@ -741,7 +741,7 @@ public class CommonRdbmsWriter {
         }
 
         protected void calcWriteRecordSql() {
-            if (!VALUE_HOLDER.equals(calcValueHolder(""))) {
+            if (hasCustomValueHolders()) {
                 List<String> valueHolders = new ArrayList<String>(columnNumber);
                 for (int i = 0; i < columns.size(); i++) {
                     String type = resultSetMetaData.getRight().get(i);
@@ -768,8 +768,18 @@ public class CommonRdbmsWriter {
             return this.columns;
         }
 
+        /**
+         * 供子类按目标列类型定制占位符（如 PostgreSQL 的 ?::type、DuckDB 的 CAST(? AS type)）。
+         * 返回非 "?" 时，框架会按列重新生成写入模板（见 calcWriteRecordSql）。
+         * 入参为目标列的 typeName；空串调用仅用于探测子类是否定制了占位符。
+         */
         protected String calcValueHolder(String columnType) {
             return VALUE_HOLDER;
+        }
+
+        /** 子类定制了占位符时返回 true，触发按列重算写入模板 */
+        protected boolean hasCustomValueHolders() {
+            return !VALUE_HOLDER.equals(calcValueHolder(""));
         }
     }
 }

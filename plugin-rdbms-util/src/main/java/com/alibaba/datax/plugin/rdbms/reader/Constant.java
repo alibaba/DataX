@@ -21,6 +21,9 @@ public final class Constant {
 
     public final static String FETCH_SIZE = "fetchSize";
 
+    // 不支持流式读取的本地库（sqlite/duckdb）的默认 fetchSize：驱动自行物化结果，该值仅为 JDBC 建议值
+    public final static int DEFAULT_FETCH_SIZE = 1000;
+
     public static String QUERY_SQL_TEMPLATE_WITHOUT_WHERE = "select %s from %s ";
 
     public static String QUERY_SQL_TEMPLATE = "select %s from %s where (%s)";

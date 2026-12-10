@@ -758,6 +758,15 @@ public final class DBUtil {
                         new ArrayList<String>(), String.class);
                 DBUtil.doDealWithSessionConfig(conn, sessionConfig, message);
                 break;
+            case SQLite:
+            case DuckDB:
+                // SQLite/DuckDB 的 PRAGMA、SET 等会话级设置。xerial 默认 DEFERRED 事务：
+                // session 在 setAutoCommit(false) 后、首条 DML 前执行，此时尚未拿写锁，
+                // PRAGMA journal_mode=WAL 等语句可正常生效。
+                sessionConfig = config.getList(Key.SESSION,
+                        new ArrayList<String>(), String.class);
+                DBUtil.doDealWithSessionConfig(conn, sessionConfig, message);
+                break;
             default:
                 break;
         }
@@ -793,6 +802,11 @@ public final class DBUtil {
     }
 
     public static void sqlValid(String sql, DataBaseType dataBaseType){
+        // druid 没有 sqlite/duckdb 方言（duckdb 连 DbType 枚举都没有），本地库的 SQL
+        // 交由驱动在真实执行时校验，这里不做客户端语法预检。
+        if (dataBaseType == DataBaseType.SQLite || dataBaseType == DataBaseType.DuckDB) {
+            return;
+        }
         SQLStatementParser statementParser = SQLParserUtils.createSQLStatementParser(sql,dataBaseType.getTypeName());
         statementParser.parseStatementList();
     }

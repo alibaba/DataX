@@ -1,0 +1,7 @@
+{
+    "name": "duckdbreader",
+    "class": "com.alibaba.datax.plugin.reader.duckdbreader.DuckdbReader",
+    "description": "useScene: prod. mechanism: Jdbc connection to a local DuckDB database file (read-only), execute select sql, retrieve data from the ResultSet. warn: The file must exist; only one process may hold a DuckDB file unless all open it read-only. LIST/STRUCT/MAP/JSON are read as JSON strings.",
+    "developer": "alibaba",
+    "drivers": ["org.duckdb.DuckDBDriver"]
+}
