@@ -47,7 +47,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 |                    | PostgreSQL                      |     √      |     √      |                             [读](postgresqlreader/doc/postgresqlreader.md) 、[写](postgresqlwriter/doc/postgresqlwriter.md)                             |
 |                    | DRDS                            |     √      |     √      |                                         [读](drdsreader/doc/drdsreader.md) 、[写](drdswriter/doc/drdswriter.md)                                         |
 |                   | Kingbase                       |     √      |     √      | [读](kingbaseesreader/doc/kingbaseesreader.md) 、[写](kingbaseeswriter/doc/kingbaseeswriter.md) |
-|                   | YashanDB                       |     √      |            | [读](yashandbreader/doc/yashandbreader.md) |
+|                   | YashanDB                       |     √      |     √      | [读](yashandbreader/doc/yashandbreader.md) 、[写](yashandbwriter/doc/yashandbwriter.md) |
 |                    | 通用RDBMS(支持所有关系型数据库) |     √      |     √      |                                       [读](rdbmsreader/doc/rdbmsreader.md) 、[写](rdbmswriter/doc/rdbmswriter.md)                                       |
 |                   | GaussDB                        |     √      |     √      | [读](gaussdbreader/doc/gaussdbreader.md) 、[写](gaussdbwriter/doc/gaussdbwriter.md) |
 |                   | Sybase                         |     √      |     √      | [读](sybasereader/doc/sybasereader.md) 、[写](sybasewriter/doc/sybasewriter.md) |
