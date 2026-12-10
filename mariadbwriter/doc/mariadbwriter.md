@@ -65,11 +65,6 @@ MariadbWriter 插件实现了写入数据到 MariaDB 目的表的功能。MariaD
 
 * `insert` / `replace` / `update` 与 mysqlwriter 相同；`update` 生成 `INSERT ... ON DUPLICATE KEY UPDATE`，MariaDB 同样支持。
 
-### 3.4 session
-
-* 与 mysqlwriter 相同：连接建立后依次执行的会话级 SQL（JSON 数组，如 `["set session time_zone='+08:00'"]`），对写入连接生效（含批量写入与断线重连后的重建连接）。
-* 注意：`preSql`/`postSql` 在独立连接上执行（与 mysqlwriter 同口径），不在 session 修改过的连接上；需要会话属性影响写入行为时，以写入连接为准。
-
 ## 4 功能限制
 
 与 mysqlwriter 一致：目的表需可写（主库）。插件默认追加 `rewriteBatchedStatements=true` 等连接参数以启用批量重写（用户已在 jdbcUrl 里配置的同名属性优先），实测 mariadb-java-client 1.8.0 / 2.7.15 / 3.0.11 / 3.5.11 均支持。
