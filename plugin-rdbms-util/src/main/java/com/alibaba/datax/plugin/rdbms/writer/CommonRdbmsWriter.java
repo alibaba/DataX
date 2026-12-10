@@ -22,9 +22,17 @@ import org.slf4j.LoggerFactory;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLNonTransientConnectionException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientConnectionException;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.IdentityHashMap;
+import java.util.LinkedList;
 import java.util.List;
+import java.util.Set;
 
 public class CommonRdbmsWriter {
 
@@ -191,6 +199,15 @@ public class CommonRdbmsWriter {
         protected int columnNumber = 0;
         protected TaskPluginCollector taskPluginCollector;
 
+        // 批量写入遇到可恢复连接异常时的重连重试次数；0 表示关闭（回退到原有逐条写入行为）
+        protected int writeRetryTimes = Constant.DEFAULT_WRITE_RETRY_TIMES;
+        // 重连重试的基础间隔（毫秒），按指数退避递增
+        protected long writeRetryIntervalMs = Constant.DEFAULT_WRITE_RETRY_INTERVAL_MS;
+        // 当前生效的写连接；doBatchInsert 重连后会更新它，供 startWriteWithConnection 循环与收尾使用
+        protected Connection currentWriteConnection;
+        // 记录 task 配置，重连后用于重新初始化 session
+        protected Configuration writerSliceConfig;
+
         // 作为日志显示信息时，需要附带的通用信息。比如信息所对应的数据库连接等信息，针对哪个表做的操作
         protected static String BASIC_MESSAGE;
 
@@ -236,6 +253,13 @@ public class CommonRdbmsWriter {
             this.postSqls = writerSliceConfig.getList(Key.POST_SQL, String.class);
             this.batchSize = writerSliceConfig.getInt(Key.BATCH_SIZE, Constant.DEFAULT_BATCH_SIZE);
             this.batchByteSize = writerSliceConfig.getInt(Key.BATCH_BYTE_SIZE, Constant.DEFAULT_BATCH_BYTE_SIZE);
+            this.writeRetryTimes = Math.max(0, writerSliceConfig.getInt(Key.WRITE_RETRY_TIMES, Constant.DEFAULT_WRITE_RETRY_TIMES));
+            this.writeRetryIntervalMs = Math.max(0L, writerSliceConfig.getLong(Key.WRITE_RETRY_INTERVAL_MS, Constant.DEFAULT_WRITE_RETRY_INTERVAL_MS));
+            this.writerSliceConfig = writerSliceConfig;
+            if (this.writeRetryTimes > 0) {
+                LOG.info("批量写入连接异常重连重试已启用: writeRetryTimes={}, writeRetryIntervalMs={}ms",
+                        this.writeRetryTimes, this.writeRetryIntervalMs);
+            }
 
             writeMode = writerSliceConfig.getString(Key.WRITE_MODE, "INSERT");
             emptyAsNull = writerSliceConfig.getBool(Key.EMPTY_AS_NULL, true);
@@ -273,6 +297,8 @@ public class CommonRdbmsWriter {
             // 写数据库的SQL语句
             calcWriteRecordSql();
 
+            this.currentWriteConnection = connection;
+
             List<Record> writeBuffer = new ArrayList<Record>(this.batchSize);
             int bufferBytes = 0;
             try {
@@ -293,13 +319,13 @@ public class CommonRdbmsWriter {
                     bufferBytes += record.getMemorySize();
 
                     if (writeBuffer.size() >= batchSize || bufferBytes >= batchByteSize) {
-                        doBatchInsert(connection, writeBuffer);
+                        doBatchInsert(this.currentWriteConnection, writeBuffer);
                         writeBuffer.clear();
                         bufferBytes = 0;
                     }
                 }
                 if (!writeBuffer.isEmpty()) {
-                    doBatchInsert(connection, writeBuffer);
+                    doBatchInsert(this.currentWriteConnection, writeBuffer);
                     writeBuffer.clear();
                     bufferBytes = 0;
                 }
@@ -309,7 +335,7 @@ public class CommonRdbmsWriter {
             } finally {
                 writeBuffer.clear();
                 bufferBytes = 0;
-                DBUtil.closeDBResources(null, null, connection);
+                DBUtil.closeDBResources(null, null, this.currentWriteConnection);
             }
         }
 
@@ -348,28 +374,135 @@ public class CommonRdbmsWriter {
 
         protected void doBatchInsert(Connection connection, List<Record> buffer)
                 throws SQLException {
-            PreparedStatement preparedStatement = null;
-            try {
-                connection.setAutoCommit(false);
-                preparedStatement = connection
-                        .prepareStatement(this.writeRecordSql);
+            for (int attempt = 0; ; attempt++) {
+                PreparedStatement preparedStatement = null;
+                // 一旦发起 commit，事务可能已在服务端提交，结局未知，不能整批重试或逐条重写
+                boolean commitAttempted = false;
+                try {
+                    connection.setAutoCommit(false);
+                    preparedStatement = connection
+                            .prepareStatement(this.writeRecordSql);
 
-                for (Record record : buffer) {
-                    preparedStatement = fillPreparedStatement(
-                            preparedStatement, record);
-                    preparedStatement.addBatch();
+                    for (Record record : buffer) {
+                        preparedStatement = fillPreparedStatement(
+                                preparedStatement, record);
+                        preparedStatement.addBatch();
+                    }
+                    preparedStatement.executeBatch();
+                    commitAttempted = true;
+                    connection.commit();
+                    return;
+                } catch (SQLException e) {
+                    if (writeRetryTimes <= 0
+                            || !(isRecoverableConnectionError(e) || isConnectionClosed(connection))) {
+                        // 未开启重试或非连接级错误：保持原有回滚 + 逐条写入回退
+                        LOG.warn("回滚此次写入, 采用每次写入一行方式提交. 因为:" + e.getMessage());
+                        connection.rollback();
+                        doOneInsert(connection, buffer);
+                        return;
+                    }
+                    if (commitAttempted) {
+                        // 提交阶段连接异常：结局未知，重试或逐条重写都可能重复写入，直接失败
+                        throw DataXException.asDataXException(
+                                DBUtilErrorCode.WRITE_DATA_ERROR,
+                                "批量写入在提交阶段遇到连接异常, 事务最终状态未知, 为避免重复写入不做重试. 因为:" + e.getMessage(), e);
+                    }
+                    if (attempt >= writeRetryTimes) {
+                        // 重试耗尽：直接失败，不在失效连接上逐条写入（避免整批静默记为脏数据）
+                        throw e;
+                    }
+                    // 尚未 commit 的连接级失败：事务未提交，关闭旧连接由服务端回滚，重连后整批重试
+                    LOG.warn("批量写入遇到可恢复的连接异常, 关闭失效连接并重连后重试({}/{}). 因为:{}",
+                            attempt + 1, writeRetryTimes, e.getMessage());
+                    DBUtil.closeDBResources(preparedStatement, connection);
+                    preparedStatement = null;
+                    sleepBeforeRetry(attempt + 1);
+                    connection = createNewConnection();
+                    applySessionConfig(connection);
+                    this.currentWriteConnection = connection;
+                } catch (Exception e) {
+                    throw DataXException.asDataXException(
+                            DBUtilErrorCode.WRITE_DATA_ERROR, e);
+                } finally {
+                    DBUtil.closeDBResources(preparedStatement, null);
                 }
-                preparedStatement.executeBatch();
-                connection.commit();
-            } catch (SQLException e) {
-                LOG.warn("回滚此次写入, 采用每次写入一行方式提交. 因为:" + e.getMessage());
-                connection.rollback();
-                doOneInsert(connection, buffer);
-            } catch (Exception e) {
-                throw DataXException.asDataXException(
-                        DBUtilErrorCode.WRITE_DATA_ERROR, e);
-            } finally {
-                DBUtil.closeDBResources(preparedStatement, null);
+            }
+        }
+
+        /**
+         * 连接是否已关闭。部分驱动把断连掩盖成普通 SQLException（如 S1009），
+         * 连接关闭本身即连接级失败信号；关闭后回滚/逐条写入必然失败。插件可覆写。
+         */
+        protected boolean isConnectionClosed(Connection connection) {
+            try {
+                return connection == null || connection.isClosed();
+            } catch (SQLException ignore) {
+                return false;
+            }
+        }
+
+        /**
+         * 是否为可恢复的连接级异常（断开/读超时等）：JDBC 连接类异常或 SQLState 08*。
+         * Oracle 驱动经 BatchUpdateException 的 nextException/cause 链传递底层异常，两条链都遍历（防环）。
+         * 数据类错误（约束冲突等）不属此类，仍走逐条回退。插件可覆写。
+         */
+        protected boolean isRecoverableConnectionError(SQLException e) {
+            Set<SQLException> visited = Collections
+                    .newSetFromMap(new IdentityHashMap<SQLException, Boolean>());
+            Deque<SQLException> pending = new LinkedList<SQLException>();
+            pending.push(e);
+            while (!pending.isEmpty()) {
+                SQLException cur = pending.pop();
+                if (cur == null || !visited.add(cur)) {
+                    continue;
+                }
+                String sqlState = cur.getSQLState();
+                if (cur instanceof SQLRecoverableException
+                        || cur instanceof SQLTransientConnectionException
+                        || cur instanceof SQLNonTransientConnectionException
+                        || (sqlState != null && sqlState.startsWith("08"))) {
+                    return true;
+                }
+                pending.push(cur.getNextException());
+                if (cur.getCause() instanceof SQLException) {
+                    pending.push((SQLException) cur.getCause());
+                }
+            }
+            return false;
+        }
+
+        /**
+         * 重建一条到目的库的连接。protected 便于测试注入与插件覆写；复用 DBUtil.getConnection 自带的建连重试。
+         */
+        protected Connection createNewConnection() {
+            return DBUtil.getConnection(this.dataBaseType, this.jdbcUrl,
+                    this.username, this.password);
+        }
+
+        /**
+         * 重连后重新初始化 session（如 Oracle 的 alter session），与 startWrite 首次建连保持一致。插件可覆写。
+         */
+        protected void applySessionConfig(Connection connection) {
+            if (this.writerSliceConfig != null) {
+                DBUtil.dealWithSessionConfig(connection, this.writerSliceConfig,
+                        this.dataBaseType, BASIC_MESSAGE);
+            }
+        }
+
+        /**
+         * 重连重试前的退避等待：基础间隔按 2 的幂递增，封顶 MAX_WRITE_RETRY_SLEEP_MS；间隔为 0 时不等待。插件可覆写。
+         */
+        protected void sleepBeforeRetry(int attempt) {
+            long sleep = Math.min(
+                    (long) (writeRetryIntervalMs * Math.pow(2, attempt - 1)),
+                    Constant.MAX_WRITE_RETRY_SLEEP_MS);
+            if (sleep <= 0) {
+                return;
+            }
+            try {
+                Thread.sleep(sleep);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
             }
         }
 
