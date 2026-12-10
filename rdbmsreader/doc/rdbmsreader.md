@@ -248,6 +248,14 @@ RDBMSReader插件实现了从RDBMS读取数据。在底层实现上，RDBMSReade
  
   * 默认值：空 <br />
 
+* **splitFactor**
+
+  * 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+  * 必选：否 <br />
+
+  * 默认值：5 <br />
+
 * **where**
  
   * 描述：筛选条件，RDBMSReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。例如在做测试时，可以将where条件指定为limit 10；在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。<br />。

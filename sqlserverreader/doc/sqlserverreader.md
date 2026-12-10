@@ -179,6 +179,30 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 
 	* 默认值：无 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
+* **session**
+
+	* 描述：连接建立后依次执行的会话级SQL，JSON数组。
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+* **preSql**
+
+	* 描述：选连接阶段对候选jdbcUrl执行的前置校验SQL（数组），每条须返回单行单列且值为0，全部通过才选用该连接。
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
 * **where**
 
 	* 描述：筛选条件，SqlServerReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
@@ -255,7 +279,7 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 
 主备同步问题指SqlServer使用主从灾备，备库从主库不间断通过binlog恢复数据。由于主备数据同步存在一定的时间差，特别在于某些特定情况，例如网络延迟等问题，导致备库同步恢复的数据与主库有较大差别，导致从备库同步的数据不是一份当前时间的完整镜像。
 
-针对这个问题，我们提供了preSql功能，该功能待补充。
+针对这个问题，我们提供了preSql功能，见参数说明。
 
 ### 5.2 一致性约束
 

@@ -179,6 +179,10 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
   - splitPk支持整数切分；OceanBase Oracle模式还支持ASCII字符串切分，MySQL模式的字符串切分会降级为单通道读取。不支持浮点、日期等其他类型。<br />splitPk如果不填写，将视作用户不对单表进行切分，OBReader使用单通道同步全量数据。
   - 必选：否
   - 默认值：空
+- **splitFactor**
+  - 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。readByPartition分区切分路径不生效。
+  - 必选：否
+  - 默认值：5
 - **querySql**
   - 描述：在有些业务场景下，where这一配置项不足以描述所筛选的条件，用户可以通过该配置型来自定义筛选SQL。当用户配置了这一项之后，DataX系统就会忽略table，column这些配置型，直接使用这个配置项的内容对数据进行筛选
 - `当用户配置querySql时，OceanbaseReader直接忽略table、column、where条件的配置`，querySql优先级大于table、column、where选项。
