@@ -47,8 +47,6 @@ MariadbReader 插件实现了从 MariaDB 读取数据。MariaDB 使用 MySQL 协
 
 除下列两项外，所有参数（`username` / `password` / `column` / `splitPk` / `connection` / `where` / `querySql` / `session` 等）与 [mysqlreader](../../mysqlreader/doc/mysqlreader.md) 完全一致，此处不再重复。
 
-`session` 同样支持：连接建立后依次执行的会话级 SQL（JSON 数组，如 `["set session time_zone='+08:00'"]`），对读取连接生效。
-
 ### 3.1 jdbcUrl
 
 * 推荐 `jdbc:mariadb://host:port/database`；写 `jdbc:mysql://host:port/database` 也可以（插件会自动改写前缀）。
