@@ -6,7 +6,7 @@
 
 ## 1 快速介绍
 
-SqlServerWriter 插件实现了写入数据到 SqlServer 库的目的表的功能。在底层实现上， SqlServerWriter 通过 JDBC 连接远程 SqlServer 数据库，并执行相应的 insert into ...  sql 语句将数据写入 SqlServer，内部会分批次提交入库。
+SqlServerWriter 插件实现了写入数据到 SqlServer 库的目的表的功能。在底层实现上， SqlServerWriter 通过 JDBC 连接远程 SqlServer 数据库，默认执行 insert into ... sql 语句将数据写入 SqlServer，内部会分批次提交入库；配置 `writeMode: "upsert"` 后改用原生 `MERGE INTO` 实现冲突处理（更新或忽略）。
 
 SqlServerWriter 面向ETL开发工程师，他们使用 SqlServerWriter 从数仓导入数据到 SqlServer。同时 SqlServerWriter 亦可以作为数据迁移工具为DBA等用户提供服务。
 
@@ -16,13 +16,25 @@ SqlServerWriter 面向ETL开发工程师，他们使用 SqlServerWriter 从数�
 SqlServerWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你配置生成相应的SQL语句
 
 
-* `insert into...`(当主键/唯一性索引冲突时会写不进去冲突的行)
+* `insert into...`(默认。当主键/唯一性索引冲突时会写不进去冲突的行)
+
+* `upsert`（`writeMode: "upsert"`）：执行原生 MERGE INTO（SQL Server 2008 起支持），由 `conflictMode` 决定冲突时更新还是忽略（upsert 时必填）：
+
+```sql
+MERGE INTO 目标表 WITH (HOLDLOCK) t
+USING (SELECT ? AS v1, ? AS v2, ? AS v3) s
+ON (t.id = s.v1)
+WHEN MATCHED THEN UPDATE SET t.name = s.v2, t.score = s.v3
+WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
+```
+
+`conflictMode: "ignore"` 时省略 `WHEN MATCHED` 子句，冲突行保持原值。列名命中 T-SQL 关键字或含空格时自动加 `[ ]` 转义（如 `key`、`col 1`）。
 
 <br />
 
     注意：
     1. 目的表所在数据库必须是主库才能写入数据；整个任务至少需具备 insert into...的权限，是否需要其他权限，取决于你任务配置中在 preSql 和 postSql 中指定的语句。
-    2.SqlServerWriter和MysqlWriter不同，不支持配置writeMode参数。
+    2.SqlServerWriter和MysqlWriter不同，不支持 MySQL 风格的 replace / update(ON DUPLICATE KEY UPDATE) 写入模式；writeMode 仅支持 insert(默认) 与 upsert。
 
 
 ## 3 功能说明
@@ -85,6 +97,53 @@ SqlServerWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 ```
 
+以 `upsert` 模式写入：匹配列命中时更新（`conflictMode: "replace"`），未命中时插入：
+
+```json
+{
+    "job": {
+        "setting": {
+            "speed": {
+                "channel": 1
+            }
+        },
+        "content": [
+            {
+                "reader": {
+                    "name": "streamreader",
+                    "parameter": {
+                        "column": [
+                            {"value": 1, "type": "long"},
+                            {"value": "DataX", "type": "string"}
+                        ],
+                        "sliceRecordCount": 10
+                    }
+                },
+                "writer": {
+                    "name": "sqlserverwriter",
+                    "parameter": {
+                        "username": "root",
+                        "password": "root",
+                        "column": ["id", "name"],
+                        "writeMode": "upsert",
+                        "uniqueIndexColumn": ["id"],
+                        "conflictMode": "replace",
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:sqlserver://[HOST_NAME]:PORT;DatabaseName=[DATABASE_NAME]",
+                                "table": ["test"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+上例中目标表 `test` 需在 `id` 上有主键或唯一约束；命中时更新 `name`，未命中时插入。冲突时希望保留已有行可配 `"conflictMode": "ignore"`；只希望更新部分列可配 `"updateColumn": ["name"]`；多组唯一键用 `"uniqueIndexColumns": [["id"], ["email"]]`。
+
 
 ### 3.2 参数说明
 
@@ -139,6 +198,46 @@ SqlServerWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据�
   * 必选：是 <br />
 
   * 默认值：否 <br />
+
+* **writeMode**
+
+  * 描述：写入模式。`insert`：默认值，执行 `INSERT INTO ...`，与历史行为一致；`upsert`：执行原生 `MERGE INTO`，由 `conflictMode` 决定冲突时更新(replace)或忽略(ignore)，必须同时配置 `uniqueIndexColumn`(单组)或 `uniqueIndexColumns`(多组)与 `conflictMode`。不支持 MySQL 风格的 `replace`/`update`。
+
+  * 必选：否 <br />
+
+  * 默认值：insert <br />
+
+* **uniqueIndexColumn**
+
+  * 描述：`writeMode` 为 `upsert` 时的匹配列（单组唯一键），即 `MERGE INTO ... ON (t.col = s.col ...)` 中的列，例如 `"uniqueIndexColumn": ["id"]`。应为目标表上主键或唯一约束所包含的列，且必须出现在 `column` 配置中；目标表没有对应约束时无法保证匹配唯一，请自行保证目标表约束与配置一致。与 `uniqueIndexColumns` 互斥，二选一。
+
+  * 必选：`writeMode` 为 `upsert` 时，与 `uniqueIndexColumns` 二选一必填 <br />
+
+  * 默认值：无 <br />
+
+* **uniqueIndexColumns**
+
+  * 描述：`writeMode` 为 `upsert` 时的多组唯一键形态，二维数组，每个元素是一组唯一索引列，组内 AND、组间 OR，例如 `"uniqueIndexColumns": [["id"], ["email"]]` 生成 `ON ((t.id = s.v1) OR (t.email = s.v2))`，任一组命中即视为冲突。每组都应是目标表上真实存在的主键/唯一约束。多组形态下，命中组的匹配列不会被更新（T-SQL 禁止更新 ON 子句引用的列，错误 5406）：例如按 id 命中时，即使源端 email 是新值，email 也保持原值。与 `uniqueIndexColumn` 互斥。
+
+  * 必选：`writeMode` 为 `upsert` 时，与 `uniqueIndexColumn` 二选一必填 <br />
+
+  * 默认值：无 <br />
+
+* **conflictMode**
+
+  * 描述：`writeMode` 为 `upsert` 时的冲突处理策略。`replace`：匹配命中时更新（生成 `WHEN MATCHED THEN UPDATE SET ...`）；`ignore`：匹配命中时忽略，保持已有行不变（只生成 `WHEN NOT MATCHED THEN INSERT ...`）。
+
+  * 必选：`writeMode` 为 `upsert` 时必填 <br />
+
+  * 默认值：无 <br />
+
+* **updateColumn**
+
+  * 描述：`writeMode` 为 `upsert` 且 `conflictMode` 为 `replace` 时，匹配命中后更新的列，生成 `UPDATE SET t.col = s.col`。必须是 `column` 配置中的列。未配置时默认更新全部非匹配列（即 `column` 中除 `uniqueIndexColumn` 以外的列）；匹配列即使显式配置了也会被自动剔除并告警，剔除后没有可更新列时，命中已有行保持原值。
+
+  * 必选：否 <br />
+
+  * 默认值：更新全部非匹配列 <br />
 
 * **session**
 
