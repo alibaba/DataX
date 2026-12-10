@@ -1,0 +1,13 @@
+{
+    "name": "duckdbreader",
+    "parameter": {
+        "column": [],
+        "connection": [
+            {
+                "jdbcUrl": ["jdbc:duckdb:/path/to/your.duckdb"],
+                "table": []
+            }
+        ],
+        "where": ""
+    }
+}

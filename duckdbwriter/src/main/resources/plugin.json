@@ -1,0 +1,7 @@
+{
+    "name": "duckdbwriter",
+    "class": "com.alibaba.datax.plugin.writer.duckdbwriter.DuckdbWriter",
+    "description": "useScene: prod. mechanism: Jdbc connection to a local DuckDB database file, batch insert via PreparedStatement. warn: DuckDB file lock is process-wide; only one process may write the file at a time. writeMode replace maps to INSERT OR REPLACE and requires PRIMARY KEY/UNIQUE. LIST/STRUCT/JSON columns accept JSON strings.",
+    "developer": "alibaba",
+    "drivers": ["org.duckdb.DuckDBDriver"]
+}

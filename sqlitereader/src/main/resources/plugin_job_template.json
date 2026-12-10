@@ -1,0 +1,13 @@
+{
+    "name": "sqlitereader",
+    "parameter": {
+        "column": [],
+        "connection": [
+            {
+                "jdbcUrl": ["jdbc:sqlite:/path/to/your.db"],
+                "table": []
+            }
+        ],
+        "where": ""
+    }
+}

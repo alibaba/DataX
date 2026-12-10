@@ -136,6 +136,10 @@ public final class WriterUtil {
             if (writeMode.trim().toLowerCase().startsWith("update")) {
                 writeMode = "replace";
             }
+            // DuckDB 不支持 REPLACE INTO 语法，等价写法是 INSERT OR REPLACE INTO（需目标表有 PK/UNIQUE 约束）
+            if (dataBaseType == DataBaseType.DuckDB && writeMode.trim().toLowerCase().startsWith("replace")) {
+                writeMode = "INSERT OR REPLACE";
+            }
             writeDataSqlTemplate = new StringBuilder().append(writeMode)
                     .append(" INTO %s (").append(StringUtils.join(columnHolders, ","))
                     .append(") VALUES(").append(StringUtils.join(valueHolders, ","))

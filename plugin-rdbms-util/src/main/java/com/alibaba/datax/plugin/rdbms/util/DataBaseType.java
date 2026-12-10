@@ -33,7 +33,9 @@ public enum DataBaseType {
     GaussDB("gaussdb", "org.opengauss.Driver"),
     Databend("databend", "com.databend.jdbc.DatabendDriver"),
     Doris("doris","com.mysql.jdbc.Driver"),
-    YashanDB("yasdb", "com.yashandb.jdbc.Driver");
+    YashanDB("yasdb", "com.yashandb.jdbc.Driver"),
+    SQLite("sqlite", "org.sqlite.JDBC"),
+    DuckDB("duckdb", "org.duckdb.DuckDBDriver");
 
     private String typeName;
     private String driverClassName;
@@ -177,6 +179,22 @@ public enum DataBaseType {
                 break;
             case Sybase:
                 break;
+            case SQLite:
+                // 只读打开（SQLITE_OPEN_READONLY）：文件不存在直接报错而不是默默建空库，
+                // 避免 jdbcUrl 路径配错时读到 0 行还报成功。用户已写 open_mode 则让位。
+                // 日期按 TEXT 存取（xerial 默认把 setDate/setTimestamp 写成 epoch 毫秒，
+                // 外部 sqlite3 工具无法读；框架读写两端都经同一套默认属性，TEXT 可互操作）。
+                suffix = "open_mode=1&date_class=TEXT&date_string_format=yyyy-MM-dd HH:mm:ss";
+                result = appendMissingProperties(jdbc, suffix);
+                break;
+            case DuckDB:
+                // 只读连接：不创建/不修改库文件，且允许与其他只读进程并发打开同一文件；
+                // 库文件不存在时只读模式直接报 IO Error（已实测）。
+                // 注意：duckdb_jdbc 2.0.1.0 的 URL 属性用分号分隔（parsePropsFromUrl 只识别 ";"），
+                // ?k=v 会被当成路径的一部分而静默失效（反编译 + 实测双重确认）。
+                suffix = "duckdb.read_only=true";
+                result = appendMissingSemicolonProperties(jdbc, suffix);
+                break;
             default:
                 throw DataXException.asDataXException(DBUtilErrorCode.UNSUPPORTED_TYPE, "unsupported database type.");
         }
@@ -230,6 +248,15 @@ public enum DataBaseType {
                 break;
             case GaussDB:
                 break;
+            case SQLite:
+                // 写锁竞争时等待而不是立刻报 SQLITE_BUSY；多 task 并发写同一文件依赖此项。
+                // 用户已写 busy_timeout 则让位。日期 TEXT 存取口径与 reader 一致。
+                suffix = "busy_timeout=60000&date_class=TEXT&date_string_format=yyyy-MM-dd HH:mm:ss";
+                result = appendMissingProperties(jdbc, suffix);
+                break;
+            case DuckDB:
+                // 文件锁是进程级的，DataX 单进程内多 task 并发写无需额外参数。
+                break;
             default:
                 throw DataXException.asDataXException(DBUtilErrorCode.UNSUPPORTED_TYPE, "unsupported database type.");
         }
@@ -260,6 +287,13 @@ public enum DataBaseType {
                 break;
             case GaussDB:
                 break;
+            case SQLite:
+            case DuckDB:
+                // 两者都用双引号引用标识符；大小写不敏感，与 MySql 分支同样剥壳后转小写
+                if (splitPk.length() >= 2 && splitPk.startsWith("\"") && splitPk.endsWith("\"")) {
+                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase();
+                }
+                break;
             default:
                 throw DataXException.asDataXException(DBUtilErrorCode.UNSUPPORTED_TYPE, "unsupported database type.");
         }
@@ -287,6 +321,10 @@ public enum DataBaseType {
             case Oscar:
                 break;
             case GaussDB:
+                break;
+            case SQLite:
+            case DuckDB:
+                result = "\"" + columnName.replace("\"", "\"\"") + "\"";
                 break;
             default:
                 throw DataXException.asDataXException(DBUtilErrorCode.UNSUPPORTED_TYPE, "unsupported database type");
@@ -316,6 +354,10 @@ public enum DataBaseType {
             case Oscar:
                 break;
             case GaussDB:
+                break;
+            case SQLite:
+            case DuckDB:
+                result = "\"" + tableName.replace("\"", "\"\"") + "\"";
                 break;
             default:
                 throw DataXException.asDataXException(DBUtilErrorCode.UNSUPPORTED_TYPE, "unsupported database type");

@@ -87,6 +87,10 @@
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <maven.compiler.encoding>UTF-8</maven.compiler.encoding>
         <mysql.driver.version>5.1.49</mysql.driver.version>
+        <!-- 本地文件库驱动（sqlitereader/writer、duckdbreader/writer）：Maven Central 最新稳定版，
+             字节码 target 均为 Java 8（major 52，已验证） -->
+        <sqlite.driver.version>3.55.0.0</sqlite.driver.version>
+        <duckdb.driver.version>2.0.1.0</duckdb.driver.version>
         <maven-assembly-plugin-version>2.2-beta-5</maven-assembly-plugin-version>
 
         <!--
@@ -147,6 +151,8 @@
         <module>starrocksreader</module>
         <module>sybasereader</module>
         <module>dorisreader</module>
+        <module>sqlitereader</module>
+        <module>duckdbreader</module>
         <!-- writer -->
         <module>mysqlwriter</module>
         <module>starrockswriter</module>
@@ -163,6 +169,8 @@
         <module>adbpgwriter</module>
         <module>hologresjdbcwriter</module>
         <module>rdbmswriter</module>
+        <module>sqlitewriter</module>
+        <module>duckdbwriter</module>
 
 
         <module>odpswriter</module>

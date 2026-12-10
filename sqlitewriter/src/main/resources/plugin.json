@@ -1,0 +1,7 @@
+{
+    "name": "sqlitewriter",
+    "class": "com.alibaba.datax.plugin.writer.sqlitewriter.SqliteWriter",
+    "description": "useScene: prod. mechanism: Jdbc connection to a local SQLite database file, batch insert via PreparedStatement. warn: SQLite serializes writers at file level; concurrent tasks rely on busy_timeout waiting. writeMode replace requires PRIMARY KEY/UNIQUE.",
+    "developer": "alibaba",
+    "drivers": ["org.sqlite.JDBC"]
+}

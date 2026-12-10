@@ -31,7 +31,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 ##### 请点击：[Quick Start](userGuid.md)
 
-从源码构建时推荐使用 JDK 8。在仓库根目录运行 `./mvnw`（Windows 用 `.\mvnw.cmd`），无需预装 Maven。
+从源码构建时推荐使用 JDK 8，运行时支持 JDK 8~JDK 21。在仓库根目录运行 `./mvnw`（Windows 用 `.\mvnw.cmd`），无需预装 Maven。
 Wrapper 首次运行会下载固定版本 Maven 3.9.9，校验后缓存在 `~/.m2/wrapper/dists/`。
 已安装 Maven 3.9.x 时，也可以用 `mvn` 执行相同的构建命令；不含 Wrapper 的历史 tag 仍使用 `mvn`。
 
@@ -53,6 +53,8 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 |                    | 通用RDBMS(支持所有关系型数据库) |     √      |     √      |                                       [读](rdbmsreader/doc/rdbmsreader.md) 、[写](rdbmswriter/doc/rdbmswriter.md)                                       |
 |                   | GaussDB                        |     √      |     √      | [读](gaussdbreader/doc/gaussdbreader.md) 、[写](gaussdbwriter/doc/gaussdbwriter.md) |
 |                   | Sybase                         |     √      |     √      | [读](sybasereader/doc/sybasereader.md) 、[写](sybasewriter/doc/sybasewriter.md) |
+|                   | SQLite                         |     √      |     √      | [读](sqlitereader/doc/sqlitereader.md) 、[写](sqlitewriter/doc/sqlitewriter.md) |
+|                   | DuckDB                         |     √      |     √      | [读](duckdbreader/doc/duckdbreader.md) 、[写](duckdbwriter/doc/duckdbwriter.md) |
 |                   | Oscar                          |            |     √      | [写](oscarwriter/doc/oscarwriter.md) |
 | 阿里云数仓数据存储 | ODPS                            |     √      |     √      |                                         [读](odpsreader/doc/odpsreader.md) 、[写](odpswriter/doc/odpswriter.md)                                         |
 |                    | ADB                             |            |     √      |                                                                             [写](adbmysqlwriter/doc/adbmysqlwriter.md)                                                                             |

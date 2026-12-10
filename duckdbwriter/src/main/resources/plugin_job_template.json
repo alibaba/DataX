@@ -1,0 +1,17 @@
+{
+    "name": "duckdbwriter",
+    "parameter": {
+        "writeMode": "insert",
+        "column": [],
+        "batchSize": 2048,
+        "preSql": [],
+        "postSql": [],
+        "session": [],
+        "connection": [
+            {
+                "jdbcUrl": "jdbc:duckdb:/path/to/your.duckdb",
+                "table": []
+            }
+        ]
+    }
+}

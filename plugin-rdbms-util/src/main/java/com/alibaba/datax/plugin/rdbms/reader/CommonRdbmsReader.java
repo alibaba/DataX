@@ -247,6 +247,11 @@ public class CommonRdbmsReader {
 
             try {
                 for (int i = 1; i <= columnNumber; i++) {
+                    Column overrideColumn = buildColumnOverride(rs, i, metaData);
+                    if (overrideColumn != null) {
+                        record.addColumn(overrideColumn);
+                        continue;
+                    }
                     switch (metaData.getColumnType(i)) {
 
                     case Types.CHAR:
@@ -355,6 +360,16 @@ public class CommonRdbmsReader {
                 }
             }
             return record;
+        }
+
+        /**
+         * 供子类在进入默认类型分发之前接管任意列的读取（如 SQLite 的 DATE/TIME 列改按字符串读，
+         * 避免动态类型混存导致 getDate/getTime 解析失败）。
+         * 返回 null 表示不接管，沿用默认分发；其他数据库插件行为不变。
+         */
+        protected Column buildColumnOverride(ResultSet rs, int columnIndex,
+                                             ResultSetMetaData metaData) throws SQLException {
+            return null;
         }
 
         /**
