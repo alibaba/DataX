@@ -2,6 +2,7 @@
 # -*- coding:utf-8 -*-
 
 import codecs
+import hashlib
 import json
 import os
 import platform
@@ -157,6 +158,9 @@ def getOptionParser():
     prodEnvOptionGroup.add_option("-w", "--writer", metavar="<parameter used in view job config[writer] template>",
                                   action="store", dest="writer", type="string",
                                   help='View job config[writer] template, eg: mysqlwriter,streamwriter')
+    prodEnvOptionGroup.add_option("--warmup", metavar="<plugins|all>", dest="warmup", action="store", default=None,
+                                  help="Pre-download plugin dependencies without running a job (lite package). "
+                                       "Use 'all' or comma-separated plugin names, eg: mysqlreader,mysqlwriter.")
     parser.add_option_group(prodEnvOptionGroup)
 
     devEnvOptionGroup = OptionGroup(parser, "Develop/Debug Options",
@@ -218,6 +222,187 @@ def generateJobConfigTemplate(reader, writer):
 def readPluginTemplate(plugin):
     with open(plugin, 'r') as f:
         return json.load(f)
+
+
+def readJobConfig(jobResource):
+    """读 job 配置（本地文件或 URL），仅供轻量版依赖补齐用。
+
+    读不到/解析不了就返回 None：真正的报错留给 Engine，这里不掩盖。
+    """
+    try:
+        if isUrl(jobResource):
+            if sys.version_info.major >= 3:
+                from urllib.request import urlopen
+            else:
+                from urllib2 import urlopen
+            raw = urlopen(jobResource, timeout=30).read()
+            if isinstance(raw, bytes):
+                raw = raw.decode('utf-8')
+            return json.loads(raw)
+        path = jobResource
+        if path.lower().startswith('file://'):
+            path = path[len('file://'):]
+        with open(path, 'r') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def lockPluginDeps(f):
+    """插件级下载锁：同一机器多个 job 并发时，只让一个进程拉依赖。"""
+    if isWindows():
+        import msvcrt
+        f.seek(0)
+        while True:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                return
+            except OSError:
+                time.sleep(1)
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+
+
+def unlockPluginDeps(f):
+    if isWindows():
+        import msvcrt
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        except Exception:
+            pass
+    else:
+        import fcntl
+        fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+
+
+def ensureOnePluginDeps(ptype, name):
+    """按插件粒度补齐 Maven 三方依赖（轻量版 release）。
+
+    插件目录下有构建期生成的 deps-pom.xml（钉死 GAV，见 scripts/build-lite.py）
+    才需要下载；全量包与零三方依赖的插件（如 streamreader）没有该文件，直接跳过。
+    .deps-ok 标记存 deps-pom.xml 的 sha256：清单变了（换版本/升级）会自动重拉。
+    下载只增不删：用户手动放进 libs/ 的 jar 不受影响。
+
+    返回 True 表示就绪/无需下载，False 表示下载失败（由调用方决定是否退出）。
+    """
+    pluginDir = os.path.join(DATAX_HOME, 'plugin', ptype, name)
+    depsPom = os.path.join(pluginDir, 'deps-pom.xml')
+    if not os.path.isfile(depsPom):
+        return True
+    with open(depsPom, 'rb') as f:
+        expected = hashlib.sha256(f.read()).hexdigest()
+    marker = os.path.join(pluginDir, '.deps-ok')
+
+    def markerReady():
+        try:
+            with open(marker, 'r') as f:
+                return f.read().strip() == expected
+        except Exception:
+            return False
+
+    if markerReady():
+        return True
+    lockFile = open(os.path.join(pluginDir, '.deps.lock'), 'a+')
+    try:
+        lockPluginDeps(lockFile)
+        if markerReady():  # 并发 job 可能已经拉好
+            return True
+        print('[DataX] 插件 %s/%s 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...' % (ptype, name))
+        sys.stdout.flush()
+        mvnw = os.path.join(DATAX_HOME, 'mvnw.cmd' if isWindows() else 'mvnw')
+        if not os.path.isfile(mvnw):
+            sys.stderr.write('[Error] 轻量版缺少 Maven Wrapper：%s\n' % mvnw)
+            return False
+        cmd = [mvnw, '-B', '-f', depsPom, 'generate-resources']
+        if isWindows():
+            cmd = ['cmd', '/c'] + cmd
+        try:
+            subprocess.check_call(cmd, cwd=DATAX_HOME)
+        except subprocess.CalledProcessError as e:
+            sys.stderr.write('[Error] 插件 %s 依赖下载失败（exit %d）。请检查网络与 Maven 镜像；'
+                             '离线环境请改用完整版 release。\n' % (name, e.returncode))
+            return False
+        tmp = marker + '.tmp.%d' % os.getpid()
+        with open(tmp, 'w') as f:
+            f.write(expected + '\n')
+        if hasattr(os, 'replace'):
+            os.replace(tmp, marker)
+        else:
+            if os.path.exists(marker):
+                os.remove(marker)
+            os.rename(tmp, marker)
+        print('[DataX] 插件 %s/%s 依赖就绪。' % (ptype, name))
+        sys.stdout.flush()
+        return True
+    finally:
+        unlockPluginDeps(lockFile)
+        lockFile.close()
+
+
+def ensurePluginDependencies(jobResource):
+    """启动 JVM 前，按 job 里用到的 reader/writer 逐个补齐依赖（插件粒度）。"""
+    config = readJobConfig(jobResource)
+    if not config:
+        return
+    seen = set()
+    for content in (config.get('job', {}).get('content') or []):
+        for ptype in ('reader', 'writer'):
+            name = (content.get(ptype) or {}).get('name')
+            if name and (ptype, name) not in seen:
+                seen.add((ptype, name))
+                if not ensureOnePluginDeps(ptype, name):
+                    sys.exit(RET_STATE['FAIL'])
+
+
+def warmupPlugins(spec):
+    """--warmup：预先下载插件依赖，不必跑作业（轻量版 release）。
+
+    spec 为 'all'（所有带 deps-pom.xml 的插件）或逗号分隔的插件名
+    （如 mysqlreader,mysqlwriter；按名字在 reader/writer 下定位）。
+    逐个插件下载，失败不中断，最后汇总；全部成功返回 True。
+    """
+    targets = []
+    if spec.strip().lower() == 'all':
+        for ptype in ('reader', 'writer'):
+            base = os.path.join(DATAX_HOME, 'plugin', ptype)
+            if not os.path.isdir(base):
+                continue
+            for name in sorted(os.listdir(base)):
+                if os.path.isfile(os.path.join(base, name, 'deps-pom.xml')):
+                    targets.append((ptype, name))
+    else:
+        for raw in spec.split(','):
+            name = raw.strip()
+            if not name:
+                continue
+            found = False
+            for ptype in ('reader', 'writer'):
+                if os.path.isdir(os.path.join(DATAX_HOME, 'plugin', ptype, name)):
+                    targets.append((ptype, name))
+                    found = True
+            if not found:
+                sys.stderr.write('[Warn] 找不到插件：%s\n' % name)
+    if not targets:
+        print('[DataX] 没有需要下载依赖的插件。')
+        return True
+    ok = skipped = 0
+    failed = []
+    for ptype, name in targets:
+        if not os.path.isfile(os.path.join(DATAX_HOME, 'plugin', ptype, name, 'deps-pom.xml')):
+            print('[DataX] 插件 %s/%s 无第三方依赖，跳过。' % (ptype, name))
+            skipped += 1
+            continue
+        if ensureOnePluginDeps(ptype, name):
+            ok += 1
+        else:
+            failed.append('%s/%s' % (ptype, name))
+    print('[DataX] warmup 完成：成功 %d，跳过 %d，失败 %d。' % (ok, skipped, len(failed)))
+    if failed:
+        sys.stderr.write('[Error] 以下插件依赖下载失败：%s\n' % ', '.join(failed))
+        return False
+    return True
 
 
 def isUrl(path):
@@ -322,9 +507,15 @@ if __name__ == "__main__":
     if options.reader is not None and options.writer is not None:
         generateJobConfigTemplate(options.reader, options.writer)
         sys.exit(RET_STATE['OK'])
+    if options.warmup:
+        success = warmupPlugins(options.warmup)
+        sys.exit(RET_STATE['OK'] if success else RET_STATE['FAIL'])
     if len(args) != 1:
         parser.print_help()
         sys.exit(RET_STATE['FAIL'])
+
+    # 轻量版 release：启动 JVM 前按插件粒度补齐 Maven 三方依赖（全量包无感跳过）
+    ensurePluginDependencies(args[0])
 
     startCommand = buildJavaCommand(options, args)
     # print startCommand

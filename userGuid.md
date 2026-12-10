@@ -19,7 +19,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 * 工具部署
   
-  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`
+  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`（完整版）或 `datax-lite.tar.gz`（轻量版，区别见下文）
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     
@@ -39,6 +39,55 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ python {YOUR_DATAX_HOME}/bin/datax.py --version
     DATAX-OPENSOURCE-3.0.2
     ```
+
+  * 轻量版工具包 `datax-lite.tar.gz`（可选）
+
+    Releases 页面同时提供轻量版 `datax-lite.tar.gz`（~33 MB，完整版 ~850 MB）。
+    它只打包 DataX 自身代码、启动器与 Maven Wrapper，**不打包插件的第三方依赖 jar**。
+
+    **用法与完整版完全相同，解压后直接跑作业即可，不需要任何额外步骤：**
+
+    ``` shell
+    $ cd  {YOUR_DATAX_HOME}/bin
+    $ python datax.py {YOUR_JOB.json}
+    ```
+
+    第一次运行用到某个插件时，`bin/datax.py` 会在启动 JVM 前自动调用 `mvnw`，
+    按【插件粒度】把该插件需要的依赖下载到 `plugin/<reader|writer>/<插件>/libs/`
+    （多版本驱动候选下载到 `ext_libs/`）。下载过的插件再次运行不再下载。
+
+    适合：只用个别插件、机器能访问 Maven 镜像。
+    不适合：离线/内网无法访问 Maven 仓库——请直接用完整版 `datax.tar.gz`。
+
+    运行要求（在完整版要求之外）：
+    - 首次运行某插件时需要联网，默认从阿里云 Maven 镜像下载；
+      企业内网可通过 `~/.m2/settings.xml` 配置镜像/代理（`mvnw` 会读取）。
+    - Maven Wrapper 首次运行会下载 Maven 3.9.9（缓存到 `~/.m2/wrapper/dists/`），
+      依赖 jar 缓存到 `~/.m2/repository/`，同一机器多个插件/作业共享。
+    - 重型插件（hdfs/oss/hbase 等）依赖本身有数百 MB，首次运行仍需下载这些依赖；
+      轻量版省的是「不用的插件」的体积。
+
+    首次运行会看到类似提示（属正常现象，不是报错）：
+
+    ``` shell
+    [DataX] 插件 reader/mysqlreader 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...
+    [DataX] 插件 reader/mysqlreader 依赖就绪。
+    ```
+
+    说明：
+    - stream→stream 自检作业不含第三方依赖，轻量版下完全离线即可跑通。
+    - 升级 DataX 版本后依赖清单变化会自动重新下载；同一机器多个作业并发时只有一个进程下载，其余等待。
+    - 下载只新增文件，不会删除你手动放进 `libs/` 的 jar。
+    - （可选，不是必须步骤）不想在跑作业时等下载，可提前用 `--warmup` 预下载；
+      不执行它，作业也会在首次用到插件时自动下载：
+
+      ``` shell
+      $ python bin/datax.py --warmup mysqlreader,mysqlwriter   # 指定插件（逗号分隔）
+      $ python bin/datax.py --warmup all                       # 所有插件
+      ```
+
+      `--warmup` 逐个插件下载并汇总成功/跳过/失败；零第三方依赖的插件（如 streamreader）自动跳过。
+
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
     (1)、下载DataX源码：
@@ -86,6 +135,16 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
     `log/`、`log_perf/` 不在构建产物里，第一次跑作业时由 logback 自动创建。
     从 Releases 下载的包还会多一个 `jars/` 目录，里面是各个插件共用的 jar，不用管它。
+
+    如需自行构建轻量版 `datax-lite.tar.gz`，在上面打包命令之后再运行：
+
+    ```sh
+    python3 scripts/build-lite.py
+    ```
+
+    产物为 `target/datax-lite.tar.gz`。脚本以全量包实际装配出的 libs 为准生成每个插件的
+    依赖清单（`deps-pom.xml`），只把自研 jar、git 内置驱动、core lib 与 Maven Wrapper 打进轻量包；
+    第三方依赖由运行时 `bin/datax.py` 调 `mvnw` 按插件拉取。
 
 
 * 配置示例：从stream读取数据并打印到控制台
