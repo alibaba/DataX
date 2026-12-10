@@ -155,6 +155,7 @@
         <module>sqlserverwriter</module>
         <module>postgresqlwriter</module>
         <module>kingbaseeswriter</module>
+        <module>yashandbwriter</module>
         <module>adswriter</module>
         <module>oceanbasev10writer</module>
         <module>obhbasewriter</module>
