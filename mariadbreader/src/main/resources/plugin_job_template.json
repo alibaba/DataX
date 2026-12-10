@@ -11,6 +11,7 @@
             }
         ],
         "where": "",
+        "session": [],
         "driverVersion": ""
     }
 }
