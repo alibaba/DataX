@@ -306,22 +306,41 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 }
 ```
 
-所有配置项及默认值,配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
+所有配置项及默认值如下（左侧为CsvReader的属性类型，右侧为默认值）。配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
 
 ```
 boolean caseSensitive = true;
-char textQualifier = 34;
+char    textQualifier = '"';
 boolean trimWhitespace = true;
 boolean useTextQualifier = true;//是否使用csv转义字符
-char delimiter = 44;//分隔符
-char recordDelimiter = 0;
-char comment = 35;
-boolean useComments = false;
-int escapeMode = 1;
+char    delimiter = ',';//分隔符
+char    recordDelimiter = '\0';//记录分隔符，'\0'表示按行读取
+char    comment = '#';//注释符，需配合useComments=true才生效
+boolean useComments = false;//是否跳过以注释符开头的行
+int     escapeMode = 1;
 boolean safetySwitch = true;//单列长度是否限制100000字符
 boolean skipEmptyRecords = true;//是否跳过空行
 boolean captureRawRecord = true;
 ```
+
+**char 类型的项在 JSON 里要写字符本身，不能写 ASCII 码。** 上表是 CsvReader 的属性声明，
+`char comment = '#'` 表示默认注释符是 `#`；若在 JSON 里写成 `"comment": 35`，
+数值会先被转成字符串 `"35"` 再取首字符，注释符变成 `3`，配置静默失效。
+`delimiter`、`textQualifier`、`recordDelimiter` 同理：
+
+```json
+"csvReaderConfig":{
+        "useComments": true,
+        "comment": "#",
+        "delimiter": ",",
+        "textQualifier": "\"",
+        "safetySwitch": false
+}
+```
+
+上例中 `useComments` + `comment` 会跳过文件头部与尾部以 `#` 开头的注释行（如账单导出文件的说明行）。
+注意 `fieldDelimiter` 配置为多字符分隔符时走的是纯字符串切分，不经过 CsvReader，
+`csvReaderConfig` 不参与解析。
 
 
 * **driverVersion**
