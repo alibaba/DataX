@@ -1,0 +1,1 @@
+{"orderId": "ORD001", "customer": "张三", "amount": 150.50, "items": [{"name": "键盘", "qty": 2}, {"name": "鼠标", "qty": 1}], "status": "已发货"}

@@ -117,6 +117,14 @@ public class TxtFileReader extends Reader {
 			}
 
 			if (null != columns && columns.size() != 0) {
+				String fileFormat = this.originConfig.getString(
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FILE_FORMAT,
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.DEFAULT_FILE_FORMAT);
+				boolean isJsonFormat = com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+						|| com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat);
+				boolean extractJsonlines = this.originConfig.getBool(
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Key.EXTRACT_FROM_JSON_LINES, true);
+
 				for (Configuration eachColumnConf : columns) {
 					eachColumnConf
 							.getNecessaryValue(
@@ -126,6 +134,21 @@ public class TxtFileReader extends Reader {
 							.getInt(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.INDEX);
 					String columnValue = eachColumnConf
 							.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.VALUE);
+
+					// JSON/JSONL 格式按 jsonPath 或 value（常量列）配置
+					if (isJsonFormat) {
+						if (!extractJsonlines) {
+							continue;
+						}
+						String jsonPath = eachColumnConf.getString(
+								com.alibaba.datax.plugin.unstructuredstorage.reader.Key.JSON_PATH);
+						if (StringUtils.isBlank(jsonPath) && StringUtils.isBlank(columnValue)) {
+							throw DataXException.asDataXException(
+									TxtFileReaderErrorCode.REQUIRED_VALUE,
+									"fileFormat 为 json/jsonl 时, 每列至少需要配置 jsonPath 或 value");
+						}
+						continue;
+					}
 
 					if (null == columnIndex && null == columnValue) {
 						throw DataXException.asDataXException(

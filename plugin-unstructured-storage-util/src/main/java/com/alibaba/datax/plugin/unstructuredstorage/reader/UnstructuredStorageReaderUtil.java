@@ -5,6 +5,9 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonColumnEntry;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonReaderImpl;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonlReaderImpl;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.TypeReference;
@@ -245,6 +248,14 @@ public class UnstructuredStorageReaderUtil {
 	public static void doReadFromStream(BufferedReader reader, String context,
 									Configuration readerSliceConfig, RecordSender recordSender,
 									TaskPluginCollector taskPluginCollector) {
+		// JSON/JSONL 按 jsonPath 逐条提取，不走分隔符切分链路
+		String fileFormat = readerSliceConfig.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		if (Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+				|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+			readJsonFromStream(reader, context, readerSliceConfig, recordSender, taskPluginCollector);
+			return;
+		}
+
 		String delimiterInStr = readerSliceConfig.getString(Key.FIELD_DELIMITER);
 		validateDelimiterValue(readerSliceConfig, delimiterInStr);
 		if (null == delimiterInStr) {
@@ -367,6 +378,66 @@ public class UnstructuredStorageReaderUtil {
 		}
 	}
 
+	/**
+	 * JSON/JSONL 读取路径：上层已按 compress / encoding 包装好 BufferedReader，
+	 * 这里直接交给 JsonReaderImpl / JsonlReaderImpl 逐条提取，避免压缩文件读到原始字节流。
+	 */
+	private static void readJsonFromStream(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		String fileFormat = readerSliceConfig.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		String nullFormat = readerSliceConfig.getString(Key.NULL_FORMAT);
+		List<ColumnEntry> column = UnstructuredStorageReaderUtil
+				.getListColumnEntry(readerSliceConfig, Key.COLUMN);
+		List<JsonColumnEntry> jsonColumns = getJsonColumnEntries(readerSliceConfig);
+
+		UnstructuredReader unstructuredReader = null;
+		try {
+			if (Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+				boolean extractFromJsonLines = readerSliceConfig.getBool(Key.EXTRACT_FROM_JSON_LINES, true);
+				unstructuredReader = new JsonlReaderImpl(reader, jsonColumns, extractFromJsonLines);
+			} else {
+				unstructuredReader = new JsonReaderImpl(reader, jsonColumns);
+			}
+			String[] parseRows;
+			while ((parseRows = unstructuredReader.readOneRecord()) != null) {
+				UnstructuredStorageReaderUtil.transportOneRecord(recordSender,
+						column, parseRows, nullFormat, taskPluginCollector, jsonColumns);
+			}
+		} catch (IOException ioe) {
+			throw DataXException.asDataXException(
+					UnstructuredStorageReaderErrorCode.READ_FILE_IO_ERROR,
+					String.format("读取文件错误 : [%s]", context), ioe);
+		} finally {
+			if (unstructuredReader != null) {
+				try {
+					unstructuredReader.close();
+				} catch (IOException e) {
+					LOG.warn(String.format("关闭 reader 失败 : [%s]", e.getMessage()));
+				}
+			}
+			IOUtils.closeQuietly(reader);
+		}
+	}
+
+	/**
+	 * 获取 JSON/JSONL 列配置列表：逐列反序列化并预编译 jsonPath。
+	 * column 未配置（含 ["*"]）时返回 null，表示整条 JSON 作为单列原样输出。
+	 */
+	public static List<JsonColumnEntry> getJsonColumnEntries(Configuration configuration) {
+		List<JSONObject> lists = configuration.getList(Key.COLUMN, JSONObject.class);
+		if (lists == null) {
+			return null;
+		}
+		List<JsonColumnEntry> result = new ArrayList<JsonColumnEntry>();
+		for (final JSONObject object : lists) {
+			JsonColumnEntry entry = JSON.parseObject(object.toJSONString(), JsonColumnEntry.class);
+			entry.init();
+			result.add(entry);
+		}
+		return result;
+	}
+
 	public static Record transportOneRecord(RecordSender recordSender,
 											Configuration configuration,
 											TaskPluginCollector taskPluginCollector,
@@ -400,6 +471,19 @@ public class UnstructuredStorageReaderUtil {
 	public static Record transportOneRecord(RecordSender recordSender,
 											List<ColumnEntry> columnConfigs, String[] sourceLine,
 											String nullFormat, TaskPluginCollector taskPluginCollector) {
+		return transportOneRecord(recordSender, columnConfigs, sourceLine, nullFormat, taskPluginCollector, null);
+	}
+
+	/**
+	 * @param jsonColumnConfigs JSON/JSONL 格式的列配置（非 JSON 格式传 null）。
+	 *            非 null 时 sourceLine 已由 JsonReaderImpl 按列序提取好，
+	 *            按顺序下标取值（而非 columnConfig.index），并按列应用
+	 *            nullOrInvalidDataAction / defaultValue。
+	 */
+	public static Record transportOneRecord(RecordSender recordSender,
+											List<ColumnEntry> columnConfigs, String[] sourceLine,
+											String nullFormat, TaskPluginCollector taskPluginCollector,
+											List<JsonColumnEntry> jsonColumnConfigs) {
 		Record record = recordSender.createRecord();
 		Column columnGenerated = null;
 
@@ -407,7 +491,7 @@ public class UnstructuredStorageReaderUtil {
 		if (null == columnConfigs || columnConfigs.size() == 0) {
 			for (String columnValue : sourceLine) {
 				// not equalsIgnoreCase, it's all ok if nullFormat is null
-				if (columnValue.equals(nullFormat)) {
+				if (columnValue == null || columnValue.equals(nullFormat)) {
 					columnGenerated = new StringColumn(null);
 				} else {
 					columnGenerated = new StringColumn(columnValue);
@@ -417,6 +501,7 @@ public class UnstructuredStorageReaderUtil {
 			recordSender.sendToWriter(record);
 		} else {
 			try {
+				int sequentialColumnIndex = 0;
 				for (ColumnEntry columnConfig : columnConfigs) {
 					String columnType = columnConfig.getType();
 					Integer columnIndex = columnConfig.getIndex();
@@ -424,37 +509,60 @@ public class UnstructuredStorageReaderUtil {
 
 					String columnValue = null;
 
-					if (null == columnIndex && null == columnConst) {
-						throw DataXException
-								.asDataXException(
-										UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,
-										"由于您配置了type, 则至少需要配置 index 或 value");
-					}
-
-					if (null != columnIndex && null != columnConst) {
-						throw DataXException
-								.asDataXException(
-										UnstructuredStorageReaderErrorCode.MIXED_INDEX_VALUE,
-										"您混合配置了index, value, 每一列同时仅能选择其中一种");
-					}
-
-					if (null != columnIndex) {
-						if (columnIndex >= sourceLine.length) {
-							String message = String
-									.format("您尝试读取的列越界,源文件该行有 [%s] 列,您尝试读取第 [%s] 列, 数据详情[%s]",
-											sourceLine.length, columnIndex + 1,
-											StringUtils.join(sourceLine, ","));
-							LOG.warn(message);
-							throw new IndexOutOfBoundsException(message);
+					if (jsonColumnConfigs != null) {
+						// JSON/JSONL: sourceLine 已按列序提取，顺序下标取值，不使用 index
+						if (sequentialColumnIndex < sourceLine.length) {
+							columnValue = sourceLine[sequentialColumnIndex];
+						}
+						// 路径未命中、解析失败均统一返回 null; 按 nullOrInvalidDataAction 决定行为
+						if (columnValue == null && sequentialColumnIndex < jsonColumnConfigs.size()) {
+							JsonColumnEntry jsonEntry = jsonColumnConfigs.get(sequentialColumnIndex);
+							if (!jsonEntry.isConstant()) {
+								String action = jsonEntry.getNullOrInvalidDataAction();
+								if ("DIRTY_DATA".equalsIgnoreCase(action)) {
+									throw new IllegalArgumentException(String.format(
+											"JSON 列 [%s] 缺失或为空, jsonPath: [%s]",
+											jsonEntry.getName(), jsonEntry.getJsonPath()));
+								} else if ("DEFAULT_VALUE".equalsIgnoreCase(action)) {
+									columnValue = jsonEntry.getDefaultValue();
+								}
+								// AS_NULL / 未配置 / 其它 → 保持 null, 后续生成空列
+							}
+						}
+						sequentialColumnIndex++;
+					} else {
+						if (null == columnIndex && null == columnConst) {
+							throw DataXException
+									.asDataXException(
+											UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,
+											"由于您配置了type, 则至少需要配置 index 或 value");
 						}
 
-						columnValue = sourceLine[columnIndex];
-					} else {
-						columnValue = columnConst;
+						if (null != columnIndex && null != columnConst) {
+							throw DataXException
+									.asDataXException(
+											UnstructuredStorageReaderErrorCode.MIXED_INDEX_VALUE,
+											"您混合配置了index, value, 每一列同时仅能选择其中一种");
+						}
+
+						if (null != columnIndex) {
+							if (columnIndex >= sourceLine.length) {
+								String message = String
+										.format("您尝试读取的列越界,源文件该行有 [%s] 列,您尝试读取第 [%s] 列, 数据详情[%s]",
+												sourceLine.length, columnIndex + 1,
+												StringUtils.join(sourceLine, ","));
+								LOG.warn(message);
+								throw new IndexOutOfBoundsException(message);
+							}
+
+							columnValue = sourceLine[columnIndex];
+						} else {
+							columnValue = columnConst;
+						}
 					}
 					Type type = Type.valueOf(columnType.toUpperCase());
 					// it's all ok if nullFormat is null
-					if (columnValue.equals(nullFormat)) {
+					if (columnValue == null || columnValue.equals(nullFormat)) {
 						columnValue = null;
 					}
 					switch (type) {
@@ -626,6 +734,12 @@ public class UnstructuredStorageReaderUtil {
 	}
 
 	public static void validateFieldDelimiter(Configuration readerConfiguration) {
+		// JSON/JSONL 按 jsonPath 提取，不需要分隔符
+		String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		if (Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+				|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+			return;
+		}
 		//fieldDelimiter check
 		String delimiterInStr = readerConfiguration.getString(Key.FIELD_DELIMITER, null);
 		if (null == delimiterInStr) {
@@ -683,6 +797,11 @@ public class UnstructuredStorageReaderUtil {
 		}
 
 		if (null != columns && columns.size() != 0) {
+			String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+			boolean isJsonFormat = Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+					|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat);
+			boolean extractJsonlines = readerConfiguration.getBool(Key.EXTRACT_FROM_JSON_LINES, true);
+
 			for (Configuration eachColumnConf : columns) {
 				eachColumnConf.getNecessaryValue(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.TYPE,
 						UnstructuredStorageReaderErrorCode.REQUIRED_VALUE);
@@ -690,6 +809,22 @@ public class UnstructuredStorageReaderUtil {
 						.getInt(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.INDEX);
 				String columnValue = eachColumnConf
 						.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.VALUE);
+
+				// JSON/JSONL 格式按 jsonPath 或 value（常量列）配置
+				if (isJsonFormat) {
+					if (!extractJsonlines) {
+						// 整行原样输出，列配置不参与提取
+						continue;
+					}
+					String jsonPath = eachColumnConf.getString(Key.JSON_PATH);
+					// jsonPath 和 value 二选一，至少需要一个
+					if (StringUtils.isBlank(jsonPath) && StringUtils.isBlank(columnValue)) {
+						throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.REQUIRED_VALUE,
+								String.format("fileFormat 为 json/jsonl 时, 每列至少需要配置 %s 或 %s",
+										Key.JSON_PATH, Key.VALUE));
+					}
+					continue;
+				}
 
 				if (null == columnIndex && null == columnValue) {
 					throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,

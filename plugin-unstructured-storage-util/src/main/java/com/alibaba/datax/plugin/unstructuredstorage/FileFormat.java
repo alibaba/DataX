@@ -17,6 +17,8 @@ public enum  FileFormat {
     TEXT("text"),
     CSV("csv"),
     EXCEL("excel"),
+    JSON("json"),
+    JSONL("jsonl"),
     BINARY("binary");
 
     private String fileFormat;
@@ -24,6 +26,7 @@ public enum  FileFormat {
     private boolean isText;
     private boolean isCsv;
     private boolean isExcel;
+    private boolean isJson;
     private boolean isBinary;
 
     FileFormat(String fileFormat) {
@@ -31,7 +34,7 @@ public enum  FileFormat {
     }
 
     /**
-     * 获取文件类型: 目前支持text,csv,excel,binary
+     * 获取文件类型: 目前支持text,csv,excel,json,jsonl,binary
      * @param configuration
      * @return
      */
@@ -80,6 +83,14 @@ public enum  FileFormat {
 
     public void setExcel(boolean excel) {
         isExcel = excel;
+    }
+
+    public boolean isJson() {
+        return this.equalsIgnoreCase(Constant.FILE_FORMAT_JSON) || this.equalsIgnoreCase(Constant.FILE_FORMAT_JSONL);
+    }
+
+    public void setJson(boolean json) {
+        isJson = json;
     }
 
     public boolean isBinary() {
