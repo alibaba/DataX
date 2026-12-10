@@ -175,11 +175,19 @@ public final class OriginalConfPretreatmentUtil {
             } else {
                 // 确保用户配置的 column 不重复
                 ListUtil.makeSureNoValueDuplicate(userConfiguredColumns, false);
+                // SQL Server 关键字/含空白列名在探测 SQL 中需加 [ ] 转义，否则 select key from t 直接语法错
+                List<String> probeColumns = userConfiguredColumns;
+                if (DATABASE_TYPE == DataBaseType.SQLServer) {
+                    probeColumns = new ArrayList<String>(userConfiguredColumns.size());
+                    for (String column : userConfiguredColumns) {
+                        probeColumns.add(sqlServerQuoteColumn(column));
+                    }
+                }
                 Connection connection = null;
                 try {
                     connection = connectionFactory.getConnecttion();
                     // 检查列是否都为数据库表中正确的列（通过执行一次 select column from table 进行判断）
-                    DBUtil.getColumnMetaData(connection, oneTable,StringUtils.join(userConfiguredColumns, ","));
+                    DBUtil.getColumnMetaData(connection, oneTable,StringUtils.join(probeColumns, ","));
                 } finally {
                     DBUtil.closeDBResources(null, connection);
                 }
@@ -187,6 +195,33 @@ public final class OriginalConfPretreatmentUtil {
             }
         }
     }
+
+    /**
+     * SQL Server 探测 SQL 的列名转义：命中 T-SQL 关键字或含空白时加 [ ]，已带 [ ] 的原样保留。
+     * 仅用于拼接探测 SQL，不回写用户配置。
+     */
+    private static String sqlServerQuoteColumn(String columnName) {
+        if (columnName == null || columnName.isEmpty()) {
+            return columnName;
+        }
+        if (columnName.startsWith("[") && columnName.endsWith("]")) {
+            return columnName;
+        }
+        boolean hasWhitespace = columnName.indexOf(' ') >= 0
+                || columnName.indexOf('\t') >= 0 || columnName.indexOf('\n') >= 0;
+        if (hasWhitespace || SQLSERVER_KEYWORD_SET.contains(columnName.toUpperCase())) {
+            return "[" + columnName + "]";
+        }
+        return columnName;
+    }
+
+    /** T-SQL 保留关键字（Microsoft 官方保留字列表，另含 NULL）。 */
+    private static final String SQLSERVER_KEYWORDS =
+            "ADD,ALL,ALTER,AND,INVOKE,ANY,AS,ASC,AUTHORIZATION,BACKUP,BEGIN,BETWEEN,BREAK,BROWSE,BULK,BY,CASCADE,CASE,CHECK,CHECKPOINT,CLOSE,CLUSTERED,COALESCE,COLLATE,COLUMN,COMMIT,COMPUTE,CONSTRAINT,CONTAINS,CONTAINSTABLE,CONTINUE,CONVERT,CREATE,CROSS,CURRENT,CURRENT_DATE,CURRENT_TIME,CURRENT_TIMESTAMP,CURRENT_USER,CURSOR,DATABASE,DBCC,DEALLOCATE,DECLARE,DEFAULT,DELETE,DENY,DESC,DISK,DISTINCT,DISTRIBUTED,DOUBLE,DROP,DUMMY,DUMP,ELSE,END,ERRLVL,ESCAPE,EXCEPT,EXEC,EXECUTE,EXISTS,EXIT,FETCH,FILE,FILLFACTOR,FOR,FOREIGN,FREETEXT,FREETEXTTABLE,FROM,FULL,FUNCTION,GOTO,GRANT,GROUP,HAVING,HOLDLOCK,IDENTITY,IDENTITY_INSERT,IDENTITYCOL,IF,IN,INDEX,INNER,INSERT,INTERSECT,INTO,IS,JOIN,KEY,KILL,LEFT,LIKE,LINENO,LOAD,NATIONAL,NOCHECK,NONCLUSTERED,NOT,NULL,NULLIF,OF,OFF,OFFSETS,ON,OPEN,OPENDATASOURCE,OPENQUERY,OPENROWSET,OPENXML,OPTION,OR,ORDER,OUTER,OVER,PERCENT,PLAN,PRECISION,PRIMARY,PRINT,PROC,PROCEDURE,PUBLIC,RAISERROR,READ,READTEXT,RECONFIGURE,REFERENCES,REPLICATION,RESTORE,RESTRICT,RETURN,"
+                    + "REVOKE,RIGHT,ROLLBACK,ROWCOUNT,ROWGUIDCOL,RULE,SAVE,SCHEMA,SELECT,SESSION_USER,SET,SETUSER,SHUTDOWN,SOME,STATISTICS,SYSTEM_USER,TABLE,TEXTSIZE,THEN,TO,TOP,TRAN,TRANSACTION,TRIGGER,TRUNCATE,TSEQUAL,UNION,UNIQUE,UPDATE,UPDATETEXT,USE,USER,VALUES,VARYING,VIEW,WAITFOR,WHEN,WHERE,WHILE,WITH,WRITETEXT";
+
+    private static final java.util.Set<String> SQLSERVER_KEYWORD_SET = new java.util.HashSet<String>(
+            java.util.Arrays.asList(SQLSERVER_KEYWORDS.split(",")));
 
     public static void dealColumnConf(Configuration originalConfig) {
         String jdbcUrl = originalConfig.getString(String.format("%s[0].%s",
