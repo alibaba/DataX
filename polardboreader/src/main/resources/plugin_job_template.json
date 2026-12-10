@@ -1,0 +1,15 @@
+{
+    "name": "polardboreader",
+    "parameter": {
+        "username": "",
+        "password": "",
+        "driverVersion": "",
+        "column": ["*"],
+        "connection": [
+            {
+                "jdbcUrl": ["jdbc:polardb://host:port/database"],
+                "table": ["schema_name.table_name"]
+            }
+        ]
+    }
+}

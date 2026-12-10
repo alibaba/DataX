@@ -1,0 +1,7 @@
+{
+    "name": "polardbowriter",
+    "defaultDriverVersion": "42.7.15.1",
+    "class": "com.alibaba.datax.plugin.writer.polardbowriter.PolarDBOWriter",
+    "description": "Insert into PolarDB for PostgreSQL (Compatible with Oracle) over JDBC.",
+    "developer": "alibaba"
+}

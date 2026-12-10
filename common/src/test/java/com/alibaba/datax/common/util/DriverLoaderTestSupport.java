@@ -232,6 +232,7 @@ public final class DriverLoaderTestSupport {
                 || name.contains("mariadb-java-client")
                 || name.contains("ojdbc")
                 || name.contains("postgresql-42")
+                || name.contains("polardbo-for-cdc")
                 || name.contains("mssql-jdbc")
                 || name.contains("sqljdbc")
                 // jsch（ftpreader/ftpwriter 的 provided 依赖会进测试 classpath）：

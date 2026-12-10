@@ -1,0 +1,17 @@
+{
+    "name": "polardbowriter",
+    "parameter": {
+        "username": "",
+        "password": "",
+        "driverVersion": "",
+        "column": ["*"],
+        "preSql": [],
+        "postSql": [],
+        "connection": [
+            {
+                "jdbcUrl": "jdbc:polardb://host:port/database",
+                "table": ["schema_name.table_name"]
+            }
+        ]
+    }
+}

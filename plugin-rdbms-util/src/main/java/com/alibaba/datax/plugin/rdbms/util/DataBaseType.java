@@ -21,6 +21,7 @@ public enum DataBaseType {
     Oracle("oracle", "oracle.jdbc.OracleDriver"),
     SQLServer("sqlserver", "com.microsoft.sqlserver.jdbc.SQLServerDriver"),
     PostgreSQL("postgresql", "org.postgresql.Driver"),
+    PolarDBO("polardbo", "com.aliyun.polardb2.Driver"),
     RDBMS("rdbms", "com.alibaba.datax.plugin.rdbms.util.DataBaseType"),
     DB2("db2", "com.ibm.db2.jcc.DB2Driver"),
     ADB("adb","com.mysql.jdbc.Driver"),
@@ -164,6 +165,7 @@ public enum DataBaseType {
             case DB2:
                 break;
             case PostgreSQL:
+            case PolarDBO:
                 break;
             case ClickHouse:
                 break;
@@ -237,6 +239,7 @@ public enum DataBaseType {
             case DB2:
                 break;
             case PostgreSQL:
+            case PolarDBO:
                 break;
             case ClickHouse:
                 break;
@@ -291,6 +294,7 @@ public enum DataBaseType {
                 break;
             case DB2:
             case PostgreSQL:
+            case PolarDBO:
             case KingbaseES:
             case Oscar:
                 break;
@@ -327,6 +331,7 @@ public enum DataBaseType {
                 break;
             case DB2:
             case PostgreSQL:
+            case PolarDBO:
             case KingbaseES:
             case Oscar:
                 break;
@@ -359,6 +364,7 @@ public enum DataBaseType {
             case DB2:
                 break;
             case PostgreSQL:
+            case PolarDBO:
                 break;
             case KingbaseES:
                 break;

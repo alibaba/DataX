@@ -277,6 +277,7 @@ public class SingleTableSplitUtil {
 
         switch (SingleTableSplitUtil.DATABASE_TYPE) {
             case Oracle:
+            case PolarDBO:
             case OceanBase:
             case YashanDB:
                 isValidLongType |= type == Types.NUMERIC;
