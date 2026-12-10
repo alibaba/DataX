@@ -1,6 +1,6 @@
 package com.alibaba.datax.plugin.writer.tdenginewriter;
 
-import com.alibaba.datax.common.testsupport.Await;
+import com.alibaba.datax.testsupport.util.Await;
 import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.element.BoolColumn;

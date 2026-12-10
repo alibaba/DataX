@@ -20,14 +20,6 @@
 
     <dependencies>
         <dependency>
-            <groupId>com.alibaba.datax</groupId>
-            <artifactId>datax-common</artifactId>
-            <version>${datax-project-version}</version>
-            <type>test-jar</type>
-            <scope>provided</scope>
-        </dependency>
-
-        <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>testcontainers</artifactId>
             <scope>provided</scope>

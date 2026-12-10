@@ -1,6 +1,6 @@
 package com.alibaba.datax.testsupport.containers;
 
-import com.alibaba.datax.common.testsupport.Await;
+import com.alibaba.datax.testsupport.util.Await;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;

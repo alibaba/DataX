@@ -1,10 +1,10 @@
-package com.alibaba.datax.common.testsupport;
+package com.alibaba.datax.testsupport.util;
 
 import java.util.concurrent.Callable;
 import java.util.function.Supplier;
 
 /**
- * 集成测试统一的轮询等待工具（随 datax-common 的 test-jar 发布）。
+ * 集成测试统一的轮询等待工具（datax-test-support）。
  *
  * <p>相比裸 {@code Thread.sleep} / 手写 deadline 循环：</p>
  * <ul>
