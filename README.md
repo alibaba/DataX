@@ -27,7 +27,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 ##### Download：[Releases](https://github.com/alibaba/DataX/releases) 页面下载最新发行包
 
 - `datax.tar.gz`（完整版，~850 MB）：含全部插件的所有依赖，解压即用，适合离线/内网环境。
-- `datax-lite.tar.gz`（轻量版，~33 MB）：只含 DataX 自身代码与启动器，用法与完整版相同——插件的第三方依赖在首次运行该插件时自动下载，无需额外操作（如需提前拉好，可选用 `python bin/datax.py --warmup all`）。适合只用个别插件、且能访问 Maven 镜像的环境。详见 [Quick Start](userGuid.md)。
+- `datax-lite.tar.gz`（轻量版，~12 MB）：只含 DataX 自身代码、启动器与无法从 Maven 仓库获取的内置驱动，用法与完整版相同——引擎与插件的第三方依赖在首次运行时自动下载（首次运行需联网，含自检作业；如需提前拉好，可选用 `python bin/datax.py --warmup all`）。适合能访问 Maven 镜像的环境。详见 [Quick Start](userGuid.md)。
 
 ##### 请点击：[Quick Start](userGuid.md)
 

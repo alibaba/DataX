@@ -303,8 +303,8 @@ jobs:
           fi
           echo "产物校验通过"
 
-      # 轻量版 release：只带自研 jar + git 内置驱动 + core lib + mvnw + 每插件 deps-pom.xml，
-      # Maven 三方依赖运行时按插件粒度用 mvnw 拉取。设计与生成逻辑见 scripts/build-lite.py。
+      # 轻量版 release：只带自研 jar + git 内置驱动 + bin/ 下的 mvnw 三件套 + lib/插件 deps-pom.xml，
+      # Maven 三方依赖（含引擎 lib）运行时用 mvnw 拉取。设计与生成逻辑见 scripts/build-lite.py。
       - name: Build lite package
         run: |
           set -euo pipefail
@@ -322,8 +322,8 @@ jobs:
           work="$(mktemp -d)"
           tar -xzf target/datax-lite.tar.gz -C "$work"
           lite="$work/datax"
-          # 结构护栏：wrapper 与许可证必须随附
-          for f in bin/datax.py mvnw mvnw.cmd .mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
+          # 结构护栏：wrapper（bin/.mvn/ 下三件套）与许可证必须随附
+          for f in bin/datax.py bin/.mvn/mvnw bin/.mvn/mvnw.cmd bin/.mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
             if [ ! -e "$lite/$f" ]; then
               echo "::error::轻量包缺少 $f"
               exit 1
@@ -340,15 +340,81 @@ jobs:
             exit 1
           fi
 
-          # 冒烟1：stream→stream 零三方依赖，应完全离线跑通、不触发任何下载
-          run_out="$( cd "$lite" && python3 bin/datax.py job/job.json 2>&1 || true )"
-          printf '%s\n' "$run_out" | tail -n 6
-          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
-            echo "::error::轻量包 stream 冒烟失败"
+          # 硬链接护栏：lite 的重复 jar（内置驱动双份、plugin-*-util 多份）
+          # 必须以 tar 硬链接条目存在（内容单份）；否则体积会退回双份实体。
+          tar -tvzf target/datax-lite.tar.gz > /tmp/lite-entries.txt
+          links=$(grep -c ' link to ' /tmp/lite-entries.txt || true)
+          if [ "$links" -lt 1 ]; then
+            echo "::error::轻量包内没有硬链接条目，重复 jar 未收敛（build-lite.py 装配回退成了拷贝？）"
             exit 1
           fi
+          echo "lite 硬链接条目: $links"
+          # jars/ 池与全量包同一约定：<sha256前16位>-<原文件名> 存唯一实体，
+          # lib/ 与各插件 libs/ 全部硬链接指向它。池内容应恰好是随包保留集
+          # （自研 jar + git 内置驱动），不含三方 jar、不含候选。
+          # 逐个校验：池文件名的 hash 前缀必须与内容 sha256 一致，
+          # 且每个使用位置都与池内对应实体同 inode（硬链接而非拷贝）。
+          LITE_DIR="$lite" python3 - <<'PYEOF'
+          import hashlib, os, sys
+          lite = os.environ['LITE_DIR']
+          pooldir = os.path.join(lite, 'jars')
+          pool = {}
+          for fn in sorted(os.listdir(pooldir)):
+              if not fn.endswith('.jar'):
+                  continue
+              h = hashlib.sha256(open(os.path.join(pooldir, fn), 'rb').read()).hexdigest()[:16]
+              if not fn.startswith(h + '-'):
+                  print('::error::jars/ 池文件名 hash 与内容不符: ' + fn); sys.exit(1)
+              pool[fn[len(h) + 1:]] = os.stat(os.path.join(pooldir, fn)).st_ino
+          bad = []
+          for dp, _, fns in os.walk(lite):
+              if os.path.abspath(dp) == os.path.abspath(pooldir):
+                  continue
+              for fn in fns:
+                  if not fn.endswith('.jar'):
+                      continue
+                  p = os.path.join(dp, fn)
+                  if fn not in pool:
+                      bad.append('不在池内: ' + os.path.relpath(p, lite))
+                  elif os.stat(p).st_ino != pool[fn]:
+                      bad.append('非硬链接: ' + os.path.relpath(p, lite))
+          if bad:
+              print('::error::lite jar 与 jars/ 池对账失败:\n' + '\n'.join(bad)); sys.exit(1)
+          print('jars/ 池对账通过：%d 个实体，使用位置全部硬链接' % len(pool))
+          PYEOF
+          # lib/ 随包只留自研三件套，三方引擎依赖必须在 lib/deps-pom.xml 里
+          if [ ! -f "$lite/lib/deps-pom.xml" ]; then
+            echo "::error::轻量包缺 lib/deps-pom.xml（引擎依赖无法运行时下载）"
+            exit 1
+          fi
+          lib_extra=$(find "$lite/lib" -name '*.jar' ! -name '*-0.0.1-SNAPSHOT.jar' | wc -l)
+          if [ "$lib_extra" -ne 0 ]; then
+            echo "::error::lite lib/ 里残留三方 jar（应运行时下载）"
+            exit 1
+          fi
+
+          # 冒烟1：stream→stream 插件零三方依赖，但引擎 lib 需首次拉取。
+          # 用全新空本地仓库证明「lib 运行时下载 → 引擎启动 → 作业跑通」；
+          # 缺 lib 时 Engine.<clinit> 直接 NoClassDefFoundError，这条就是护栏。
+          engine_repo="$(mktemp -d)"
+          run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$engine_repo" python3 bin/datax.py job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -q '引擎 lib 首次运行' <<< "$run_out"; then
+            echo "::error::首次运行应触发引擎 lib 下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包 stream 冒烟失败（引擎 lib 拉取后）"
+            exit 1
+          fi
+          # 第二次运行：.deps-ok 标记生效，不再下载；stream 插件本身零下载
+          run_out="$( cd "$lite" && python3 bin/datax.py job/job.json 2>&1 || true )"
           if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
-            echo "::error::stream 插件零三方依赖，不应触发下载"
+            echo "::error::lib 已就绪，stream 作业不应再触发任何下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包 stream 二次运行失败"
             exit 1
           fi
 
@@ -377,7 +443,7 @@ jobs:
           fetch_repo="$(mktemp -d)"
           run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$fetch_repo" python3 bin/datax.py "$work/txt2stream.json" 2>&1 || true )"
           printf '%s\n' "$run_out" | tail -n 8
-          if ! grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+          if ! grep -q '插件 reader/txtfilereader 首次运行' <<< "$run_out"; then
             echo "::error::txtfilereader 应触发依赖下载"
             exit 1
           fi
@@ -386,9 +452,9 @@ jobs:
             exit 1
           fi
 
-          # 对账护栏：拉取后的 libs 必须与全量包逐文件名一致（BOM 保真）。
+          # 对账护栏：拉取后的 libs/lib 必须与全量包逐文件名一致（BOM 保真）。
           # 这条专治「清单与全量包解析结果漂移」——assembly 2.2-beta-5 与
-          # dependency:list 仲裁不一致，清单必须以全量包实际 libs 为准。
+          # dependency:list 仲裁不一致，清单必须以全量包实际产物为准。
           full="$(mktemp -d)"
           tar -xzf target/datax.tar.gz -C "$full"
           if ! diff <(ls "$lite/plugin/reader/txtfilereader/libs" | sort) \
@@ -396,7 +462,41 @@ jobs:
             echo "::error::轻量包拉取后的 txtfilereader libs 与全量包不一致"
             exit 1
           fi
-          echo "轻量包校验通过（离线冒烟 + 真实拉取 + libs 对账）"
+          if ! diff <(ls "$lite/lib" | grep '\.jar$' | sort) \
+                    <(ls "$full/datax/lib" | grep '\.jar$' | sort); then
+            echo "::error::轻量包拉取后的引擎 lib 与全量包不一致"
+            exit 1
+          fi
+          # 内置驱动（Maven 拉不到）随包硬链接携带：解压即就位。
+          # 此时这些插件尚未拉取三方依赖，lite libs 应是全量 libs 的子集，
+          # 且差集里不得含内置驱动（驱动必须随包，不能指望运行时下载）。
+          # 拉取后的逐文件名全量对账在冒烟3（warmup 后）做。
+          vendored_names="$(find . -path '*/src/main/libs/*.jar' -printf '%f\n' | sort -u)"
+          for p in reader/kingbaseesreader writer/oceanbasev10writer reader/rdbmsreader; do
+            missing=$(comm -13 <(ls "$lite/plugin/$p/libs" | sort) \
+                               <(ls "$full/datax/plugin/$p/libs" | sort))
+            if printf '%s\n' "$missing" | grep -Fxq -f <(printf '%s\n' "$vendored_names"); then
+              echo "::error::轻量包 $p 缺少随包内置驱动（不应依赖运行时下载）"
+              exit 1
+            fi
+          done
+
+          # 冒烟3：warmup 带内置驱动的插件，拉取后 libs 必须与全量包逐文件名一致
+          # （验证 vendored 随包 + 三方下载的拼接结果与全量包 BOM 保真）。
+          run_out="$( cd "$lite" && python3 bin/datax.py --warmup kingbaseesreader,rdbmsreader 2>&1 || true )"
+          if ! grep -q 'warmup 完成：成功 2，跳过 0，失败 0' <<< "$run_out"; then
+            echo "::error::warmup kingbaseesreader,rdbmsreader 失败"
+            printf '%s\n' "$run_out" | tail -n 6
+            exit 1
+          fi
+          for p in reader/kingbaseesreader reader/rdbmsreader; do
+            if ! diff <(ls "$lite/plugin/$p/libs" | sort) \
+                      <(ls "$full/datax/plugin/$p/libs" | sort); then
+              echo "::error::轻量包 $p 拉取后 libs 与全量包不一致"
+              exit 1
+            fi
+          done
+          echo "轻量包校验通过（lib 真实拉取 + 二次零下载 + 插件拉取 + warmup 对账 + 硬链接护栏）"
 
       - name: Upload assets
         env:

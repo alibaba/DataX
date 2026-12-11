@@ -277,23 +277,23 @@ def unlockPluginDeps(f):
         fcntl.flock(f.fileno(), fcntl.LOCK_UN)
 
 
-def ensureOnePluginDeps(ptype, name):
-    """按插件粒度补齐 Maven 三方依赖（轻量版 release）。
+def ensureDeps(baseDir, label):
+    """按目录粒度补齐 Maven 三方依赖（轻量版 release）。
 
-    插件目录下有构建期生成的 deps-pom.xml（钉死 GAV，见 scripts/build-lite.py）
+    目录下有构建期生成的 deps-pom.xml（钉死 GAV，见 scripts/build-lite.py）
     才需要下载；全量包与零三方依赖的插件（如 streamreader）没有该文件，直接跳过。
+    引擎 lib/ 与每个插件目录都走这一套：锁、标记、mvnw 调用完全一致。
     .deps-ok 标记存 deps-pom.xml 的 sha256：清单变了（换版本/升级）会自动重拉。
-    下载只增不删：用户手动放进 libs/ 的 jar 不受影响。
+    下载只增不删：用户手动放进目录的 jar 不受影响。
 
     返回 True 表示就绪/无需下载，False 表示下载失败（由调用方决定是否退出）。
     """
-    pluginDir = os.path.join(DATAX_HOME, 'plugin', ptype, name)
-    depsPom = os.path.join(pluginDir, 'deps-pom.xml')
+    depsPom = os.path.join(baseDir, 'deps-pom.xml')
     if not os.path.isfile(depsPom):
         return True
     with open(depsPom, 'rb') as f:
         expected = hashlib.sha256(f.read()).hexdigest()
-    marker = os.path.join(pluginDir, '.deps-ok')
+    marker = os.path.join(baseDir, '.deps-ok')
 
     def markerReady():
         try:
@@ -304,14 +304,17 @@ def ensureOnePluginDeps(ptype, name):
 
     if markerReady():
         return True
-    lockFile = open(os.path.join(pluginDir, '.deps.lock'), 'a+')
+    lockFile = open(os.path.join(baseDir, '.deps.lock'), 'a+')
     try:
         lockPluginDeps(lockFile)
         if markerReady():  # 并发 job 可能已经拉好
             return True
-        print('[DataX] 插件 %s/%s 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...' % (ptype, name))
+        print('[DataX] %s 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...' % label)
         sys.stdout.flush()
-        mvnw = os.path.join(DATAX_HOME, 'mvnw.cmd' if isWindows() else 'mvnw')
+        # wrapper 随 lite 包收敛在 bin/.mvn/ 下（mvnw 副本按脚本自身目录找
+        # wrapper/maven-wrapper.properties，与 cwd 无关）；全量包不带 wrapper，
+        # 该文件不存在时直接报错
+        mvnw = os.path.join(DATAX_HOME, 'bin', '.mvn', 'mvnw.cmd' if isWindows() else 'mvnw')
         if not os.path.isfile(mvnw):
             sys.stderr.write('[Error] 轻量版缺少 Maven Wrapper：%s\n' % mvnw)
             return False
@@ -321,8 +324,8 @@ def ensureOnePluginDeps(ptype, name):
         try:
             subprocess.check_call(cmd, cwd=DATAX_HOME)
         except subprocess.CalledProcessError as e:
-            sys.stderr.write('[Error] 插件 %s 依赖下载失败（exit %d）。请检查网络与 Maven 镜像；'
-                             '离线环境请改用完整版 release。\n' % (name, e.returncode))
+            sys.stderr.write('[Error] %s 依赖下载失败（exit %d）。请检查网络与 Maven 镜像；'
+                             '离线环境请改用完整版 release。\n' % (label, e.returncode))
             return False
         tmp = marker + '.tmp.%d' % os.getpid()
         with open(tmp, 'w') as f:
@@ -333,12 +336,29 @@ def ensureOnePluginDeps(ptype, name):
             if os.path.exists(marker):
                 os.remove(marker)
             os.rename(tmp, marker)
-        print('[DataX] 插件 %s/%s 依赖就绪。' % (ptype, name))
+        print('[DataX] %s 依赖就绪。' % label)
         sys.stdout.flush()
         return True
     finally:
         unlockPluginDeps(lockFile)
         lockFile.close()
+
+
+def ensureEngineDeps():
+    """启动 JVM 前补齐引擎 lib/ 的三方依赖（轻量版）。
+
+    必须在任何作业（含 stream 自检）之前完成：java -classpath lib/* 在
+    JVM 启动时展开，缺 slf4j/logback 等直接在 Engine.<clinit> 报
+    NoClassDefFoundError，轮不到插件级下载。全量包无 lib/deps-pom.xml，
+    ensureDeps 直接返回 True，行为不变。
+    """
+    return ensureDeps(os.path.join(DATAX_HOME, 'lib'), '引擎 lib')
+
+
+def ensureOnePluginDeps(ptype, name):
+    """按插件粒度补齐 Maven 三方依赖（详见 ensureDeps）。"""
+    pluginDir = os.path.join(DATAX_HOME, 'plugin', ptype, name)
+    return ensureDeps(pluginDir, '插件 %s/%s' % (ptype, name))
 
 
 def ensurePluginDependencies(jobResource):
@@ -357,12 +377,15 @@ def ensurePluginDependencies(jobResource):
 
 
 def warmupPlugins(spec):
-    """--warmup：预先下载插件依赖，不必跑作业（轻量版 release）。
+    """--warmup：预先下载依赖（引擎 lib + 插件），不必跑作业（轻量版 release）。
 
     spec 为 'all'（所有带 deps-pom.xml 的插件）或逗号分隔的插件名
     （如 mysqlreader,mysqlwriter；按名字在 reader/writer 下定位）。
-    逐个插件下载，失败不中断，最后汇总；全部成功返回 True。
+    引擎 lib 总是先补（任何作业都需要它）；插件逐个下载，失败不中断，
+    最后汇总；全部成功返回 True。
     """
+    if not ensureEngineDeps():
+        return False
     targets = []
     if spec.strip().lower() == 'all':
         for ptype in ('reader', 'writer'):
@@ -514,7 +537,10 @@ if __name__ == "__main__":
         parser.print_help()
         sys.exit(RET_STATE['FAIL'])
 
-    # 轻量版 release：启动 JVM 前按插件粒度补齐 Maven 三方依赖（全量包无感跳过）
+    # 轻量版 release：启动 JVM 前先补齐引擎 lib（含 stream 自检也要），
+    # 再按插件粒度补齐插件依赖（全量包无 deps-pom.xml，无感跳过）
+    if not ensureEngineDeps():
+        sys.exit(RET_STATE['FAIL'])
     ensurePluginDependencies(args[0])
 
     startCommand = buildJavaCommand(options, args)
