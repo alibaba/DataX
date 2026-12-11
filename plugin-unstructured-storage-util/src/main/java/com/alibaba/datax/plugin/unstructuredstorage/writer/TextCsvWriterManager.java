@@ -154,6 +154,8 @@ class JsonlWriterImpl implements UnstructuredWriter {
     private final String lineDelimiter;
     private final boolean writeNullKey;
     private final JSONWriter.Feature[] features;
+    /** writeNullKey=false 时复用的过滤 map（避免每条记录新建）；单线程顺序调用，序列化同步完成后才返回，复用安全。 */
+    private final LinkedHashMap<String, Object> sparseFilterMap;
 
     public JsonlWriterImpl(Writer writer, List<String> columnNames, Configuration config) {
         this.jsonlWriter = writer;
@@ -164,6 +166,7 @@ class JsonlWriterImpl implements UnstructuredWriter {
         this.features = escapeNoneAscii
                 ? new JSONWriter.Feature[]{JSONWriter.Feature.WriteNulls, JSONWriter.Feature.LargeObject, JSONWriter.Feature.EscapeNoneAscii}
                 : new JSONWriter.Feature[]{JSONWriter.Feature.WriteNulls, JSONWriter.Feature.LargeObject};
+        this.sparseFilterMap = this.writeNullKey ? null : new LinkedHashMap<String, Object>(columnNames.size());
     }
 
     /**
@@ -197,7 +200,8 @@ class JsonlWriterImpl implements UnstructuredWriter {
         }
         Map<String, Object> toWrite = recordMap;
         if (!this.writeNullKey) {
-            toWrite = new LinkedHashMap<String, Object>(recordMap.size());
+            toWrite = this.sparseFilterMap;
+            toWrite.clear();
             for (Map.Entry<String, Object> entry : recordMap.entrySet()) {
                 if (entry.getValue() != null) {
                     toWrite.put(entry.getKey(), entry.getValue());

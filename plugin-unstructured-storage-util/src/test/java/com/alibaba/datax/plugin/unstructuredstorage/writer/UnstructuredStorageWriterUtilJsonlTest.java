@@ -291,6 +291,42 @@ public class UnstructuredStorageWriterUtilJsonlTest {
         assertEquals(1L, JSON.parseObject(lines(content).get(0)).getLongValue("id"));
     }
 
+    @Test
+    @DisplayName("复用 map：多条记录不串数据（含 null 列位置变化），脏数据后下一条仍正确")
+    void reusableMapNoCrossRecordLeak() {
+        // 第一条 name=null，第二条 name=\"b\"，第三条又 null：复用 map 必须每次 clear，不能残留上一条的值
+        Record r1 = TestRecords.row(1L, null, 1.0d, true, "2024-01-15");
+        Record r2 = TestRecords.row(2L, "b", 2.0d, false, "2024-02-20");
+        Record r3 = TestRecords.row(3L, null, 3.0d, true, "2024-03-15");
+        Record bad = TestRecords.row(4L, "x"); // 列数不足 → 脏数据
+        Record r5 = TestRecords.row(5L, "e", 5.0d, false, "2024-05-15");
+        TestCollectors.Counting collector = TestCollectors.counting();
+        String content = writeRecords(baseConfig(""), Arrays.asList(r1, r2, r3, bad, r5), collector);
+        List<String> lines = lines(content);
+        assertEquals(4, lines.size());
+        assertEquals(1, collector.getDirtyCount());
+        assertNull(JSON.parseObject(lines.get(0)).get("name"));
+        assertEquals("b", JSON.parseObject(lines.get(1)).getString("name"));
+        assertNull(JSON.parseObject(lines.get(2)).get("name"));
+        assertEquals("e", JSON.parseObject(lines.get(3)).getString("name"));
+        assertEquals(5L, JSON.parseObject(lines.get(3)).getLongValue("id"));
+    }
+
+    @Test
+    @DisplayName("复用 map：writeNullKey=false 稀疏模式下多条记录不串 key")
+    void reusableSparseMapNoLeak() {
+        Record r1 = TestRecords.row(1L, null, 1.0d, true, "2024-01-15");
+        Record r2 = TestRecords.row(2L, "b", 2.0d, false, "2024-02-20");
+        Record r3 = TestRecords.row(3L, null, 3.0d, true, "2024-03-15");
+        String content = writeRecords(baseConfig("\"writeNullKey\":false"),
+                Arrays.asList(r1, r2, r3), TestCollectors.noDirty());
+        List<String> lines = lines(content);
+        assertEquals(3, lines.size());
+        assertFalse(JSON.parseObject(lines.get(0)).containsKey("name"));
+        assertTrue(JSON.parseObject(lines.get(1)).containsKey("name"));
+        assertFalse(JSON.parseObject(lines.get(2)).containsKey("name"), "第三条 name 又为 null，不能残留第二条的 key");
+    }
+
     // ---------------------------------------------------------------- 校验
 
     @Test
