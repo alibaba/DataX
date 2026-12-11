@@ -157,29 +157,31 @@ public class UnstructuredStorageWriterUtilJsonlTest {
     @Test
     @DisplayName("列级 dateFormat 优先于插件级；插件级优先于 DataX 默认")
     void columnDateFormatPriority() {
-        Record record = TestRecords.row(1L, "a", 1.0d, true, java.sql.Date.valueOf("2024-01-15"));
-        // 列级覆盖第 5 列
+        // 用固定 epoch millis 造 DateColumn，避免 java.sql.Date.valueOf 依赖 JVM 默认时区（CI 为 UTC）。
+        // 1705276800000L = 2024-01-15T00:00:00Z = 2024-01-15 08:00:00 GMT+8（DataX 默认时区）。
+        Record record = TestRecords.row(1L, "a", 1.0d, true, new java.util.Date(1705276800000L));
+        // 列级覆盖第 5 列（DATETIME 子类型，GMT+8 渲染为 08:00:00）
         String extra = "\"dateFormat\":\"yyyy/MM/dd\",\"column\":[{},{},{},{},{\"dateFormat\":\"yyyy-MM-dd'T'HH:mm:ss\"}]";
         String content = writeRecords(baseConfig(extra), Arrays.asList(record), TestCollectors.noDirty());
         JSONObject obj = JSON.parseObject(lines(content).get(0));
-        assertEquals("2024-01-15T00:00:00", obj.getString("ts"));
+        assertEquals("2024-01-15T08:00:00", obj.getString("ts"));
 
         // 只有插件级
         content = writeRecords(baseConfig("\"dateFormat\":\"yyyy/MM/dd\""), Arrays.asList(record), TestCollectors.noDirty());
         obj = JSON.parseObject(lines(content).get(0));
         assertEquals("2024/01/15", obj.getString("ts"));
 
-        // 都无：DataX 默认（java.sql.Date 子类型 DATE → yyyy-MM-dd）
+        // 都无：DataX 默认（DATETIME 子类型 → yyyy-MM-dd HH:mm:ss，GMT+8）
         content = writeRecords(baseConfig(""), Arrays.asList(record), TestCollectors.noDirty());
         obj = JSON.parseObject(lines(content).get(0));
-        assertEquals("2024-01-15", obj.getString("ts"));
+        assertEquals("2024-01-15 08:00:00", obj.getString("ts"));
     }
 
     @Test
-    @DisplayName("DATETIME 默认格式 yyyy-MM-dd HH:mm:ss（ColumnCast 口径）")
+    @DisplayName("DATETIME 默认格式 yyyy-MM-dd HH:mm:ss（ColumnCast 口径，GMT+8）")
     void datetimeDefaultFormat() {
-        Record record = TestRecords.row(1L, "a", 1.0d, true,
-                new java.sql.Timestamp(java.sql.Timestamp.valueOf("2024-01-15 10:30:00").getTime()));
+        // 1705285800000L = 2024-01-15T02:30:00Z = 2024-01-15 10:30:00 GMT+8
+        Record record = TestRecords.row(1L, "a", 1.0d, true, new java.util.Date(1705285800000L));
         String content = writeRecords(baseConfig(""), Arrays.asList(record), TestCollectors.noDirty());
         JSONObject obj = JSON.parseObject(lines(content).get(0));
         assertEquals("2024-01-15 10:30:00", obj.getString("ts"));

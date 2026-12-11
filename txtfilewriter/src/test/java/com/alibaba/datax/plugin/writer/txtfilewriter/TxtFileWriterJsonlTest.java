@@ -126,11 +126,13 @@ public class TxtFileWriterJsonlTest {
                 com.alibaba.fastjson2.JSON.parseObject("{\"dateFormat\":\"yyyy-MM-dd'T'HH:mm:ss\"}")));
         conf.set(K_NULL_FORMAT, "N/A");
 
+        // 固定 epoch millis 造 Date，避免 java.sql.Date.valueOf 依赖 JVM 默认时区（CI 为 UTC）。
+        // 1705276800000L = 2024-01-15T00:00:00Z = 2024-01-15 08:00:00 GMT+8（DataX 默认时区）。
         List<Record> records = Arrays.asList(
-                TestRecords.row(1L, null, 1.0d, true, java.sql.Date.valueOf("2024-01-15")));
+                TestRecords.row(1L, null, 1.0d, true, new java.util.Date(1705276800000L)));
         String content = writeAndRead(conf, records);
         JSONObject obj = JSON.parseObject(lines(content).get(0));
-        assertEquals("2024-01-15T00:00:00", obj.getString("ts"));
+        assertEquals("2024-01-15T08:00:00", obj.getString("ts"));
         assertEquals("N/A", obj.getString("name"));
     }
 
