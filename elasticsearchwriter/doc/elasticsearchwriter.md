@@ -164,7 +164,27 @@
  * 描述：elasticsearch所支持的字段类型，样例中包含了全部
  * 必选：是
 
+* column[].origin
+ * 描述：仅对 `type` 为 `date` 的列生效。设为 `true` 时，该列的 `format`（或 `dstFormat`）会原样写进 index 的 mapping，写入值也保持源端字符串原样，不做时区换算；不设或为 `false` 时，值会按 `timezone` 转成 ISO-8601（形如 `2020-10-22T10:00:00.000+08:00`），`format` 只参与这种转换，不会出现在 mapping 里。
+ * 必选：否
+ * 默认值：false
+
+* column[].dstFormat
+ * 描述：`origin` 为 `true` 且配置了该值时，用它覆盖写进 mapping 的 `format`（未配 `dstFormat` 时写 `format`）。
+ * 必选：否
+ * 默认值：无
+
+* column[].timezone
+ * 描述：`origin` 不为 `true` 时，把日期值转成 ISO-8601 所用的时区，取值是 joda 时区 ID（如 `Asia/Shanghai`）。
+ * 必选：否
+ * 默认值：JVM 默认时区
+
 * dynamic
  * 描述: 不使用datax的mappings，使用es自己的自动mappings
  * 必选: 否
  * 默认值: false
+
+* esVersion
+ * 描述：强制按 Elasticsearch 7 及以上处理（建 mapping 与批量写入都不带 type）。默认会请求 `GET /` 探测集群大版本；探测失败时——例如账号没有根路径权限、返回 403——会回落成「非 7.x」，在 7.x 集群上就会走到旧分支，表现是建 mapping 报 `Types cannot be provided in put mapping requests`。显式配 7 可以避免这种情况。注意它只做「判定为 7.x 及以上」，配成小于 7 的值不会改变探测结果。
+ * 必选：否
+ * 默认值：无

@@ -12,9 +12,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * no comments.
@@ -23,7 +23,9 @@ import java.util.Map;
 public class TransformerRegistry {
 
     private static final Logger LOG = LoggerFactory.getLogger(TransformerRegistry.class);
-    private static Map<String, TransformerInfo> registedTransformer = new HashMap<String, TransformerInfo>();
+    // 注册写操作在 synchronized 方法内，但 getTransformer/getAllSuportTransformer 的读不加锁，
+    // 多 taskGroup 并发加载时用 ConcurrentHashMap 保证读安全
+    private static Map<String, TransformerInfo> registedTransformer = new ConcurrentHashMap<String, TransformerInfo>();
 
     static {
         /**
@@ -64,7 +66,15 @@ public class TransformerRegistry {
         }
     }
 
-    public static void loadTransformer(String each) {
+    public static synchronized void loadTransformer(String each) {
+        // 每个 task 初始化都会走到这里（TransformerUtil.buildTransformerInfo），
+        // 已注册的同名 transformer 直接跳过，避免重复反射加载/实例化。
+        // 与 registTransformer/registComplexTransformer 共用类锁，保证“检查-注册”原子性。
+        if (registedTransformer.containsKey(each)) {
+            LOG.info("transformer({}) already registered, skip loading.", each);
+            return;
+        }
+
         String transformerPath = CoreConstant.DATAX_STORAGE_TRANSFORMER_HOME + File.separator + each;
         Configuration transformerConfiguration;
         try {

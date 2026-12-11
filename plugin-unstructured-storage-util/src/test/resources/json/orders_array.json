@@ -1,0 +1,6 @@
+[
+  {"orderId": "ORD001", "customer": "张三", "amount": 150.50, "status": "已发货"},
+  {"orderId": "ORD002", "customer": "李四", "amount": 320.00, "status": "处理中"},
+  {"orderId": "ORD003", "customer": "王五", "amount": 89.90, "status": "已签收"},
+  {"orderId": "ORD004", "customer": "赵六", "amount": 520.00, "status": "待付款"}
+]

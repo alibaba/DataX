@@ -4,7 +4,6 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredStorageReaderErrorCode;
 import com.alibaba.datax.plugin.unstructuredstorage.reader.UnstructuredStorageReaderUtil;
 import com.google.common.collect.Sets;
 
@@ -118,6 +117,14 @@ public class TxtFileReader extends Reader {
 			}
 
 			if (null != columns && columns.size() != 0) {
+				String fileFormat = this.originConfig.getString(
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FILE_FORMAT,
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.DEFAULT_FILE_FORMAT);
+				boolean isJsonFormat = com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+						|| com.alibaba.datax.plugin.unstructuredstorage.reader.Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat);
+				boolean extractJsonlines = this.originConfig.getBool(
+						com.alibaba.datax.plugin.unstructuredstorage.reader.Key.EXTRACT_FROM_JSON_LINES, true);
+
 				for (Configuration eachColumnConf : columns) {
 					eachColumnConf
 							.getNecessaryValue(
@@ -127,6 +134,21 @@ public class TxtFileReader extends Reader {
 							.getInt(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.INDEX);
 					String columnValue = eachColumnConf
 							.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.VALUE);
+
+					// JSON/JSONL 格式按 jsonPath 或 value（常量列）配置
+					if (isJsonFormat) {
+						if (!extractJsonlines) {
+							continue;
+						}
+						String jsonPath = eachColumnConf.getString(
+								com.alibaba.datax.plugin.unstructuredstorage.reader.Key.JSON_PATH);
+						if (StringUtils.isBlank(jsonPath) && StringUtils.isBlank(columnValue)) {
+							throw DataXException.asDataXException(
+									TxtFileReaderErrorCode.REQUIRED_VALUE,
+									"fileFormat 为 json/jsonl 时, 每列至少需要配置 jsonPath 或 value");
+						}
+						continue;
+					}
 
 					if (null == columnIndex && null == columnValue) {
 						throw DataXException.asDataXException(
@@ -174,13 +196,8 @@ public class TxtFileReader extends Reader {
 
 			String delimiterInStr = this.originConfig
 					.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER);
-			// warn: if have, length must be one
-			if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-				throw DataXException.asDataXException(
-						UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-						String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]",
-								delimiterInStr));
-			}
+			// 允许单字符或多字符分隔符（useMultiCharDelimiter 默认 true）；空分隔符报错
+			UnstructuredStorageReaderUtil.validateDelimiterValue(this.originConfig, delimiterInStr);
 
 			UnstructuredStorageReaderUtil.validateCsvReaderConfig(this.originConfig);
 		}

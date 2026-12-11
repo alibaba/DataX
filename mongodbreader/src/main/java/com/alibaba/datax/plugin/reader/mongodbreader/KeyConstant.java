@@ -21,6 +21,16 @@ public class KeyConstant {
      */
     public static final String MONGO_ADDRESS = "address";
     /**
+     * mongodb 连接串（可选）。配置后优先于 address/userName/password/database 的拼接，
+     * 形如 mongodb://user:{{PASSWORD_kxqjyfut}}@host1:27017,host2:27017/admin?replicaSet=rs0
+     */
+    public static final String MONGO_URI = "uri";
+    /**
+     * mongodb 连接参数（可选，map），合并进连接串的查询参数并覆盖同名参数，
+     * 形如 {"readPreference": "secondaryPreferred", "readPreferenceTags": "dc:ny"}
+     */
+    public static final String MONGO_OPTION = "option";
+    /**
      * mongodb 的用户名
      */
     public static final String MONGO_USER_NAME = "userName";
@@ -78,10 +88,21 @@ public class KeyConstant {
      */
     public static final String MONGO_PRIMARY_ID = "_id";
     /**
+     * 游标超时时间（毫秒）。小于 0 表示关闭游标超时（noCursorTimeout）
+     */
+    public static final String CURSOR_TIMEOUT_MS = "cursorTimeoutInMs";
+    public static final int DEFAULT_CURSOR_TIMEOUT_MS = 1000 * 60 * 10;
+
+    /**
      * MongoDB的错误码
      */
     public static final int MONGO_UNAUTHORIZED_ERR_CODE = 13;
     public static final int MONGO_ILLEGALOP_ERR_CODE = 20;
+    /**
+     * CommandNotFound：服务端未实现 splitVector 命令（部分 MongoDB 兼容服务不支持该命令），
+     * 报 "no such cmd: splitVector"。
+     */
+    public static final int MONGO_COMMAND_NOT_FOUND_ERR_CODE = 59;
     /**
      * 判断是否为数组类型
      * @param type 数据类型
@@ -94,4 +115,25 @@ public class KeyConstant {
     public static boolean isDocumentType(String type) {
         return type.startsWith(DOCUMENT_TYPE);
     }
+
+    /**
+     * sslMode: two-way | client-authentication | no-authentication
+     */
+    public static final String SSL_MODE = "sslMode";
+    /**
+     * trustStore path
+     */
+    public static final String TRUST_STORE_PATH = "trustStorePath";
+    /**
+     * trustStore password
+     */
+    public static final String TRUST_STORE_PWD = "trustStorePwd";
+    /**
+     * keyStore path
+     */
+    public static final String KEY_STORE_PATH = "keyStorePath";
+    /**
+     * keyStore password
+     */
+    public static final String KEY_STORE_PWD = "keyStorePwd";
 }

@@ -3,6 +3,7 @@
     "parameter": {
         "username": "",
         "password": "",
+        "driverVersion": "",
         "connection": [
             {
                 "table": [],

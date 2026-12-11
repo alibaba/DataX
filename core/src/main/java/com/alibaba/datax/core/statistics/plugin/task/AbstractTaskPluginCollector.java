@@ -7,6 +7,7 @@ import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.MessageSource;
 import com.alibaba.datax.core.util.FrameworkErrorCode;
 
 import org.slf4j.Logger;
@@ -16,6 +17,10 @@ import org.slf4j.LoggerFactory;
  * Created by jingxing on 14-9-11.
  */
 public abstract class AbstractTaskPluginCollector extends TaskPluginCollector {
+
+    private static MessageSource messageSource() {
+        return MessageSource.loadResourceBundle(AbstractTaskPluginCollector.class);
+    }
     private static final Logger LOG = LoggerFactory
             .getLogger(AbstractTaskPluginCollector.class);
 
@@ -54,7 +59,7 @@ public abstract class AbstractTaskPluginCollector extends TaskPluginCollector {
                                    String errorMessage) {
 
         if (null == dirtyRecord) {
-            LOG.warn("脏数据record=null.");
+            LOG.warn(messageSource().message("jobcontainer.dirty_record_null"));
             return;
         }
 

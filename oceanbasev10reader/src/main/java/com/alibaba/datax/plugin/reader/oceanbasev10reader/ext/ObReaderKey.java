@@ -13,4 +13,7 @@ public class ObReaderKey {
 
     public final static String OB_COMPATIBILITY_MODE = "obCompatibilityMode";
 
+    // Internal slice metadata; values must never be interpolated into SQL.
+    public final static String SPLIT_PK_PARAMETERS = "__obSplitPkParameters";
+
 }

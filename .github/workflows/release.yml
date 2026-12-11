@@ -1,0 +1,434 @@
+name: Release
+
+# 发版流程：推一个版本 tag，在 GitHub 托管 runner 上构建，
+# 把产物作为 asset 上传到同名的 GitHub Release。
+#
+# tag 命名有两种，历史版本不改名：
+#   1. 历史（2023 年及更早，以及 3.0.1）：datax_vYYYYMM，tag 内不含版本号
+#        例：datax_v202309、datax_v202612
+#   2. 新风格（自下一个版本起）：v<版本>-<YYYYMMDD>
+#        例：v3.0.2-20261208
+#
+# 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 用它覆盖 -Ddatax.version
+# 构建，因此**发版不需要改任何代码**（不改 pom、不提 PR），只要打一个 tag。
+# pom 的 <datax.version> 只是本地构建的默认值，与 tag 不同时只打提示、不失败。
+# 历史风格的 tag 内没有版本号，回退使用 pom 的默认值。
+on:
+  push:
+    tags:
+      - 'datax_v*'   # 历史命名
+      - 'v[0-9]*'    # 新命名 v<版本>-<YYYYMMDD>
+  # 允许手动补发历史版本（例如给已经存在的 tag 补 asset）
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag，例如 v3.0.2-20261208 或 datax_v202612'
+        required: true
+        type: string
+      version:
+        description: '对外版本号，留空则按上面的规则从 tag / pom 推导'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  # 创建 Release / 上传 asset 需要 contents:write
+  contents: write
+
+# 分组键必须是「发布目标」，不能是 github.ref：tag 触发时 github.ref 是
+# refs/tags/<tag>，workflow_dispatch（--ref master）时是 refs/heads/master，
+# 两者会落进不同分组从而并发运行，同时对同一个 Release 执行
+# create / upload --clobber 而产生竞态。
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build and publish release assets
+    runs-on: ubuntu-latest
+    # 全量编译 87 个模块约 10 分钟，打包 + 去重约 10 分钟，留足余量
+    timeout-minutes: 90
+    steps:
+      - name: Resolve tag
+        id: meta
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            tag="${{ inputs.tag }}"
+          else
+            tag="${GITHUB_REF_NAME}"
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::没有解析到 tag"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "resolved tag=$tag"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      # 版本号必须在 checkout 之后解析：要读被构建的那个 ref 里的 pom.xml。
+      - name: Resolve version
+        id: ver
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          pom_version=$(sed -n 's|.*<datax.version>\([^<]*\)</datax.version>.*|\1|p' pom.xml | head -n 1)
+          if [ -z "$pom_version" ]; then
+            echo "::error::pom.xml 中未找到 <datax.version>"
+            exit 1
+          fi
+
+          # 新风格标签自带版本号；历史风格没有，留空后回退到 pom
+          tag_version=""
+          tag_date=""
+          if [[ "$tag" =~ ^v([0-9]+\.[0-9]+(\.[0-9]+)?)-([0-9]{8})$ ]]; then
+            tag_version="${BASH_REMATCH[1]}"
+            tag_date="${BASH_REMATCH[3]}"
+            echo "tag 为新风格：版本 $tag_version，日期 $tag_date"
+          elif [[ "$tag" =~ ^datax_v[0-9]{6}$ ]]; then
+            echo "tag 为历史风格：tag 内不含版本号，将回退使用 pom 的默认值"
+            echo "::warning::历史风格 tag 无法确定版本号，建议改用 v<版本>-<YYYYMMDD>，或用 workflow_dispatch 显式传 version"
+          else
+            echo "::error::无法识别的 tag 命名: $tag（应为 v<版本>-<YYYYMMDD> 或 datax_vYYYYMM）"
+            exit 1
+          fi
+
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then
+            version="${tag_version:-$pom_version}"
+          fi
+          if ! grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' <<< "$version"; then
+            echo "::error::版本号格式不合法: $version"
+            exit 1
+          fi
+
+          # 版本号以 tag 为准，pom 里的值只是本地构建的默认值，不参与发版，
+          # 因此发版不需要改任何代码（避免每次发版都提 PR）。
+          # 若两者不同，只提示、不失败：构建时会用 -Ddatax.version 覆盖成 tag 的版本。
+          if [ -n "$tag_version" ] && [ "$tag_version" != "$pom_version" ]; then
+            echo "::notice::pom 的 <datax.version>($pom_version) 与 tag 版本($tag_version) 不同，构建将以 tag 为准"
+          fi
+          if [ -n "${{ inputs.version }}" ] && [ -n "$tag_version" ] && [ "${{ inputs.version }}" != "$tag_version" ]; then
+            echo "::warning::手动指定的版本(${{ inputs.version }}) 与 tag 中的版本($tag_version) 不一致，将以手动指定为准"
+          fi
+
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "pom_version=$pom_version" >> "$GITHUB_OUTPUT"
+          echo "tag_version=$tag_version" >> "$GITHUB_OUTPUT"
+          echo "使用版本号=$version（tag 中为 ${tag_version:-无}，pom 中为 $pom_version）"
+
+      - name: Set up JDK 8
+        uses: actions/setup-java@v6
+        with:
+          java-version: '8'
+          distribution: 'temurin'
+          cache: maven
+          cache-dependency-path: '**/pom.xml'
+
+      # master 上 HBase/Phoenix 的集成测试需要真实集群，必须跳过测试执行。
+      # 只能用 -DskipTests（跳过执行，仍编译测试代码）：common 在
+      # process-test-classes 阶段产出 test-jar，mysqlreader/mysqlwriter/
+      # postgresqlreader/postgresqlwriter/ftpreader/ftpwriter 的 test 依赖
+      # 要解析它。-Dmaven.test.skip=true 会连测试编译和 test-jar 一起跳过，
+      # 这些模块即使不跑测试也会依赖解析失败（3.0.3 首次发版即因此失败）。
+      # 根 pom 是 <packaging>pom</packaging>，只在子模块里声明了
+      # maven-assembly-plugin，所以 `package` 不会给聚合 POM 产出 tar.gz，
+      # 必须显式再跑一次 assembly:assembly —— 这与 README / userGuid.md
+      # 里给用户的构建命令一致。
+      #
+      # 不能用 -T 1C：maven-assembly-plugin 是 2.2-beta-5 的老版本，
+      # 并行构建时会去 ls 一个还没创建完的 target 目录，随机报
+      # "Failed to retrieve numeric file attributes"。串行构建稳定。
+      - name: Build
+        run: |
+          set -euo pipefail
+          maven=./mvnw
+          # 手动补发引入 Wrapper 之前的 tag 时，沿用 runner 上的 Maven。
+          if [ ! -f "$maven" ]; then
+            echo "Tag has no Maven Wrapper; using the runner's Maven."
+            maven=mvn
+          fi
+          "$maven" -B -DskipTests \
+              -Ddatax.version="${{ steps.ver.outputs.version }}" package
+          "$maven" -B -DskipTests \
+              -Ddatax.version="${{ steps.ver.outputs.version }}" assembly:assembly
+
+      # 把每个插件 libs 下重复的 jar 收敛成一份，再用硬链接铺回原位。
+      #
+      # 原因：3875 个 jar 按内容去重后只剩 854 个（2.4 GiB -> 0.7 GiB），
+      # 重复最多的是 fastjson2（78 份）、commons-math3（75 份）等公共依赖。
+      # gzip 的匹配窗口只有 32 KiB，看不到几十 MB 之外的重复副本，
+      # 所以必须在打包前就在文件系统层面去掉重复，压缩器才有机会变小。
+      #
+      # 用硬链接而不是软链接：Windows 上解压后软链接会变成一堆打不开的
+      # 断链，硬链接在所有平台的 tar 里都表现为"内容相同的普通文件"。
+      - name: Deduplicate plugin jars with hard links
+        run: |
+          set -euo pipefail
+          cd target/datax/datax
+          mkdir -p jars
+          find . -path ./jars -prune -o -name '*.jar' -print0 \
+            | while IFS= read -r -d '' jar; do
+                base=$(basename "$jar")
+                hash=$(sha256sum "$jar" | cut -c1-16)
+                pool="jars/${hash}-${base}"
+                if [ -e "$pool" ]; then
+                  rm -f "$jar"
+                else
+                  mv "$jar" "$pool"
+                fi
+                ln "$pool" "$jar"
+              done
+          echo "去重后 jar 数: $(ls jars | wc -l)"
+          du -sh --apparent-size .
+          du -sh .
+
+      # assembly 只产出 target/datax/datax/ 目录（package.xml 已去掉 tar.gz 格式，
+      # 避免先压一遍 2.3 GiB 再被删掉重压）。发布用的 tar.gz 在这里打：
+      # 必须在去重之后，否则体积 2.23 GiB 会超过 GitHub Release 单文件 2 GiB 上限。
+      - name: Package tarball
+        run: |
+          set -euo pipefail
+          # 增量构建可能残留旧产物，先清掉
+          rm -f target/datax.tar.gz
+          # 注意工作目录：assembly 把发行目录放在 target/datax/datax，
+          # 必须在 target/datax 下归档 datax，压缩包根才是 datax/。
+          # 若在 target 下直接 `tar ... datax`，得到的是 datax/datax/... 双层嵌套，
+          # 与历史发布包结构不一致（用户按文档 cd {DATAX_HOME}/bin 会找不到目录）。
+          cd target/datax
+          # 不加 -h / --hard-dereference：那会把硬链接展开成完整副本，
+          # 包体从 0.62 GiB 涨回 2.85 GiB。
+          tar -czf ../datax.tar.gz datax
+          cd ..
+          ls -l datax.tar.gz
+          size=$(stat -c %s datax.tar.gz)
+          echo "package size: ${size} bytes"
+          # GitHub Release 单文件上限 2 GiB，超过就在这里失败而不是上传时报错
+          if [ "$size" -ge $((2 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::datax.tar.gz 超过 GitHub Release 单文件 2 GiB 上限（${size} 字节）"
+            exit 1
+          fi
+          # 回归护栏：压缩包根必须是 datax/，不能是 datax/datax/。
+          # 先把清单落到文件再检查：`tar ... | head` 会让 tar 收到 SIGPIPE，
+          # 在 `set -o pipefail` 下使整条命令返回非 0，`set -e` 会误杀脚本。
+          tar -tzf datax.tar.gz > /tmp/tar-entries.txt
+          root=$(sed -n '1p' /tmp/tar-entries.txt)
+          if [ "$root" != "datax/" ]; then
+            echo "::error::压缩包根目录应为 datax/，实际为 ${root}"
+            exit 1
+          fi
+          if grep -q '^datax/datax/' /tmp/tar-entries.txt; then
+            echo "::error::压缩包出现 datax/datax/ 双层嵌套"
+            exit 1
+          fi
+          sha256sum datax.tar.gz > datax.tar.gz.sha256
+
+      # 上传前先验证产物本身：结构、横幅版本号、能否真正跑通一个作业。
+      # 这一步就是为了拦住「包能打出来但用户用不了」的情况。
+      - name: Verify package
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf target/datax.tar.gz -C "$work"
+          if [ ! -f "$work/datax/bin/datax.py" ]; then
+            echo "::error::解包后缺少 datax/bin/datax.py"
+            exit 1
+          fi
+          if [ ! -d "$work/datax/plugin" ]; then
+            echo "::error::解包后缺少 datax/plugin 目录"
+            exit 1
+          fi
+
+          # 插件完整性：pom 里声明、且自带 assembly 描述符的模块，
+          # 必须在 package.xml 里有对应条目，否则会被静默漏掉。
+          # 历史上 iotdbreader / iotdbwriter / adbmysqlwriter / paimonwriter
+          # 就是这样漏掉的：能构建、有 plugin.json，但发行包里没有。
+          python3 - <<'PYEOF'
+          import os, re, sys
+          mods = re.findall(r'<module>([^<]+)</module>', open('pom.xml').read())
+          pkg = open('package.xml').read()
+          missing = []
+          for m in mods:
+              desc = os.path.join(m, 'src', 'main', 'assembly', 'package.xml')
+              if not os.path.isfile(desc):
+                  continue
+              if f'{m}/target/datax/' not in pkg:
+                  missing.append(m)
+          if missing:
+              print('::error::以下模块有 assembly 描述符但不在 package.xml 中，会被漏出发布包: ' + ', '.join(missing))
+              sys.exit(1)
+          print('plugin completeness: OK')
+          PYEOF
+
+          # 分发包必须随附许可证
+          for f in license.txt NOTICE; do
+            if [ ! -f "$work/datax/$f" ]; then
+              echo "::error::发行包缺少 $f"
+              exit 1
+            fi
+          done
+
+          # 版本号：用 --version 精确比对（单行输出，便于解析）
+          expect="${{ steps.ver.outputs.version }}"
+          actual="$( cd "$work/datax" && python3 bin/datax.py --version 2>/dev/null || true )"
+          echo "version: ${actual:-<空>}"
+          if [ "$actual" != "DATAX-OPENSOURCE-$expect" ]; then
+            echo "::error::版本号不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${actual:-<空>}"
+            exit 1
+          fi
+
+          # 横幅同样要一致（用户第一眼看到的就是它）
+          help_out="$( cd "$work/datax" && python3 bin/datax.py --help 2>&1 || true )"
+          banner="$( printf '%s\n' "$help_out" | grep -m1 'DATAX-OPENSOURCE' || true )"
+          echo "banner: ${banner:-<空>}"
+          if ! grep -qF "DATAX-OPENSOURCE-$expect" <<< "$banner"; then
+            echo "::error::横幅版本与发布版本不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${banner:-<空>}"
+            exit 1
+          fi
+
+          # 冒烟作业：streamreader -> streamwriter，不依赖任何外部数据源
+          run_out="$( cd "$work/datax" && python3 bin/datax.py job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -q '读写失败总数' <<< "$run_out"; then
+            echo "::error::冒烟作业没有产出统计信息"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::冒烟作业存在读写失败"
+            exit 1
+          fi
+          echo "产物校验通过"
+
+      # 轻量版 release：只带自研 jar + git 内置驱动 + core lib + mvnw + 每插件 deps-pom.xml，
+      # Maven 三方依赖运行时按插件粒度用 mvnw 拉取。设计与生成逻辑见 scripts/build-lite.py。
+      - name: Build lite package
+        run: |
+          set -euo pipefail
+          python3 scripts/build-lite.py --version "${{ steps.ver.outputs.version }}"
+          ls -l target/datax-lite.tar.gz
+          size=$(stat -c %s target/datax-lite.tar.gz)
+          if [ "$size" -ge $((2 * 1024 * 1024 * 1024)) ]; then
+            echo "::error::datax-lite.tar.gz 超过 GitHub Release 单文件 2 GiB 上限"
+            exit 1
+          fi
+
+      - name: Verify lite package
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf target/datax-lite.tar.gz -C "$work"
+          lite="$work/datax"
+          # 结构护栏：wrapper 与许可证必须随附
+          for f in bin/datax.py mvnw mvnw.cmd .mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
+            if [ ! -e "$lite/$f" ]; then
+              echo "::error::轻量包缺少 $f"
+              exit 1
+            fi
+          done
+          if [ ! -d "$lite/plugin" ]; then
+            echo "::error::轻量包缺少 plugin/"
+            exit 1
+          fi
+          # 包根必须是 datax/，与全量包一致
+          root=$(tar -tzf target/datax-lite.tar.gz | sed -n '1p')
+          if [ "$root" != "datax/" ]; then
+            echo "::error::轻量包根目录应为 datax/，实际为 ${root}"
+            exit 1
+          fi
+
+          # 冒烟1：stream→stream 零三方依赖，应完全离线跑通、不触发任何下载
+          run_out="$( cd "$lite" && python3 bin/datax.py job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包 stream 冒烟失败"
+            exit 1
+          fi
+          if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+            echo "::error::stream 插件零三方依赖，不应触发下载"
+            exit 1
+          fi
+
+          # 冒烟2：txtfilereader→streamwriter，用全新空本地仓库触发真实网络拉取，
+          # 证明「轻量包 → mvnw 按插件拉依赖 → 作业跑通」整条链路。
+          printf '1,alice\n2,bob\n3,carol\n' > "$work/input.csv"
+          cat > "$work/txt2stream.json" <<JSON
+          {
+            "job": {
+              "setting": {"speed": {"channel": 1}},
+              "content": [{
+                "reader": {
+                  "name": "txtfilereader",
+                  "parameter": {
+                    "path": ["$work/input.csv"],
+                    "encoding": "UTF-8",
+                    "column": [{"index": 0, "type": "string"}, {"index": 1, "type": "string"}],
+                    "fieldDelimiter": ","
+                  }
+                },
+                "writer": {"name": "streamwriter", "parameter": {"print": true, "encoding": "UTF-8"}}
+              }]
+            }
+          }
+          JSON
+          fetch_repo="$(mktemp -d)"
+          run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$fetch_repo" python3 bin/datax.py "$work/txt2stream.json" 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 8
+          if ! grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+            echo "::error::txtfilereader 应触发依赖下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::轻量包拉取后作业失败"
+            exit 1
+          fi
+
+          # 对账护栏：拉取后的 libs 必须与全量包逐文件名一致（BOM 保真）。
+          # 这条专治「清单与全量包解析结果漂移」——assembly 2.2-beta-5 与
+          # dependency:list 仲裁不一致，清单必须以全量包实际 libs 为准。
+          full="$(mktemp -d)"
+          tar -xzf target/datax.tar.gz -C "$full"
+          if ! diff <(ls "$lite/plugin/reader/txtfilereader/libs" | sort) \
+                    <(ls "$full/datax/plugin/reader/txtfilereader/libs" | sort); then
+            echo "::error::轻量包拉取后的 txtfilereader libs 与全量包不一致"
+            exit 1
+          fi
+          echo "轻量包校验通过（离线冒烟 + 真实拉取 + libs 对账）"
+
+      - name: Upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="${{ steps.meta.outputs.tag }}"
+          version="${{ steps.ver.outputs.version }}"
+          assets="target/datax.tar.gz target/datax.tar.gz.sha256 target/datax-lite.tar.gz target/datax-lite.tar.gz.sha256"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "release $tag 已存在，追加/覆盖 asset"
+            gh release upload "$tag" $assets --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            echo "创建 release $tag"
+            gh release create "$tag" $assets \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "DataX $version" \
+              --generate-notes
+          fi
+
+      - name: Summary
+        run: |
+          {
+            echo "## Release ${{ steps.meta.outputs.tag }}"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "|---|---|"
+            echo "| tag | \`${{ steps.meta.outputs.tag }}\` |"
+            echo "| 版本号 | \`${{ steps.ver.outputs.version }}\` |"
+            echo "| pom 中的版本 | \`${{ steps.ver.outputs.pom_version }}\` |"
+            echo "| datax.tar.gz | $(du -h target/datax.tar.gz | cut -f1) |"
+            echo "| sha256 | \`$(cut -d' ' -f1 target/datax.tar.gz.sha256)\` |"
+            echo "| datax-lite.tar.gz | $(du -h target/datax-lite.tar.gz | cut -f1) |"
+            echo "| lite sha256 | \`$(cut -d' ' -f1 target/datax-lite.tar.gz.sha256)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

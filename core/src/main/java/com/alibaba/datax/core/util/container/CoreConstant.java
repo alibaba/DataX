@@ -17,6 +17,13 @@ public class CoreConstant {
 
 	public static final String DATAX_CORE_CONTAINER_JOB_ID = "core.container.job.id";
 
+	/**
+	 * 每次 job 运行的唯一标识，仅用于在同一个 JVM 内隔离各 job 的统计数据。
+	 * 与 jobId 不同：jobId 缺省全是 0，内嵌调用多个 job 时会互相覆盖。
+	 * 由 JobContainer 生成，不影响对外可见的 jobId 语义。
+	 */
+	public static final String DATAX_CORE_CONTAINER_JOB_RUNSCOPE = "core.container.job.runScope";
+
 	public static final String DATAX_CORE_CONTAINER_TRACE_ENABLE = "core.container.trace.enable";
 
 	public static final String DATAX_CORE_CONTAINER_JOB_MODE = "core.container.job.mode";
@@ -90,6 +97,12 @@ public class CoreConstant {
 	public static final String DATAX_JOB_SETTING_SPEED_CHANNEL = "job.setting.speed.channel";
 
 	public static final String DATAX_JOB_SETTING_ERRORLIMIT = "job.setting.errorLimit";
+
+	/**
+	 * job.content 为多元素（多对 reader->writer 串行运行）时，某个 content 失败后是否继续运行后续 content。
+	 * 缺省 false：第一个失败即终止，与单 job 语义一致。
+	 */
+	public static final String DATAX_JOB_SETTING_MULTIJOB_CONTINUEONERROR = "job.setting.multiJobContinueOnError";
 
     public static final String DATAX_JOB_SETTING_ERRORLIMIT_RECORD = "job.setting.errorLimit.record";
 

@@ -179,9 +179,33 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 
 	* 默认值：无 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
+* **session**
+
+	* 描述：连接建立后依次执行的会话级SQL，JSON数组。
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+* **preSql**
+
+	* 描述：选连接阶段对候选jdbcUrl执行的前置校验SQL（数组），每条须返回单行单列且值为0，全部通过才选用该连接。
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
 * **where**
 
-	* 描述：筛选条件，MysqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
+	* 描述：筛选条件，SqlServerReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
 
           where条件可以有效地进行业务增量同步。如果该值为空，代表同步全表所有的信息。
 
@@ -208,6 +232,18 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 	* 必选：否 <br />
 
 	* 默认值：1024 <br />
+
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 SQL Server 驱动版本。SqlServerReader 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `mssql-jdbc-<版本>.jre8.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `12.10`、`9.4`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `12.10` 系列） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本系列（如 `12.10`，省略第三位小版本号），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `12.10.2`），小版本升级后无需修改作业配置；建议写到能区分候选的粒度（如 `12.10` 而非 `12`）。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
+	> 加密默认值：mssql-jdbc 10.2 起 `encrypt` 默认 `true`，未配置 TLS 证书的老服务器会握手失败。DataX 默认在 jdbcUrl 追加 `encrypt=false` 保留历史行为；若你已在 jdbcUrl 里显式写了 `encrypt`（如 `encrypt=true` 或 `encrypt=strict`），DataX 不再追加，以你的配置为准。服务器强制加密且使用自签证书时，需显式配置 `encrypt=false;trustServerCertificate=true`（或将证书导入 trustStore）。
 
 
 ### 3.3 类型转换
@@ -243,7 +279,7 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 
 主备同步问题指SqlServer使用主从灾备，备库从主库不间断通过binlog恢复数据。由于主备数据同步存在一定的时间差，特别在于某些特定情况，例如网络延迟等问题，导致备库同步恢复的数据与主库有较大差别，导致从备库同步的数据不是一份当前时间的完整镜像。
 
-针对这个问题，我们提供了preSql功能，该功能待补充。
+针对这个问题，我们提供了preSql功能，见参数说明。
 
 ### 5.2 一致性约束
 

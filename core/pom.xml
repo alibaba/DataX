@@ -23,10 +23,11 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- core 直接使用 commons-lang 2.x（原先是经 commons-beanutils/commons-configuration 传递进来的） -->
         <dependency>
-            <groupId>commons-configuration</groupId>
-            <artifactId>commons-configuration</artifactId>
-            <version>${commons-configuration-version}</version>
+            <groupId>commons-lang</groupId>
+            <artifactId>commons-lang</artifactId>
+            <version>2.6</version>
         </dependency>
         <dependency>
             <groupId>commons-cli</groupId>
@@ -34,19 +35,9 @@
             <version>${commons-cli-version}</version>
         </dependency>
         <dependency>
-            <groupId>commons-beanutils</groupId>
-            <artifactId>commons-beanutils</artifactId>
-            <version>1.9.2</version>
-        </dependency>
-        <dependency>
             <groupId>org.apache.httpcomponents</groupId>
             <artifactId>httpclient</artifactId>
             <version>4.5.13</version>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.httpcomponents</groupId>
-            <artifactId>fluent-hc</artifactId>
-            <version>4.5</version>
         </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
@@ -55,11 +46,6 @@
         <dependency>
             <groupId>ch.qos.logback</groupId>
             <artifactId>logback-classic</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.codehaus.janino</groupId>
-            <artifactId>janino</artifactId>
-            <version>2.5.16</version>
         </dependency>
 
         <dependency>
@@ -71,20 +57,19 @@
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
-            <version>1.8.5</version>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.powermock</groupId>
-            <artifactId>powermock-api-mockito</artifactId>
-            <version>1.4.10</version>
             <scope>test</scope>
         </dependency>
 
         <dependency>
-            <groupId>org.powermock</groupId>
-            <artifactId>powermock-module-junit4</artifactId>
-            <version>1.4.10</version>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- 允许对插件加载等静态工具类做 mockStatic，避免真实拉起插件 jar -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-inline</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -97,14 +82,92 @@
             <artifactId>groovy-all</artifactId>
             <version>2.1.9</version>
         </dependency>
+
+        <!--
+          启动脚本（bin/datax.py）的集成测试需要真实拉起一个 DataX 运行目录：
+          bin/conf/lib 里放本模块与依赖的 jar，plugin 下装真实的 reader/writer 插件。
+          这里只在测试期依赖插件模块，不影响 datax-core 的运行时依赖。
+        -->
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>mysqlreader</artifactId>
+            <version>${datax-project-version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- mysqlreader 驱动已改 provided（不再传递）；启动脚本集成测试需显式引入驱动以 provision ext_libs -->
+        <dependency>
+            <groupId>mysql</groupId>
+            <artifactId>mysql-connector-java</artifactId>
+            <version>${mysql.driver.version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>streamwriter</artifactId>
+            <version>${datax-project-version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>plugin-rdbms-util</artifactId>
+            <version>${datax-project-version}</version>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- JUnit 5：启动脚本相关用例用 Jupiter 写 -->
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- Stage-2 集成测试：Testcontainers（版本统一由根 pom 管理） -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>mysql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>datax-test-support</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
+        <!--
+          子模块声明 <resources> 会整体覆盖父 pom 的同名配置，所以版本号注入
+          必须在这里再声明一次（父 pom 的那份只对其他模块生效）。
+        -->
         <resources>
           <resource>
             <directory>src/main/java</directory>
+            <excludes>
+              <exclude>**/LocalStrings.properties</exclude>
+            </excludes>
             <includes>
               <include>**/*.properties</include>
+            </includes>
+          </resource>
+          <!-- 仅这一份开启过滤，把 ${datax.version} 换成实际发布版本号 -->
+          <resource>
+            <directory>src/main/java</directory>
+            <filtering>true</filtering>
+            <includes>
+              <include>**/LocalStrings.properties</include>
             </includes>
           </resource>
         </resources>

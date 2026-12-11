@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.rdbms.reader;
 
 import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.BytesColumn;
+import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
@@ -30,6 +31,7 @@ import org.slf4j.LoggerFactory;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -228,7 +230,8 @@ public class CommonRdbmsReader {
         }
 
         public void destroy(Configuration originalConfig) {
-            // do nothing
+            // task 线程退出前释放 rsExecutors，避免线程池与 worker 互相引用而无法回收
+            DBUtil.releaseRsExecutor();
         }
         
         protected Record transportOneRecord(RecordSender recordSender, ResultSet rs, 
@@ -244,6 +247,11 @@ public class CommonRdbmsReader {
 
             try {
                 for (int i = 1; i <= columnNumber; i++) {
+                    Column overrideColumn = buildColumnOverride(rs, i, metaData);
+                    if (overrideColumn != null) {
+                        record.addColumn(overrideColumn);
+                        continue;
+                    }
                     switch (metaData.getColumnType(i)) {
 
                     case Types.CHAR:
@@ -325,6 +333,11 @@ public class CommonRdbmsReader {
                         break;
 
                     default:
+                        Column customTypeColumn = buildCustomTypeColumn(rs, i, metaData);
+                        if (customTypeColumn != null) {
+                            record.addColumn(customTypeColumn);
+                            break;
+                        }
                         throw DataXException
                                 .asDataXException(
                                         DBUtilErrorCode.UNSUPPORTED_TYPE,
@@ -347,6 +360,25 @@ public class CommonRdbmsReader {
                 }
             }
             return record;
+        }
+
+        /**
+         * 供子类在进入默认类型分发之前接管任意列的读取（如 SQLite 的 DATE/TIME 列改按字符串读，
+         * 避免动态类型混存导致 getDate/getTime 解析失败）。
+         * 返回 null 表示不接管，沿用默认分发；其他数据库插件行为不变。
+         */
+        protected Column buildColumnOverride(ResultSet rs, int columnIndex,
+                                             ResultSetMetaData metaData) throws SQLException {
+            return null;
+        }
+
+        /**
+         * 供子类扩展数据库特有字段类型的读取（如 PostgreSQL 的 uuid/jsonb/数组/geometry）。
+         * 返回 null 表示未处理该类型，沿用默认的不支持类型报错逻辑，其他数据库插件行为不变。
+         */
+        protected Column buildCustomTypeColumn(ResultSet rs, int columnIndex,
+                                               ResultSetMetaData metaData) throws SQLException {
+            return null;
         }
     }
 

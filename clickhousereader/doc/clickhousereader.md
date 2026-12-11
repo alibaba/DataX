@@ -190,9 +190,17 @@ ClickhouseReader插件实现了从Clickhouse读取数据。在底层实现上，
 
 	* 默认值：无 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
 * **where**
 
-	* 描述：筛选条件，MysqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
+	* 描述：筛选条件，ClickhouseReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
 
           where条件可以有效地进行业务增量同步。
 
@@ -219,23 +227,6 @@ ClickhouseReader插件实现了从Clickhouse读取数据。在底层实现上，
 	* 必选：否 <br />
 
 	* 默认值：1024 <br />
-
-* **session**
-
-	* 描述：控制写入数据的时间格式，时区等的配置，如果表中有时间字段，配置该值以明确告知写入 clickhouse 的时间格式。通常配置的参数为：NLS_DATE_FORMAT,NLS_TIME_FORMAT。其配置的值为 json 格式，例如：
-```
-"session": [
-              "alter session set NLS_DATE_FORMAT='yyyy-mm-dd hh24:mi:ss'",
-              "alter session set NLS_TIMESTAMP_FORMAT='yyyy-mm-dd hh24:mi:ss'",
-              "alter session set NLS_TIMESTAMP_TZ_FORMAT='yyyy-mm-dd hh24:mi:ss'",
-              "alter session set TIME_ZONE='US/Pacific'"
-            ]
-```
-  `(注意&quot;是 " 的转义字符串)`。
-
-	* 必选：否 <br />
-
-	* 默认值：无 <br />
 
 
 ### 3.3 类型转换

@@ -34,12 +34,11 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 
 9. 支持kerberos认证（注意：如果用户需要进行kerberos认证，那么用户使用的Hadoop集群版本需要和hdfsreader的Hadoop版本保持一致，如果高于hdfsreader的Hadoop版本，不保证kerberos认证有效）
 
+10. 支持 HDFS HA：在 `hadoopConfig` 里配置 `dfs.nameservices` / `dfs.ha.namenodes.<ns>` / `dfs.namenode.rpc-address.<ns>.<nn>` / `dfs.client.failover.proxy.provider.<ns>`，并把 `defaultFS` 写成 `hdfs://<nameservice>`，详见下文 hadoopConfig 参数说明。
+
 我们暂时不能做到：
 
 1. 单个File支持多线程并发读取，这里涉及到单个File内部切分算法。二期考虑支持。
-2. 目前还不支持hdfs HA;
-
-
 
 ## 3 功能说明
 
@@ -130,12 +129,14 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 
 * **fileType**
 
-	* 描述：文件的类型，目前只支持用户配置为"text"、"orc"、"rc"、"seq"、"csv"。 <br />
+	* 描述：文件的类型，支持配置为"text"、"orc"、"parquet"、"rc"、"seq"、"csv"。 <br />
 
 		text表示textfile文件格式
 
 		orc表示orcfile文件格式
-		
+
+		parquet表示parquet文件格式
+
 		rc表示rcfile文件格式
 		
 		seq表示sequence file文件格式
@@ -257,12 +258,13 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 	* 描述：hadoopConfig里可以配置与Hadoop相关的一些高级参数，比如HA的配置。<br />
 
 		```json
+		"defaultFS": "hdfs://testcluster",
 		"hadoopConfig":{
-		        "dfs.nameservices": "testDfs",
-		        "dfs.ha.namenodes.testDfs": "namenode1,namenode2",
-		        "dfs.namenode.rpc-address.aliDfs.namenode1": "",
-		        "dfs.namenode.rpc-address.aliDfs.namenode2": "",
-		        "dfs.client.failover.proxy.provider.testDfs": "org.apache.hadoop.hdfs.server.namenode.ha.ConfiguredFailoverProxyProvider"
+		        "dfs.nameservices": "testcluster",
+		        "dfs.ha.namenodes.testcluster": "namenode1,namenode2",
+		        "dfs.namenode.rpc-address.testcluster.namenode1": "host1:8020",
+		        "dfs.namenode.rpc-address.testcluster.namenode2": "host2:8020",
+		        "dfs.client.failover.proxy.provider.testcluster": "org.apache.hadoop.hdfs.server.namenode.ha.ConfiguredFailoverProxyProvider"
 		}
 		```
 
@@ -289,22 +291,41 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 }
 ```
 
-所有配置项及默认值,配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
+所有配置项及默认值如下（左侧为CsvReader的属性类型，右侧为默认值）。配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
 
 ```
 boolean caseSensitive = true;
-char textQualifier = 34;
+char    textQualifier = '"';
 boolean trimWhitespace = true;
 boolean useTextQualifier = true;//是否使用csv转义字符
-char delimiter = 44;//分隔符
-char recordDelimiter = 0;
-char comment = 35;
-boolean useComments = false;
-int escapeMode = 1;
+char    delimiter = ',';//分隔符
+char    recordDelimiter = '\0';//记录分隔符，'\0'表示按行读取
+char    comment = '#';//注释符，需配合useComments=true才生效
+boolean useComments = false;//是否跳过以注释符开头的行
+int     escapeMode = 1;
 boolean safetySwitch = true;//单列长度是否限制100000字符
 boolean skipEmptyRecords = true;//是否跳过空行
 boolean captureRawRecord = true;
 ```
+
+**char 类型的项在 JSON 里要写字符本身，不能写 ASCII 码。** 上表是 CsvReader 的属性声明，
+`char comment = '#'` 表示默认注释符是 `#`；若在 JSON 里写成 `"comment": 35`，
+数值会先被转成字符串 `"35"` 再取首字符，注释符变成 `3`，配置静默失效。
+`delimiter`、`textQualifier`、`recordDelimiter` 同理：
+
+```json
+"csvReaderConfig":{
+        "useComments": true,
+        "comment": "#",
+        "delimiter": ",",
+        "textQualifier": "\"",
+        "safetySwitch": false
+}
+```
+
+上例中 `useComments` + `comment` 会跳过文件头部与尾部以 `#` 开头的注释行（如账单导出文件的说明行）。
+注意 `fieldDelimiter` 配置为多字符分隔符时走的是纯字符串切分，不经过 CsvReader，
+`csvReaderConfig` 不参与解析。
 
 ### 3.3 类型转换
 

@@ -6,7 +6,7 @@
 
 ## 1 快速介绍
 
-OracleWriter 插件实现了写入数据到 Oracle 主库的目的表的功能。在底层实现上， OracleWriter 通过 JDBC 连接远程 Oracle 数据库，并执行相应的 insert into ...  sql 语句将数据写入 Oracle，内部会分批次提交入库。
+OracleWriter 插件实现了写入数据到 Oracle 主库的目的表的功能。在底层实现上， OracleWriter 通过 JDBC 连接远程 Oracle 数据库，默认执行 insert into ... sql 语句将数据写入 Oracle，内部会分批次提交入库；配置 `writeMode: "merge"` 后改用原生 `MERGE INTO` 实现冲突更新（upsert）。
 
 OracleWriter 面向ETL开发工程师，他们使用 OracleWriter 从数仓导入数据到 Oracle。同时 OracleWriter 亦可以作为数据迁移工具为DBA等用户提供服务。
 
@@ -16,13 +16,23 @@ OracleWriter 面向ETL开发工程师，他们使用 OracleWriter 从数仓导�
 OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你配置生成相应的SQL语句
 
 
-* `insert into...`(当主键/唯一性索引冲突时会写不进去冲突的行)
+* `insert into...`(默认。当主键/唯一性索引冲突时会写不进去冲突的行)
+
+* `merge`（`writeMode: "merge"`）：执行原生 MERGE INTO，匹配列命中时更新、未命中时插入：
+
+```sql
+MERGE INTO 目标表 t
+USING (SELECT ? AS v1, ? AS v2, ? AS v3 FROM dual) s
+ON (t.id = s.v1)
+WHEN MATCHED THEN UPDATE SET t.name = s.v2, t.score = s.v3
+WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3)
+```
 
 <br />
 
     注意：
     1. 目的表所在数据库必须是主库才能写入数据；整个任务至少需具备 insert into...的权限，是否需要其他权限，取决于你任务配置中在 preSql 和 postSql 中指定的语句。
-    2.OracleWriter和MysqlWriter不同，不支持配置writeMode参数。
+    2.OracleWriter和MysqlWriter不同，不支持 MySQL 风格的 replace / update(ON DUPLICATE KEY UPDATE) 写入模式；writeMode 仅支持 insert(默认) 与 merge。
 
 
 ## 3 功能说明
@@ -98,6 +108,52 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 ```
 
+以 `merge` 模式写入：匹配列命中时更新，未命中时插入（适合幂等重跑/增量覆盖场景）：
+
+```json
+{
+    "job": {
+        "setting": {
+            "speed": {
+                "channel": 1
+            }
+        },
+        "content": [
+            {
+                "reader": {
+                    "name": "streamreader",
+                    "parameter": {
+                        "column": [
+                            {"value": 1, "type": "long"},
+                            {"value": "DataX", "type": "string"}
+                        ],
+                        "sliceRecordCount": 10
+                    }
+                },
+                "writer": {
+                    "name": "oraclewriter",
+                    "parameter": {
+                        "username": "root",
+                        "password": "root",
+                        "column": ["id", "name"],
+                        "writeMode": "merge",
+                        "uniqueIndexColumn": ["id"],
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:oracle:thin:@[HOST_NAME]:PORT:[DATABASE_NAME]",
+                                "table": ["test"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+上例中目标表 `test` 需在 `id` 上有主键或唯一约束；命中时更新 `name`，未命中时插入。只希望更新部分列时可加 `"updateColumn": ["name"]`。
+
 
 ### 3.2 参数说明
 
@@ -141,7 +197,7 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 * **column**
 
-  * 描述：目的表需要写入数据的字段,字段之间用英文逗号分隔。例如: "column": ["id","name","age"]。如果要依次写入全部列，使用*表示, 例如: "column": ["*"]
+  * 描述：目的表需要写入数据的字段,字段之间用英文逗号分隔。例如: "column": ["id","name","age"]。如果要依次写入全部列，使用 `*` 表示, 例如: "column": ["*"]
 
     		**column配置项必须指定，不能留空！**
 
@@ -152,6 +208,30 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
   * 必选：是 <br />
 
   * 默认值：否 <br />
+
+* **writeMode**
+
+  * 描述：写入模式。`insert`：默认值，执行 `INSERT INTO ...`，与历史行为一致；`merge`：执行原生 `MERGE INTO ... WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED THEN INSERT ...`，匹配列命中时更新、未命中时插入，必须同时配置 `uniqueIndexColumn`。不支持 MySQL 风格的 `replace`/`update`。
+
+  * 必选：否 <br />
+
+  * 默认值：insert <br />
+
+* **uniqueIndexColumn**
+
+  * 描述：`writeMode` 为 `merge` 时的匹配列，即 `MERGE INTO ... ON (t.col = s.col ...)` 中的列，例如 `"uniqueIndexColumn": ["id"]`。应为目标表上主键或唯一约束所包含的列，且必须出现在 `column` 配置中；目标表没有对应约束时无法保证匹配唯一，命中多行会报 ORA-30926，请自行保证目标表约束与配置一致。
+
+  * 必选：`writeMode` 为 `merge` 时必填 <br />
+
+  * 默认值：无 <br />
+
+* **updateColumn**
+
+  * 描述：`writeMode` 为 `merge` 且匹配命中时更新的列，生成 `UPDATE SET t.col = s.col`。必须是 `column` 配置中的列。未配置时默认更新全部非匹配列（即 `column` 中除 `uniqueIndexColumn` 以外的列）。匹配列不允许更新（Oracle 限制 ORA-38104），即使显式配置了也会被自动剔除并告警；剔除后没有可更新列时，命中已有行保持原值。
+
+  * 必选：否 <br />
+
+  * 默认值：更新全部非匹配列 <br />
 
 * **preSql**
 
@@ -175,7 +255,7 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 	* 必选：否 <br />
 
-	* 默认值：1024 <br />
+	* 默认值：2048 <br />
 
 * **session**
 
@@ -192,6 +272,33 @@ OracleWriter 通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 	* 必选：否 <br />
 
 	* 默认值：无 <br />
+
+* **writeRetryTimes**
+
+	* 描述：批量写入遇到**可恢复的连接异常**（如连接被断开、读超时 `Connection timed out`）时，关闭失效连接、重新建连并对当前批次整批重试的次数。用于应对写入过程中网络抖动/连接被服务端断开导致的失败。默认 `3`（开启）；设为 `0` 可关闭，回退到旧版本行为（回滚后逐条写入）。<br />
+	  说明：① 仅在**尚未发起 commit** 时整批重试（此时旧连接上的事务未提交，关闭连接后由服务端回滚），因此不会造成部分提交或重复写入；若异常发生在 commit 阶段、事务结局未知，为避免重复写入会直接失败。② 数据类错误（如唯一约束冲突）不属于可恢复连接异常，不触发重连，仍走原有逐条写入回退。③ 重连后会按 `session` 配置重新初始化会话。④ 重试次数耗尽仍失败时任务报错，不会静默丢数据。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：3 <br />
+
+* **writeRetryIntervalMs**
+
+	* 描述：`writeRetryTimes` 开启后，每次重连重试前的基础等待间隔（毫秒），按指数退避递增（1×、2×、4×…），单次封顶 60000。设为 `0` 表示不等待。仅在 `writeRetryTimes > 0` 时生效。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：1000 <br />
+
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 Oracle 驱动版本。OracleWriter 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `ojdbc<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `19`（ojdbc8，19c LTS，默认，适用 11.2.0.4+）、`21`（ojdbc8，21c，适用 12.1.0.2+）、`23`（ojdbc8，23ai，适用 19c+）、`11.2`（ojdbc6，适用 11.2.0.3 及更早古老库）。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `19` 系列） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本号（如 `19`、`21`、`23`），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `19`→`19.33.0.0`），小版本升级后无需修改作业配置。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。注意：ojdbc7、ojdbc14 不在 Maven Central，需用户自行获取后按上述方式补充；DataX 运行于 JDK8，ojdbc8 的 19/21/23 系列均支持 JDK8（ojdbc10/ojdbc11 需更高 JDK）。各系列服务器下限：19c 驱动适用 11.2.0.4+，21c 适用 12.1.0.2+，23ai 适用 19c+；更古老的库（10g/11.2.0.3）用 `11.2`（ojdbc6）。
 
 ### 3.3 类型转换
 

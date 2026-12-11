@@ -246,8 +246,9 @@ public class OssReader extends Reader {
                         .indexOf('*') : object.indexOf('?');
 
                 if (firstMetaChar != -1) {
+                    // OSS 对象键固定用 '/' 分隔，不能用平台相关的 DIR_SEPARATOR
                     int lastDirSeparator = object.lastIndexOf(
-                            IOUtils.DIR_SEPARATOR, firstMetaChar);
+                            IOUtils.DIR_SEPARATOR_UNIX, firstMetaChar);
                     String parentDir = object
                             .substring(0, lastDirSeparator + 1);
                     List<Pair<String, Long>> allRemoteObjectSizePairs = getAllRemoteObjectsKeyAndSizeInDir(parentDir);

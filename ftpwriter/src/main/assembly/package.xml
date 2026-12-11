@@ -23,6 +23,17 @@
 			</includes>
 			<outputDirectory>plugin/writer/ftpwriter</outputDirectory>
 		</fileSet>
+		<!-- 多版本 jsch：由 maven-dependency-plugin 构建期拉取到 target/ext_libs，
+		     文件名以 .candidate 结尾（避开 JarLoader 对 .jar 的全量扫描），
+		     运行时由 DriverLoader 按 driverVersion 选用。
+		     含默认版本子目录（jsch + BouncyCastle），故递归包含。 -->
+		<fileSet>
+			<directory>target/ext_libs</directory>
+			<includes>
+				<include>**/*.candidate</include>
+			</includes>
+			<outputDirectory>plugin/writer/ftpwriter/ext_libs</outputDirectory>
+		</fileSet>
 	</fileSets>
 
 	<dependencySets>

@@ -21,16 +21,19 @@
             <groupId>com.alibaba.datax</groupId>
             <artifactId>datax-example-core</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>com.alibaba.datax</groupId>
             <artifactId>streamreader</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>com.alibaba.datax</groupId>
             <artifactId>streamwriter</artifactId>
             <version>0.0.1-SNAPSHOT</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 

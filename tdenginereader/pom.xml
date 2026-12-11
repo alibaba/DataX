@@ -21,6 +21,7 @@
             <groupId>com.alibaba.datax</groupId>
             <artifactId>datax-common</artifactId>
             <version>${datax-project-version}</version>
+            <scope>provided</scope>
             <exclusions>
                 <exclusion>
                     <artifactId>slf4j-log4j12</artifactId>
@@ -57,8 +58,20 @@
 
         <dependency>
             <groupId>com.alibaba.datax</groupId>
-            <artifactId>datax-core</artifactId>
-            <version>0.0.1-SNAPSHOT</version>
+            <artifactId>datax-common</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <!-- Stage-2 集成测试：Testcontainers（版本统一由根 pom 管理） -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- 添加 dm8 jdbc jar 包依赖-->
@@ -101,21 +114,7 @@
                 </executions>
             </plugin>
 
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-surefire-plugin</artifactId>
-                <version>2.12.4</version>
-                <configuration>
-                    <!-- 包含哪些测试用例 -->
-                    <includes>
-                        <include>**/*Test.java</include>
-                    </includes>
-                    <!-- 不包含哪些测试用例 -->
-                    <excludes>
-                    </excludes>
-                    <testFailureIgnore>true</testFailureIgnore>
-                </configuration>
-            </plugin>
+            <!-- surefire 版本与 JUnit Platform 配置统一继承根 pom（3.2.5） -->
 
         </plugins>
     </build>

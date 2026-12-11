@@ -57,9 +57,11 @@ public class OssWriter extends Writer {
             }
         }
 
-        int lastDirSeparator = eachPath.lastIndexOf(IOUtils.DIR_SEPARATOR) + 1;
+        // OSS 对象键固定用 '/' 分隔，与运行平台的本地文件分隔符无关。
+        // 用 IOUtils.DIR_SEPARATOR 会在 Windows（'\\'）上切错位置。
+        int lastDirSeparator = eachPath.lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX) + 1;
         if (endMark < eachPath.length()) {
-            lastDirSeparator = eachPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR) + 1;
+            lastDirSeparator = eachPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX) + 1;
         }
         return lastDirSeparator;
     }
@@ -524,22 +526,11 @@ public class OssWriter extends Writer {
          */
         private List<Configuration> doSplitForWriteMultiObject(int mandatoryNumber) {
             List<Configuration> writerSplitConfigs = new ArrayList<Configuration>();
-            String bucket = this.writerSliceConfig.getString(Key.BUCKET);
             String object = this.writerSliceConfig.getString(Key.OBJECT);
+            // 对象名由 object + 随机 UUID 后缀组成，与已有对象撞名的概率可忽略，无需全桶 listObjects：
+            // 全桶 list 既要求整个桶的 ListObjects 权限、大桶上又慢又贵，且默认单页只返回 100 条，本就查不全。
+            // 这里只保留本次作业内生成名的去重。see: https://github.com/alibaba/DataX/issues/1629
             Set<String> allObjects = new HashSet<String>();
-            try {
-                List<OSSObjectSummary> ossObjectlisting = this.ossClient
-                        .listObjects(bucket).getObjectSummaries();
-                for (OSSObjectSummary objectSummary : ossObjectlisting) {
-                    allObjects.add(objectSummary.getKey());
-                }
-            } catch (OSSException e) {
-                throw DataXException.asDataXException(
-                        OssWriterErrorCode.OSS_COMM_ERROR, e.getMessage(), e);
-            } catch (ClientException e) {
-                throw DataXException.asDataXException(
-                        OssWriterErrorCode.OSS_COMM_ERROR, e.getMessage(), e);
-            }
 
             String objectSuffix;
             for (int i = 0; i < mandatoryNumber; i++) {

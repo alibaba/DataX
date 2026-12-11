@@ -120,7 +120,7 @@ public final class WriterUtil {
         // && writeMode.trim().toLowerCase().startsWith("replace")
         String writeDataSqlTemplate;
         if (forceUseUpdate ||
-                ((dataBaseType == DataBaseType.MySql || dataBaseType == DataBaseType.Tddl) && writeMode.trim().toLowerCase().startsWith("update"))
+                ((dataBaseType == DataBaseType.MySql || dataBaseType == DataBaseType.MariaDB || dataBaseType == DataBaseType.Tddl) && writeMode.trim().toLowerCase().startsWith("update"))
                 ) {
             //update只在mysql下使用
 
@@ -135,6 +135,10 @@ public final class WriterUtil {
             //这里是保护,如果其他错误的使用了update,需要更换为replace
             if (writeMode.trim().toLowerCase().startsWith("update")) {
                 writeMode = "replace";
+            }
+            // DuckDB 不支持 REPLACE INTO 语法，等价写法是 INSERT OR REPLACE INTO（需目标表有 PK/UNIQUE 约束）
+            if (dataBaseType == DataBaseType.DuckDB && writeMode.trim().toLowerCase().startsWith("replace")) {
+                writeMode = "INSERT OR REPLACE";
             }
             writeDataSqlTemplate = new StringBuilder().append(writeMode)
                     .append(" INTO %s (").append(StringUtils.join(columnHolders, ","))

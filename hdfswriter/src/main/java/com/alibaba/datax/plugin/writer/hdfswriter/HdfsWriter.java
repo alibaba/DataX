@@ -116,14 +116,14 @@ public class HdfsWriter extends Writer {
                     }
                 }
             }else if(fileType.equalsIgnoreCase("ORC")){
-                Set<String> orcSupportedCompress = Sets.newHashSet("NONE", "SNAPPY");
-                if(null == compress){
-                    this.writerSliceConfig.set(Key.COMPRESS, "NONE");
-                }else {
+                Set<String> orcSupportedCompress = Sets.newHashSet("NONE", "SNAPPY", "ZLIB");
+                // 未配置时保持 compress 为空，不能补写为 NONE：
+                // NONE 表示显式不压缩，而未配置时写入端沿用 Hive 默认压缩（ZLIB），两者行为不同。
+                if(null != compress){
                     compress = compress.toUpperCase().trim();
                     if(!orcSupportedCompress.contains(compress)){
                         throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
-                                String.format("目前ORC FILE仅支持SNAPPY压缩, 不支持您配置的 compress 模式 : [%s]",
+                                String.format("目前ORC FILE仅支持NONE、SNAPPY、ZLIB压缩, 不支持您配置的 compress 模式 : [%s]",
                                         compress));
                     }
                 }
@@ -271,21 +271,9 @@ public class HdfsWriter extends Writer {
         }
 
         private String buildFilePath() {
-            boolean isEndWithSeparator = false;
-            switch (IOUtils.DIR_SEPARATOR) {
-                case IOUtils.DIR_SEPARATOR_UNIX:
-                    isEndWithSeparator = this.path.endsWith(String
-                            .valueOf(IOUtils.DIR_SEPARATOR));
-                    break;
-                case IOUtils.DIR_SEPARATOR_WINDOWS:
-                    isEndWithSeparator = this.path.endsWith(String
-                            .valueOf(IOUtils.DIR_SEPARATOR_WINDOWS));
-                    break;
-                default:
-                    break;
-            }
+            boolean isEndWithSeparator = this.path.endsWith(String.valueOf(IOUtils.DIR_SEPARATOR_UNIX));
             if (!isEndWithSeparator) {
-                this.path = this.path + IOUtils.DIR_SEPARATOR;
+                this.path = this.path + IOUtils.DIR_SEPARATOR_UNIX;
             }
             return this.path;
         }
@@ -297,38 +285,22 @@ public class HdfsWriter extends Writer {
          */
         private String buildTmpFilePath(String userPath) {
             String tmpFilePath;
-            boolean isEndWithSeparator = false;
-            switch (IOUtils.DIR_SEPARATOR) {
-                case IOUtils.DIR_SEPARATOR_UNIX:
-                    isEndWithSeparator = userPath.endsWith(String
-                            .valueOf(IOUtils.DIR_SEPARATOR));
-                    break;
-                case IOUtils.DIR_SEPARATOR_WINDOWS:
-                    isEndWithSeparator = userPath.endsWith(String
-                            .valueOf(IOUtils.DIR_SEPARATOR_WINDOWS));
-                    break;
-                default:
-                    break;
-            }
+            boolean isEndWithSeparator = userPath.endsWith(String.valueOf(IOUtils.DIR_SEPARATOR_UNIX));
             String tmpSuffix;
-            tmpSuffix = UUID.randomUUID().toString().replace('-', '_');
-            if (!isEndWithSeparator) {
-                tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR);
-            }else if("/".equals(userPath)){
-                tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR);
-            }else{
-                tmpFilePath = String.format("%s__%s%s", userPath.substring(0,userPath.length()-1), tmpSuffix, IOUtils.DIR_SEPARATOR);
-            }
-            while(hdfsHelper.isPathexists(tmpFilePath)){
-                tmpSuffix = UUID.randomUUID().toString().replace('-', '_');
-                if (!isEndWithSeparator) {
-                    tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR);
-                }else if("/".equals(userPath)){
-                    tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR);
-                }else{
-                    tmpFilePath = String.format("%s__%s%s", userPath.substring(0,userPath.length()-1), tmpSuffix, IOUtils.DIR_SEPARATOR);
+            do {
+                // 临时目录名后缀必须是 32 位小写 hex（uuid 去掉 '-'），与
+                // HdfsHelper.isTmpDirName 的防误删校验保持一致。若写成
+                // replace('-', '_') 会得到 36 位且含 '_' 的后缀，校验必然拒绝，
+                // 导致临时目录删不掉而残留（issue #2473）。不要改回 '_' 替换。
+                tmpSuffix = UUID.randomUUID().toString().replace("-", "");
+                if (!isEndWithSeparator || String.valueOf(IOUtils.DIR_SEPARATOR_UNIX).equals(userPath)) {
+                    tmpFilePath = String.format("%s__%s%s", userPath, tmpSuffix, IOUtils.DIR_SEPARATOR_UNIX);
+                } else {
+                    tmpFilePath = String.format("%s__%s%s", userPath.substring(0,userPath.length()-1), tmpSuffix,
+                            IOUtils.DIR_SEPARATOR_UNIX);
                 }
-            }
+            } while(hdfsHelper.isPathexists(tmpFilePath));
+
             return tmpFilePath;
         }
         public void unitizeParquetConfig(Configuration writerSliceConfig) {
@@ -397,7 +369,7 @@ public class HdfsWriter extends Writer {
 
             this.defaultFS = this.writerSliceConfig.getString(Key.DEFAULT_FS);
             this.fileType = this.writerSliceConfig.getString(Key.FILE_TYPE);
-            //得当的已经是绝对路径，eg：hdfs://10.101.204.12:9000/user/hive/warehouse/writer.db/text/test.textfile
+            //得当的已经是绝对路径，eg：hdfs://host.example.com:9000/user/hive/warehouse/writer.db/text/test.textfile
             this.fileName = this.writerSliceConfig.getString(Key.FILE_NAME);
 
             hdfsHelper = new HdfsHelper();

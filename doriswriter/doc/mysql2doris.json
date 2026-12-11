@@ -8,7 +8,7 @@
                         "column": ["k1", "k2", "k3"],
                         "connection": [
                             {
-                                "jdbcUrl": ["jdbc:mysql://192.168.10.10:3306/db1"],
+                                "jdbcUrl": ["jdbc:mysql://host.example.com:3306/db1"],
                                 "table": ["t1"]
                             }
                         ],
@@ -20,7 +20,7 @@
                 "writer": {
                     "name": "doriswriter",
                     "parameter": {
-                        "loadUrl": ["192.168.1.1:8030"],
+                        "loadUrl": ["host.example.com:8030"],
                         "loadProps": {},
                         "database": "db1",
                         "column": ["k1", "k2", "k3"],
@@ -30,7 +30,7 @@
                         "preSql": [],
                         "connection": [
                             {
-                            "jdbcUrl":"jdbc:mysql://192.168.1.1:9030/",
+                            "jdbcUrl":"jdbc:mysql://host.example.com:9030/",
                             "table":["xxx"],
                             "selectedDatabase":"xxxx"
                             }

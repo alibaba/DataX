@@ -4,6 +4,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.common.util.RetryUtil;
 import com.alibaba.datax.plugin.unstructuredstorage.writer.UnstructuredStorageWriterUtil;
 import com.alibaba.datax.plugin.writer.ftpwriter.util.Constant;
@@ -18,7 +19,9 @@ import org.slf4j.LoggerFactory;
 
 import java.io.OutputStream;
 import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 
@@ -34,6 +37,8 @@ public class FtpWriter extends Writer {
         private int port;
         private String username;
         private String password;
+        private String privateKey;
+        private String keyPassword;
         private int timeout;
 
         private IFtpHelper ftpHelper = null;
@@ -41,6 +46,7 @@ public class FtpWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = this.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "ftp", "writer");
             this.validateParameter();
             UnstructuredStorageWriterUtil
                     .validateParameter(this.writerSliceConfig);
@@ -48,8 +54,11 @@ public class FtpWriter extends Writer {
                 RetryUtil.executeWithRetry(new Callable<Void>() {
                     @Override
                     public Void call() throws Exception {
+                        Map<String, Object> extendParams = new HashMap<String, Object>();
+			extendParams.put(Key.PRIVATEKEY, privateKey);
+			extendParams.put(Key.KEYPASSWORD, keyPassword);
                         ftpHelper.loginFtpServer(host, username, password,
-                                port, timeout);
+                                port, timeout, extendParams);
                         return null;
                     }
                 }, 3, 4000, true);
@@ -81,13 +90,33 @@ public class FtpWriter extends Writer {
                     FtpWriterErrorCode.REQUIRED_VALUE);
             this.username = this.writerSliceConfig.getNecessaryValue(
                     Key.USERNAME, FtpWriterErrorCode.REQUIRED_VALUE);
-            this.password = this.writerSliceConfig.getNecessaryValue(
-                    Key.PASSWORD, FtpWriterErrorCode.REQUIRED_VALUE);
+            this.password = this.writerSliceConfig.getString(Key.PASSWORD);
+            this.privateKey = this.writerSliceConfig.getString(Key.PRIVATEKEY);
+            this.keyPassword = this.writerSliceConfig.getString(Key.KEYPASSWORD);
+            if (StringUtils.isBlank(this.password) && StringUtils.isBlank(this.privateKey)) {
+                throw DataXException.asDataXException(
+                        FtpWriterErrorCode.REQUIRED_VALUE, "密码和私钥路径至少需配置一项");
+            }
             this.timeout = this.writerSliceConfig.getInt(Key.TIMEOUT,
                     Constant.DEFAULT_TIMEOUT);
 
             this.protocol = this.writerSliceConfig.getNecessaryValue(
                     Key.PROTOCOL, FtpWriterErrorCode.REQUIRED_VALUE);
+            // privateKey/keyPassword 仅在 sftp 协议下生效: ftp 协议走 FTPClient.login, 无法使用私钥认证
+            if ("ftp".equalsIgnoreCase(this.protocol) && StringUtils.isNotBlank(this.privateKey)) {
+                if (StringUtils.isBlank(this.password)) {
+                    throw DataXException.asDataXException(
+                            FtpWriterErrorCode.ILLEGAL_VALUE,
+                            "ftp 协议不支持 privateKey 私钥认证, 请配置 password, 或改用 sftp 协议");
+                }
+                LOG.warn("ftp 协议不支持 privateKey 私钥认证, 已忽略 privateKey/keyPassword 配置, 本次使用 password 认证");
+                this.privateKey = null;
+                this.keyPassword = null;
+            }
+            if (StringUtils.isNotBlank(this.keyPassword) && StringUtils.isBlank(this.privateKey)) {
+                LOG.warn("配置了 keyPassword 但未配置 privateKey, keyPassword 已忽略");
+                this.keyPassword = null;
+            }
             if ("sftp".equalsIgnoreCase(this.protocol)) {
                 this.port = this.writerSliceConfig.getInt(Key.PORT,
                         Constant.DEFAULT_SFTP_PORT);
@@ -208,6 +237,8 @@ public class FtpWriter extends Writer {
         private int port;
         private String username;
         private String password;
+        private String privateKey;
+        private String keyPassword;
         private int timeout;
 
         private IFtpHelper ftpHelper = null;
@@ -215,6 +246,7 @@ public class FtpWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = this.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "ftp", "writer");
             this.path = this.writerSliceConfig.getString(Key.PATH);
             this.fileName = this.writerSliceConfig
                     .getString(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_NAME);
@@ -225,6 +257,8 @@ public class FtpWriter extends Writer {
             this.port = this.writerSliceConfig.getInt(Key.PORT);
             this.username = this.writerSliceConfig.getString(Key.USERNAME);
             this.password = this.writerSliceConfig.getString(Key.PASSWORD);
+            this.privateKey = this.writerSliceConfig.getString(Key.PRIVATEKEY);
+            this.keyPassword = this.writerSliceConfig.getString(Key.KEYPASSWORD);
             this.timeout = this.writerSliceConfig.getInt(Key.TIMEOUT,
                     Constant.DEFAULT_TIMEOUT);
             this.protocol = this.writerSliceConfig.getString(Key.PROTOCOL);
@@ -238,8 +272,11 @@ public class FtpWriter extends Writer {
                 RetryUtil.executeWithRetry(new Callable<Void>() {
                     @Override
                     public Void call() throws Exception {
+                        Map<String, Object> extendParams = new HashMap<String, Object>();
+			extendParams.put(Key.PRIVATEKEY, privateKey);
+			extendParams.put(Key.KEYPASSWORD, keyPassword);
                         ftpHelper.loginFtpServer(host, username, password,
-                                port, timeout);
+                                port, timeout, extendParams);
                         return null;
                     }
                 }, 3, 4000, true);

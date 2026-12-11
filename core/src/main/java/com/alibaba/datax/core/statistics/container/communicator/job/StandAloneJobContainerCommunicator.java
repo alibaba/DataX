@@ -20,9 +20,10 @@ public class StandAloneJobContainerCommunicator extends AbstractContainerCommuni
 
     public StandAloneJobContainerCommunicator(Configuration configuration) {
         super(configuration);
+        String runScope = configuration.getString(CoreConstant.DATAX_CORE_CONTAINER_JOB_RUNSCOPE);
         super.setCollector(new ProcessInnerCollector(configuration.getLong(
-                CoreConstant.DATAX_CORE_CONTAINER_JOB_ID)));
-        super.setReporter(new ProcessInnerReporter());
+                CoreConstant.DATAX_CORE_CONTAINER_JOB_ID), runScope));
+        super.setReporter(new ProcessInnerReporter(runScope));
     }
 
     @Override

@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.net.UnknownHostException;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 import org.apache.commons.io.IOUtils;
@@ -28,7 +29,7 @@ public class StandardFtpHelperImpl implements IFtpHelper {
 
     @Override
     public void loginFtpServer(String host, String username, String password,
-            int port, int timeout) {
+            int port, int timeout, Map<String, Object> extendParams) {
         this.ftpClient = new FTPClient();
         try {
             this.ftpClient.setControlEncoding("UTF-8");
@@ -181,9 +182,10 @@ public class StandardFtpHelperImpl implements IFtpHelper {
     public OutputStream getOutputStream(String filePath) {
         try {
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR));
-            this.ftpClient.changeWorkingDirectory(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.ftpClient.changeWorkingDirectory(parentDir);
+            }
             this.printWorkingDirectory();
             OutputStream writeOutputStream = this.ftpClient
                     .appendFileStream(filePath);
@@ -211,9 +213,10 @@ public class StandardFtpHelperImpl implements IFtpHelper {
         try {
             this.completePendingCommand();
             this.printWorkingDirectory();
-            String parentDir = filePath.substring(0,
-                    StringUtils.lastIndexOf(filePath, IOUtils.DIR_SEPARATOR));
-            this.ftpClient.changeWorkingDirectory(parentDir);
+            String parentDir = FtpPathUtil.getParentDir(filePath);
+            if (parentDir != null) {
+                this.ftpClient.changeWorkingDirectory(parentDir);
+            }
             this.printWorkingDirectory();
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream(22);
             this.ftpClient.retrieveFile(filePath, outputStream);

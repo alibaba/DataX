@@ -17,12 +17,13 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 
 * `insert into...`(当主键/唯一性索引冲突时会写不进去冲突的行)
+* `insert into ... on conflict ... do update/do nothing`(配置 `writeMode: upsert` 时，主键/唯一性索引冲突的行按配置更新或忽略，需要 PostgreSQL 9.5 及以上)
 
 <br />
 
     注意：
     1. 目的表所在数据库必须是主库才能写入数据；整个任务至少需具备 insert into...的权限，是否需要其他权限，取决于你任务配置中在 preSql 和 postSql 中指定的语句。
-    2. PostgresqlWriter和MysqlWriter不同，不支持配置writeMode参数。
+    2. PostgresqlWriter和MysqlWriter不同，writeMode 仅支持 insert(默认) 与 upsert，不支持 replace/update。
 
 
 ## 3 功能说明
@@ -172,9 +173,125 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 	* 必选：否 <br />
 
-	* 默认值：1024 <br />
+	* 默认值：2048 <br />
 
-### 3.3 类型转换
+* **writeRetryTimes**
+
+	* 描述：批量写入遇到**可恢复的连接异常**（如连接被断开、读超时）时，关闭失效连接、重新建连并对当前批次整批重试的次数。默认 `3`（开启）；设为 `0` 关闭，回退到旧版本行为（回滚后逐条写入）。仅在尚未发起 commit 时整批重试（事务未提交，关闭连接后由服务端回滚），不会造成部分提交或重复写入；commit 阶段异常、事务结局未知时为避免重复写入会直接失败。数据类错误（如唯一约束冲突）不触发重连，仍走原有逐条写入回退；重试耗尽仍失败时任务报错，不会静默丢数据。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：3 <br />
+
+* **writeRetryIntervalMs**
+
+	* 描述：`writeRetryTimes` 开启后，每次重连重试前的基础等待间隔（毫秒），按重试次数指数递增（1×、2×、4×…），单次封顶 60000。设为 `0` 表示不等待。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：1000 <br />
+
+* **writeMode**
+
+	* 描述：写入模式。可选值：
+		* `insert`：默认值，执行 `insert into`，主键/唯一性索引冲突的行无法写入（作为脏数据处理），与历史版本行为一致。
+		* `upsert`：执行 `insert into ... on conflict ...`，冲突行按 `conflictMode` 更新或忽略。需要 PostgreSQL 9.5 及以上版本，低于 9.5 时任务初始化阶段直接报错。必须同时配置 `uniqueIndexColumn`。
+
+	  不支持 `replace`/`update` 等其它取值，配置后任务报错。
+
+	* 必选：否 <br />
+
+	* 默认值：insert <br />
+
+* **uniqueIndexColumn**
+
+	* 描述：`writeMode: upsert` 时的冲突目标列，即 `ON CONFLICT (col1, col2, ...)` 中的列。必须是目标表上主键或唯一约束所包含的列，且必须出现在 `column` 配置中，否则 PostgreSQL 会报 `there is no unique or exclusion constraint matching the ON CONFLICT specification`。配置多张目标表时，每张表都需要存在对应的约束。示例：`"uniqueIndexColumn": ["id"]` <br />
+
+	* 必选：writeMode 为 upsert 时必选 <br />
+
+	* 默认值：无 <br />
+
+* **updateColumns**
+
+	* 描述：`writeMode: upsert` 且冲突时更新（`conflictMode: replace`，默认）时，指定冲突行需要更新的列，生成 `DO UPDATE SET col=excluded.col`。必须是 `column` 配置中的列。示例：`"updateColumns": ["name", "age"]` <br />
+
+	* 必选：否 <br />
+
+	* 默认值：更新全部非冲突列（即 `column` 中除 `uniqueIndexColumn` 以外的列） <br />
+
+* **conflictMode**
+
+	* 描述：`writeMode: upsert` 时的冲突处理策略。可选值：
+		* `replace`：默认值，冲突时更新，生成 `ON CONFLICT (uniqueIndexColumn) DO UPDATE SET ...`。
+		* `ignore`：冲突时忽略，生成 `ON CONFLICT (uniqueIndexColumn) DO NOTHING`，冲突行保留目的表原值。
+
+	* 必选：否 <br />
+
+	* 默认值：replace <br />
+
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 PostgreSQL 驱动版本。PostgresqlWriter 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `postgresql-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `42.3`、`42.7`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `42.7` 系列） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本系列（如 `42.7`，省略第三位小版本号），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `42.7.15`），小版本升级后无需修改作业配置；建议写到能区分候选的粒度（如 `42.7` 而非 `42`）。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
+### 3.3 upsert 配置样例
+
+目的表存在主键/唯一约束时，可用 `writeMode: upsert` 实现"存在则更新、不存在则插入"：
+
+```json
+{
+    "job": {
+        "setting": { "speed": { "channel": 1 } },
+        "content": [
+            {
+                "reader": {
+                    "name": "streamreader",
+                    "parameter": {
+                        "column": [
+                            { "value": 1, "type": "long" },
+                            { "value": "postgreOk", "type": "string" },
+                            { "value": 24, "type": "long" }
+                        ],
+                        "sliceRecordCount": 10
+                    }
+                },
+                "writer": {
+                    "name": "postgresqlwriter",
+                    "parameter": {
+                        "username": "xx",
+                        "password": "xx",
+                        "column": ["id", "name", "age"],
+                        "writeMode": "upsert",
+                        "uniqueIndexColumn": ["id"],
+                        "connection": [
+                            {
+                                "jdbcUrl": "jdbc:postgresql://127.0.0.1:5432/datax",
+                                "table": ["test_postgre"]
+                            }
+                        ]
+                    }
+                }
+            }
+        ]
+    }
+}
+```
+
+其中 `test_postgre` 的 `id` 列需为主键或唯一约束列。上述配置生成的写入语句形如（占位符的转型类型随目标表实际列类型变化，下例假设 id/age 为 bigint、name 为 varchar）：
+
+```sql
+INSERT INTO test_postgre (id,name,age) VALUES(?::int8,?::varchar,?::int8)
+ON CONFLICT (id) DO UPDATE SET name=excluded.name,age=excluded.age
+```
+
+只更新部分列时配置 `"updateColumns": ["name"]`；冲突时保留原值（跳过冲突行）时配置 `"conflictMode": "ignore"`。
+
+### 3.4 类型转换
 
 目前 PostgresqlWriter支持大部分 PostgreSQL类型，但也存在部分没有支持的情况，请注意检查你的类型。
 
@@ -184,10 +301,17 @@ PostgresqlWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 | -------- | -----  |
 | Long     |bigint, bigserial, integer, smallint, serial |
 | Double   |double precision, money, numeric, real |
-| String   |varchar, char, text, bit|
+| String   |varchar, char, text, bit, uuid, json, jsonb, xml, 数组（text[]/int4[] 等）, geometry/geography（PostGIS）|
 | Date     |date, time, timestamp |
 | Boolean  |bool|
 | Bytes    |bytea|
+
+请注意:
+
+* `uuid、json、jsonb 等按字符串原文写入同类型目标列（内部使用 ?::type 强转），NULL/空白值写入目标列 NULL`。
+* `数组列需传入 JSON 数组文本（如 ["a,b",null,[1,2]]，与 PostgresqlReader 的数组输出格式一致），无损保留含逗号/引号的元素、NULL 元素与嵌套数组；非法 JSON 会明确报错`。
+* `geometry/geography 需传入 EWKT 文本（如 SRID=4326;POINT(1 2)），保留 SRID；geography 内部使用 ST_GeomFromEWKT(?) 绑定，目标库需安装 PostGIS`。
+* `range 类型（int4range/int8range/numrange/tsrange/tstzrange/daterange）暂不支持写入，任务会明确报错；请使用数据库函数转换或不同步该字段`。
 
 ## 4 性能报告
 

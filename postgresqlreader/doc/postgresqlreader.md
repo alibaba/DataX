@@ -181,7 +181,7 @@ PostgresqlReader插件实现了从PostgreSQL读取数据。在底层实现上，
 
 	  推荐splitPk用户使用表主键，因为表主键通常情况下比较均匀，因此切分出来的分片也不容易出现数据热点。
 
-	  目前splitPk仅支持整形数据切分，`不支持浮点、字符串型、日期等其他类型`。如果用户指定其他非支持类型，PostgresqlReader将报错！
+	  目前splitPk支持整型、字符串型以及时间类型（`timestamp`、`date`）的数据切分，`不支持浮点型等其他类型`。如果用户指定其他非支持类型，PostgresqlReader将报错！时间类型按时间区间均分切分，末段上界保留字段真实最大值，避免亚秒精度数据丢失。
 
 	 	splitPk设置为空，底层将视作用户不允许对单表进行切分，因此使用单通道进行抽取。
 
@@ -189,9 +189,17 @@ PostgresqlReader插件实现了从PostgreSQL读取数据。在底层实现上，
 
 	* 默认值：空 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
 * **where**
 
-	* 描述：筛选条件，MysqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
+	* 描述：筛选条件，PostgresqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
 
           where条件可以有效地进行业务增量同步。		where条件不配置或者为空，视作全表同步数据。
 
@@ -220,6 +228,16 @@ PostgresqlReader插件实现了从PostgreSQL读取数据。在底层实现上，
 	* 默认值：1024 <br />
 
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 PostgreSQL 驱动版本。PostgresqlReader 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `postgresql-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `42.7`、`42.3`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `42.7` 系列） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本系列（如 `42.7`，省略第三位小版本号），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `42.7.15`），小版本升级后无需修改作业配置；建议写到能区分候选的粒度（如 `42.7` 而非 `42`）。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 ### 3.3 类型转换
 
 目前PostgresqlReader支持大部分PostgreSQL类型，但也存在部分个别类型没有支持的情况，请注意检查你的类型。
@@ -231,14 +249,18 @@ PostgresqlReader插件实现了从PostgreSQL读取数据。在底层实现上，
 | -------- | -----  |
 | Long     |bigint, bigserial, integer, smallint, serial |
 | Double   |double precision, money, numeric, real |
-| String   |varchar, char, text, bit, inet|
+| String   |varchar, char, text, bit, inet, uuid, json, jsonb, xml, range（int4range/int8range/numrange/tsrange/tstzrange/daterange）, 数组（text[]/int4[] 等）, geometry/geography（PostGIS）|
 | Date     |date, time, timestamp |
 | Boolean  |bool|
 | Bytes    |bytea|
 
 请注意:
 
-* `除上述罗列字段类型外，其他类型均不支持; money,inet,bit需用户使用a_inet::varchar类似的语法转换`。
+* `除上述罗列字段类型外，其他类型均不支持; 不支持的类型需用户使用 a_inet::varchar 类似的语法转换`。
+* `uuid、json、jsonb、range、inet 等按数据库文本表示读为字符串，json/jsonb 保留原文`。
+* `数组统一读为 JSON 文本（如 ["a,b",null,[1,2]]），无损保留含逗号/引号的元素、NULL 元素与嵌套数组；PostgresqlWriter 可按 JSON 数组写回同类型数组列`。
+* `geometry/geography 读为 EWKT 文本（如 SRID=4326;POINT(1 2)），保留 SRID；需要目标库安装 PostGIS 才能写回同类型列`。
+* `timestamp` 映射为 DataX 内部的 `Date` 类型时，保留 JDBC 读取到的小数秒。同步到使用通用关系型数据库写入逻辑且支持相应精度的目标列（如 MySQL 的 `timestamp(6)`）时，可保留 `2026-06-24 14:00:26.025671` 中的微秒部分。其他写入插件和目标列的精度取决于各自的实现及配置。
 
 ## 4 性能报告
 

@@ -41,14 +41,14 @@
 
 ### 物理执行模型
 
-框架为插件提供物理上的执行能力（线程）。`DataX`框架有三种运行模式：
+框架为插件提供物理上的执行能力（线程）。
 
-- `Standalone`: 单进程运行，没有外部依赖。
-- `Local`: 单进程运行，统计信息、错误信息汇报到集中存储。
-- `Distrubuted`: 分布式多进程运行，依赖`DataX Service`服务。
+`datax.py` 的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
+（standalone）跑**：`JobContainer` 里把执行模式固定成 `STANDALONE`，调度器也只有
+`StandAloneScheduler` / `ProcessInnerScheduler` 两个实现，没有 local / distribute 的执行器。
 
-当然，上述三种模式对插件的编写而言没有什么区别，你只需要避开一些小错误，插件就能够在单机/分布式之间无缝切换了。
-当`JobContainer`和`TaskGroupContainer`运行在同一个进程内时，就是单机模式（`Standalone`和`Local`）；当它们分布在不同的进程中执行时，就是分布式（`Distributed`）模式。
+对插件编写来说这一点没有影响：`JobContainer` 与 `TaskGroupContainer` 始终在同一个进程内，
+插件不需要关心部署形态。
 
 是不是很简单？
 
@@ -131,13 +131,13 @@ public class SomeReader extends Reader {
 
 框架按照如下的顺序执行`Job`和`Task`的接口：
 
-![DataXReaderWriter (2)](https://github.com/alibaba/DataX/blob/master/images/plugin_dev_guide_1.png)
+![DataXReaderWriter (2)](images/plugin_dev_guide_1.png)
 
 上图中，黄色表示`Job`部分的执行阶段，蓝色表示`Task`部分的执行阶段，绿色表示框架执行阶段。
 
 相关类关系如下：
 
-![DataX](https://github.com/alibaba/DataX/blob/master/images/plugin_dev_guide_2.png)
+![DataX](images/plugin_dev_guide_2.png)
 
 ### 插件定义
 
@@ -155,16 +155,16 @@ public class SomeReader extends Reader {
 ```
 
 - `name`: 插件名称，大小写敏感。框架根据用户在配置文件中指定的名称来搜寻插件。 **十分重要** 。
-- `class`: 入口类的全限定名称，框架通过反射插件入口类的实例。**十分重要** 。
+- `class`: 入口类的全限定名称，框架通过反射创建入口类的实例。**十分重要** 。
 - `description`: 描述信息。
 - `developer`: 开发人员。
 
 ### 打包发布
 
-`DataX`使用`assembly`打包，`assembly`的使用方法请咨询谷哥或者度娘。打包命令如下：
+`DataX` 使用 `assembly` 打包。在仓库根目录执行：
 
 ```bash
-mvn clean package -DskipTests assembly:assembly
+./mvnw clean package -DskipTests assembly:assembly
 ```
 
 `DataX`插件需要遵循统一的目录结构：
@@ -177,21 +177,24 @@ ${DATAX_HOME}
 |   |-- core.json
 |   `-- logback.xml
 |-- lib
-|   `-- datax-core-dependencies.jar
+|   |-- datax-core-0.0.1-SNAPSHOT.jar      （框架本体）
+|   |-- datax-common-0.0.1-SNAPSHOT.jar
+|   |-- datax-transformer-0.0.1-SNAPSHOT.jar
+|   `-- （框架用到的第三方依赖 jar，如 commons-cli、logback 等）
 `-- plugin
     |-- reader
     |   `-- mysqlreader
     |       |-- libs
-    |       |   `-- mysql-reader-plugin-dependencies.jar
+    |       |   `-- （该插件用到的依赖 jar，如 mysql-connector-java、plugin-rdbms-util 等）
     |       |-- mysqlreader-0.0.1-SNAPSHOT.jar
     |       `-- plugin.json
     `-- writer
         |-- mysqlwriter
         |   |-- libs
-        |   |   `-- mysql-writer-plugin-dependencies.jar
+        |   |   `-- （该插件用到的依赖 jar）
         |   |-- mysqlwriter-0.0.1-SNAPSHOT.jar
         |   `-- plugin.json
-        |-- oceanbasewriter
+        |-- oceanbasev10writer
         `-- odpswriter
 ```
 
@@ -397,7 +400,7 @@ public interface Record {
 
 `Column`除了提供数据相关的方法外，还提供一系列以`as`开头的数据类型转换转换方法。
 
-![Columns](https://github.com/alibaba/DataX/blob/master/images/plugin_dev_guide_3.png)
+![Columns](images/plugin_dev_guide_3.png)
 
 
 DataX的内部类型在实现上会选用不同的java类型：
@@ -417,10 +420,10 @@ DataX的内部类型在实现上会选用不同的java类型：
 | -----   | -------- | ----- | ------ | -------- | ----- |  ----- |
 | Date    |    -     |  使用毫秒时间戳  |   不支持  |    不支持      |   使用系统配置的date/time/datetime格式转换    |  不支持  |
 | Long    |  作为毫秒时间戳构造Date    |   -   | BigInteger转为BigDecimal，然后BigDecimal.doubleValue()       |    不支持      |  BigInteger.toString()    | 0为false，否则true   |
-| Double  |  不支持   | 内部String构造BigDecimal，然后BigDecimal.longValue()   |    -   |     不支持     |  直接返回内部String    |        |
+| Double  |  不支持   | 内部String构造BigDecimal，然后BigDecimal.longValue()   |    -   |     不支持     |  直接返回内部String    |  不支持  |
 | Bytes   |  不支持   | 不支持 | 不支持  |    -     |  按照`common.column.encoding`配置的编码转换为String，默认`utf-8`  |  不支持  |
 | String  | 按照配置的date/time/datetime/extra格式解析 |  用String构造BigDecimal，然后取longValue()  |   用String构造BigDecimal，然后取doubleValue(),会正确处理`NaN`/`Infinity`/`-Infinity`  |   按照`common.column.encoding`配置的编码转换为byte[]，默认`utf-8`     |    -  |    "true"为`true`, "false"为`false`，大小写不敏感。其他字符串不支持    |
-| Bool    |    不支持  |  `true`为`1L`，否则`0L`     |        | `true`为`1.0`，否则`0.0`   |  不支持  |    -   |
+| Bool    |    不支持  |  `true`为`1L`，否则`0L`     | `true`为`1.0`，否则`0.0` |  不支持   |  `"true"`/`"false"`  |    -   |
 
 
 ### 脏数据处理
@@ -448,7 +451,7 @@ DataX的内部类型在实现上会选用不同的java类型：
 4. 根据插件配置中定义的入口类，框架通过反射实例化对应的`Job`和`Task`对象。
 
 ### 编写测试用例
-1. 在datax-example工程下新建新的插件测试模块,调用`ExampleContainer.start(jobPath)`方法来检测你的代码逻辑是否正确。[datax-example使用](https://github.com/alibaba/DataX/blob/master/datax-example/doc/README.md)
+1. 在datax-example工程下新建新的插件测试模块,调用`ExampleContainer.start(jobPath)`方法来检测你的代码逻辑是否正确。[datax-example使用](datax-example/doc/README.md)
 
 
 ## 三、Last but not Least

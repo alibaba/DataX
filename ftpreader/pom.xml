@@ -16,6 +16,7 @@
 			<groupId>com.alibaba.datax</groupId>
 			<artifactId>datax-common</artifactId>
 			<version>${datax-project-version}</version>
+			<scope>provided</scope>
 			<exclusions>
 				<exclusion>
 					<artifactId>slf4j-log4j12</artifactId>
@@ -27,25 +28,34 @@
 			<groupId>com.alibaba.datax</groupId>
 			<artifactId>plugin-unstructured-storage-util</artifactId>
 			<version>${datax-project-version}</version>
+			<!-- hadoop-common 传递引入 com.jcraft:jsch:0.1.42，若不排除会进 libs，
+			     在 JarLoader 初始化时先于 ext_libs 被加载，导致 driverVersion 选择失效 -->
+			<exclusions>
+				<exclusion>
+					<groupId>com.jcraft</groupId>
+					<artifactId>jsch</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 		<dependency>
 			<groupId>org.slf4j</groupId>
 			<artifactId>slf4j-api</artifactId>
+			<scope>provided</scope>
 		</dependency>
 		<dependency>
 			<groupId>ch.qos.logback</groupId>
 			<artifactId>logback-classic</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>com.google.guava</groupId>
-			<artifactId>guava</artifactId>
-			<version>16.0.1</version>
+			<scope>provided</scope>
 		</dependency>
 
 		<dependency>
-			<groupId>com.jcraft</groupId>
+			<groupId>com.github.mwiede</groupId>
 			<artifactId>jsch</artifactId>
-			<version>0.1.54</version>
+			<version>2.28.9</version>
+			<!-- jsch 不再打进 libs：默认版本与可选版本都由下方 maven-dependency-plugin
+			     构建期拉取到 target/ext_libs，经 assembly 以 .candidate 后缀发布，
+			     运行时由 DriverLoader 按 driverVersion 选用。 -->
+			<scope>provided</scope>
 		</dependency>
 		<dependency>
 			<groupId>commons-net</groupId>
@@ -53,7 +63,32 @@
 			<version>3.3</version>
 		</dependency>
 
+		<!-- Testcontainers 集成测试（版本统一由根 pom dependencyManagement 管理） -->
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>testcontainers</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>org.testcontainers</groupId>
+			<artifactId>junit-jupiter</artifactId>
+			<scope>test</scope>
+		</dependency>
 
+		<!-- jsch 版本集成测试：共享 DriverLoaderTestSupport（test-jar）；
+		     多版本 jsch 由 dependency:copy 产出到 target/ext_libs -->
+		<dependency>
+			<groupId>com.alibaba.datax</groupId>
+			<artifactId>datax-common</artifactId>
+			<version>${datax-project-version}</version>
+			<type>test-jar</type>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
+			<groupId>com.alibaba.datax</groupId>
+			<artifactId>datax-test-support</artifactId>
+			<scope>test</scope>
+		</dependency>
 
 	</dependencies>
 
@@ -67,6 +102,72 @@
 					<target>${jdk-version}</target>
 					<encoding>${project-sourceEncoding}</encoding>
 				</configuration>
+			</plugin>
+			<!-- 构建期从 Maven 仓库拉取多版本 jsch 到 target/ext_libs（git 里零 jar）。
+			     同一 groupId:artifactId 的多版本无法同时声明为 dependency（Maven 仲裁只留一个），
+			     mwiede 与 jcraft 坐标不同但类名完全相同，更不能同时进 libs；
+			     故用 dependency:copy 的 artifactItems 逐个指定版本，绕开仲裁。
+			     destFileName 以 .candidate 结尾，避开 JarLoader 初始化时对 .jar 的全量扫描。
+			     默认版本用版本目录布局（ext_libs/<默认版本>/），随包内置 BouncyCastle
+			     （mwiede 的可选依赖，Java 8 下无它则 curve25519/ed25519 不可用），
+			     DriverLoader 匹配到版本目录时递归加载其中全部 jar。 -->
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<version>3.7.0</version>
+				<executions>
+					<execution>
+						<id>copy-driver-candidates</id>
+						<phase>process-test-resources</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/ext_libs</outputDirectory>
+							<stripVersion>false</stripVersion>
+							<artifactItems>
+								<artifactItem>
+									<groupId>com.jcraft</groupId>
+									<artifactId>jsch</artifactId>
+									<version>0.1.54</version>
+									<destFileName>jsch-0.1.54.jar.candidate</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>com.jcraft</groupId>
+									<artifactId>jsch</artifactId>
+									<version>0.1.55</version>
+									<destFileName>jsch-0.1.55.jar.candidate</destFileName>
+								</artifactItem>
+							</artifactItems>
+						</configuration>
+					</execution>
+					<!-- 默认版本目录：jsch + BouncyCastle（BC 版本与 mwiede 官方构建所用一致） -->
+					<execution>
+						<id>copy-default-version-dir</id>
+						<phase>process-test-resources</phase>
+						<goals>
+							<goal>copy</goal>
+						</goals>
+						<configuration>
+							<outputDirectory>${project.build.directory}/ext_libs/2.28.9</outputDirectory>
+							<stripVersion>false</stripVersion>
+							<artifactItems>
+								<artifactItem>
+									<groupId>com.github.mwiede</groupId>
+									<artifactId>jsch</artifactId>
+									<version>2.28.9</version>
+									<destFileName>jsch-2.28.9.jar.candidate</destFileName>
+								</artifactItem>
+								<artifactItem>
+									<groupId>org.bouncycastle</groupId>
+									<artifactId>bcprov-jdk18on</artifactId>
+									<version>1.87</version>
+									<destFileName>bcprov-jdk18on-1.87.jar.candidate</destFileName>
+								</artifactItem>
+							</artifactItems>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<artifactId>maven-assembly-plugin</artifactId>

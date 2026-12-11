@@ -4,7 +4,7 @@
 ## 1 快速介绍
 
 Databend Writer 是一个 DataX 的插件，用于从 DataX 中写入数据到 Databend 表中。
-该插件基于[databend JDBC driver](https://github.com/databendcloud/databend-jdbc) ，它使用 [RESTful http protocol](https://databend.rs/doc/integrations/api/rest)
+该插件基于[databend JDBC driver](https://github.com/databendcloud/databend-jdbc) ，它使用 [RESTful http protocol](https://docs.databend.com/developer/apis/http)
 在开源的 databend 和 [databend cloud](https://app.databend.com/) 上执行查询。
 
 在每个写入批次中，databend writer 将批量数据上传到内部的 S3 stage，然后执行相应的 insert SQL 将数据上传到 databend 表中。
@@ -12,7 +12,7 @@ Databend Writer 是一个 DataX 的插件，用于从 DataX 中写入数据到 D
 为了最佳的用户体验，如果您使用的是 databend 社区版本，您应该尝试采用 [S3](https://aws.amazon.com/s3/)/[minio](https://min.io/)/[OSS](https://www.alibabacloud.com/product/object-storage-service) 作为其底层存储层，因为
 它们支持预签名上传操作，否则您可能会在数据传输上浪费不必要的成本。
 
-您可以在[文档](https://databend.rs/doc/deploy/deploying-databend)中了解更多详细信息
+您可以在[文档](https://docs.databend.com/guides/deploy)中了解更多详细信息
 
 ## 2 实现原理
 
@@ -138,6 +138,16 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
     * 示例: ["a", "b", "c", "d", "e", "f", "g"]
 * batchSize
     * 描述: 每个批次的记录数
+    * 必选: 否
+    * 默认值: 1000
+    * 示例: 1000
+* writeRetryTimes
+    * 描述: 批量写入遇到可恢复的连接异常（如连接被断开、读超时）时，关闭失效连接、重新建连并对当前批次整批重试的次数。默认 3（开启）；设为 0 关闭，回退到旧版本行为（回滚后逐条写入）。仅在尚未发起 commit 时整批重试（事务未提交，关闭连接后由服务端回滚），不会造成部分提交或重复写入；commit 阶段异常、事务结局未知时为避免重复写入会直接失败。数据类错误（如唯一约束冲突）不触发重连，仍走原有逐条写入回退；重试耗尽仍失败时任务报错，不会静默丢数据。
+    * 必选: 否
+    * 默认值: 3
+    * 示例: 3
+* writeRetryIntervalMs
+    * 描述: writeRetryTimes 开启后，每次重连重试前的基础等待间隔（毫秒），按重试次数指数递增（1×、2×、4×…），单次封顶 60000。设为 0 表示不等待。
     * 必选: 否
     * 默认值: 1000
     * 示例: 1000

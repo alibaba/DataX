@@ -5,6 +5,9 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonColumnEntry;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonReaderImpl;
+import com.alibaba.datax.plugin.unstructuredstorage.reader.json.JsonlReaderImpl;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.alibaba.fastjson2.TypeReference;
@@ -73,13 +76,16 @@ public class UnstructuredStorageReaderUtil {
 	}
 
 	/**
-	 * 不支持转义
+	 * 不支持转义。单字符分隔符保持原有 {@link StringUtils#split(String, String)} 行为（丢弃空列）；
+	 * 多字符分隔符按整串切分并保留相邻分隔符之间的空字段，避免把多字符分隔符当成「字符集合」逐字符切分。
 	 *
-	 * @return 分隔符分隔后的字符串数，
+	 * @return 分隔符分隔后的字符串数组
 	 * */
 	public static String[] splitOneLine(String inputLine, String delimiter) {
-		String[] splitedResult = StringUtils.split(inputLine, delimiter);
-		return splitedResult;
+		if (null != delimiter && delimiter.length() > 1) {
+			return StringUtils.splitByWholeSeparatorPreserveAllTokens(inputLine, delimiter);
+		}
+		return StringUtils.split(inputLine, delimiter);
 	}
 
 	public static void readFromStream(InputStream inputStream, String context,
@@ -229,31 +235,57 @@ public class UnstructuredStorageReaderUtil {
 					String.format("流读取错误 : [%s]", context), e);
 		} finally {
 			IOUtils.closeQuietly(reader);
+			// closing the reader cascades to the stream, but anything that
+			// throws before the reader is built (bad column config, unsupported
+			// compress) would otherwise leak the caller's stream.
+			if (null == reader) {
+				IOUtils.closeQuietly(inputStream);
+			}
 		}
 
 	}
 
 	public static void doReadFromStream(BufferedReader reader, String context,
-										Configuration readerSliceConfig, RecordSender recordSender,
-										TaskPluginCollector taskPluginCollector) {
-		String encoding = readerSliceConfig.getString(Key.ENCODING,
-				Constant.DEFAULT_ENCODING);
-		Character fieldDelimiter = null;
-		String delimiterInStr = readerSliceConfig
-				.getString(Key.FIELD_DELIMITER);
-		if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-			throw DataXException.asDataXException(
-					UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		// JSON/JSONL 按 jsonPath 逐条提取，不走分隔符切分链路
+		String fileFormat = readerSliceConfig.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		if (Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+				|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+			readJsonFromStream(reader, context, readerSliceConfig, recordSender, taskPluginCollector);
+			return;
 		}
+
+		String delimiterInStr = readerSliceConfig.getString(Key.FIELD_DELIMITER);
+		validateDelimiterValue(readerSliceConfig, delimiterInStr);
 		if (null == delimiterInStr) {
 			LOG.warn(String.format("您没有配置列分隔符, 使用默认值[%s]",
 					Constant.DEFAULT_FIELD_DELIMITER));
 		}
 
+		// 单字符分隔符（含未配置时的默认值）始终走原有 CsvReader 路径，行为不变；
+		// 多字符分隔符仅支持 fileFormat=text（validateDelimiterValue 已校验），按整串切分。
+		boolean multiCharDelimiter = null != delimiterInStr && delimiterInStr.length() > 1;
+		if (multiCharDelimiter) {
+			readTextWithMultiCharDelimiter(reader, context, readerSliceConfig,
+					recordSender, taskPluginCollector, delimiterInStr);
+		} else {
+			readCsvWithSingleCharDelimiter(reader, context, readerSliceConfig,
+					recordSender, taskPluginCollector);
+		}
+	}
+
+	/**
+	 * 单字符分隔符的原有读取路径（javacsv CsvReader），逻辑与历史版本保持一致。
+	 */
+	private static void readCsvWithSingleCharDelimiter(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		String encoding = readerSliceConfig.getString(Key.ENCODING,
+				Constant.DEFAULT_ENCODING);
 		// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
 		// for no fieldDelimiter
-		fieldDelimiter = readerSliceConfig.getChar(Key.FIELD_DELIMITER,
+		Character fieldDelimiter = readerSliceConfig.getChar(Key.FIELD_DELIMITER,
 				Constant.DEFAULT_FIELD_DELIMITER);
 		Boolean skipHeader = readerSliceConfig.getBool(Key.SKIP_HEADER,
 				Constant.DEFAULT_SKIP_HEADER);
@@ -309,6 +341,103 @@ public class UnstructuredStorageReaderUtil {
 		}
 	}
 
+	/**
+	 * 多字符分隔符的 TEXT 读取路径：不做引号/转义处理，逐行按完整分隔符切分，保留空字段。
+	 */
+	private static void readTextWithMultiCharDelimiter(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector, String delimiterInStr) {
+		Boolean skipHeader = readerSliceConfig.getBool(Key.SKIP_HEADER,
+				Constant.DEFAULT_SKIP_HEADER);
+		// warn: no default value '\N'
+		String nullFormat = readerSliceConfig.getString(Key.NULL_FORMAT);
+		List<ColumnEntry> column = UnstructuredStorageReaderUtil
+				.getListColumnEntry(readerSliceConfig, Key.COLUMN);
+		try {
+			if (skipHeader) {
+				String fetchLine = reader.readLine();
+				LOG.info(String.format("Header line %s has been skiped.", fetchLine));
+			}
+			String line;
+			while (null != (line = reader.readLine())) {
+				if (line.isEmpty()) {
+					// 与 CSV 默认 skipEmptyRecords 行为一致，跳过空行
+					continue;
+				}
+				String[] parseRows = StringUtils
+						.splitByWholeSeparatorPreserveAllTokens(line, delimiterInStr);
+				UnstructuredStorageReaderUtil.transportOneRecord(recordSender,
+						column, parseRows, nullFormat, taskPluginCollector);
+			}
+		} catch (IOException ioe) {
+			throw DataXException.asDataXException(
+					UnstructuredStorageReaderErrorCode.READ_FILE_IO_ERROR,
+					String.format("读取文件错误 : [%s]", context), ioe);
+		} finally {
+			IOUtils.closeQuietly(reader);
+		}
+	}
+
+	/**
+	 * JSON/JSONL 读取路径：上层已按 compress / encoding 包装好 BufferedReader，
+	 * 这里直接交给 JsonReaderImpl / JsonlReaderImpl 逐条提取，避免压缩文件读到原始字节流。
+	 */
+	private static void readJsonFromStream(BufferedReader reader, String context,
+									Configuration readerSliceConfig, RecordSender recordSender,
+									TaskPluginCollector taskPluginCollector) {
+		String fileFormat = readerSliceConfig.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		String nullFormat = readerSliceConfig.getString(Key.NULL_FORMAT);
+		List<ColumnEntry> column = UnstructuredStorageReaderUtil
+				.getListColumnEntry(readerSliceConfig, Key.COLUMN);
+		List<JsonColumnEntry> jsonColumns = getJsonColumnEntries(readerSliceConfig);
+
+		UnstructuredReader unstructuredReader = null;
+		try {
+			if (Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+				boolean extractFromJsonLines = readerSliceConfig.getBool(Key.EXTRACT_FROM_JSON_LINES, true);
+				unstructuredReader = new JsonlReaderImpl(reader, jsonColumns, extractFromJsonLines);
+			} else {
+				unstructuredReader = new JsonReaderImpl(reader, jsonColumns);
+			}
+			String[] parseRows;
+			while ((parseRows = unstructuredReader.readOneRecord()) != null) {
+				UnstructuredStorageReaderUtil.transportOneRecord(recordSender,
+						column, parseRows, nullFormat, taskPluginCollector, jsonColumns);
+			}
+		} catch (IOException ioe) {
+			throw DataXException.asDataXException(
+					UnstructuredStorageReaderErrorCode.READ_FILE_IO_ERROR,
+					String.format("读取文件错误 : [%s]", context), ioe);
+		} finally {
+			if (unstructuredReader != null) {
+				try {
+					unstructuredReader.close();
+				} catch (IOException e) {
+					LOG.warn(String.format("关闭 reader 失败 : [%s]", e.getMessage()));
+				}
+			}
+			IOUtils.closeQuietly(reader);
+		}
+	}
+
+	/**
+	 * 获取 JSON/JSONL 列配置列表：逐列反序列化并预编译 jsonPath。
+	 * column 未配置（含 ["*"]）时返回 null，表示整条 JSON 作为单列原样输出。
+	 */
+	public static List<JsonColumnEntry> getJsonColumnEntries(Configuration configuration) {
+		List<JSONObject> lists = configuration.getList(Key.COLUMN, JSONObject.class);
+		if (lists == null) {
+			return null;
+		}
+		List<JsonColumnEntry> result = new ArrayList<JsonColumnEntry>();
+		for (final JSONObject object : lists) {
+			JsonColumnEntry entry = JSON.parseObject(object.toJSONString(), JsonColumnEntry.class);
+			entry.init();
+			result.add(entry);
+		}
+		return result;
+	}
+
 	public static Record transportOneRecord(RecordSender recordSender,
 											Configuration configuration,
 											TaskPluginCollector taskPluginCollector,
@@ -318,21 +447,23 @@ public class UnstructuredStorageReaderUtil {
 		// 注意: nullFormat 没有默认值
 		String nullFormat = configuration.getString(Key.NULL_FORMAT);
 		String delimiterInStr = configuration.getString(Key.FIELD_DELIMITER);
-		if (null != delimiterInStr && 1 != delimiterInStr.length()) {
-			throw DataXException.asDataXException(
-					UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
-		}
+		validateDelimiterValue(configuration, delimiterInStr);
 		if (null == delimiterInStr) {
 			LOG.warn(String.format("您没有配置列分隔符, 使用默认值[%s]",
 					Constant.DEFAULT_FIELD_DELIMITER));
 		}
-		// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
-		// for no fieldDelimiter
-		Character fieldDelimiter = configuration.getChar(Key.FIELD_DELIMITER,
-				Constant.DEFAULT_FIELD_DELIMITER);
 
-		String[] sourceLine = StringUtils.split(line, fieldDelimiter);
+		String[] sourceLine;
+		if (null != delimiterInStr && delimiterInStr.length() > 1) {
+			// 多字符分隔符按完整字符串切分，保留空字段
+			sourceLine = StringUtils.splitByWholeSeparatorPreserveAllTokens(line, delimiterInStr);
+		} else {
+			// warn: default value ',', fieldDelimiter could be \n(lineDelimiter)
+			// for no fieldDelimiter
+			Character fieldDelimiter = configuration.getChar(Key.FIELD_DELIMITER,
+					Constant.DEFAULT_FIELD_DELIMITER);
+			sourceLine = StringUtils.split(line, fieldDelimiter);
+		}
 
 		return transportOneRecord(recordSender, column, sourceLine, nullFormat, taskPluginCollector);
 	}
@@ -340,6 +471,19 @@ public class UnstructuredStorageReaderUtil {
 	public static Record transportOneRecord(RecordSender recordSender,
 											List<ColumnEntry> columnConfigs, String[] sourceLine,
 											String nullFormat, TaskPluginCollector taskPluginCollector) {
+		return transportOneRecord(recordSender, columnConfigs, sourceLine, nullFormat, taskPluginCollector, null);
+	}
+
+	/**
+	 * @param jsonColumnConfigs JSON/JSONL 格式的列配置（非 JSON 格式传 null）。
+	 *            非 null 时 sourceLine 已由 JsonReaderImpl 按列序提取好，
+	 *            按顺序下标取值（而非 columnConfig.index），并按列应用
+	 *            nullOrInvalidDataAction / defaultValue。
+	 */
+	public static Record transportOneRecord(RecordSender recordSender,
+											List<ColumnEntry> columnConfigs, String[] sourceLine,
+											String nullFormat, TaskPluginCollector taskPluginCollector,
+											List<JsonColumnEntry> jsonColumnConfigs) {
 		Record record = recordSender.createRecord();
 		Column columnGenerated = null;
 
@@ -347,7 +491,7 @@ public class UnstructuredStorageReaderUtil {
 		if (null == columnConfigs || columnConfigs.size() == 0) {
 			for (String columnValue : sourceLine) {
 				// not equalsIgnoreCase, it's all ok if nullFormat is null
-				if (columnValue.equals(nullFormat)) {
+				if (columnValue == null || columnValue.equals(nullFormat)) {
 					columnGenerated = new StringColumn(null);
 				} else {
 					columnGenerated = new StringColumn(columnValue);
@@ -357,6 +501,7 @@ public class UnstructuredStorageReaderUtil {
 			recordSender.sendToWriter(record);
 		} else {
 			try {
+				int sequentialColumnIndex = 0;
 				for (ColumnEntry columnConfig : columnConfigs) {
 					String columnType = columnConfig.getType();
 					Integer columnIndex = columnConfig.getIndex();
@@ -364,37 +509,60 @@ public class UnstructuredStorageReaderUtil {
 
 					String columnValue = null;
 
-					if (null == columnIndex && null == columnConst) {
-						throw DataXException
-								.asDataXException(
-										UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,
-										"由于您配置了type, 则至少需要配置 index 或 value");
-					}
-
-					if (null != columnIndex && null != columnConst) {
-						throw DataXException
-								.asDataXException(
-										UnstructuredStorageReaderErrorCode.MIXED_INDEX_VALUE,
-										"您混合配置了index, value, 每一列同时仅能选择其中一种");
-					}
-
-					if (null != columnIndex) {
-						if (columnIndex >= sourceLine.length) {
-							String message = String
-									.format("您尝试读取的列越界,源文件该行有 [%s] 列,您尝试读取第 [%s] 列, 数据详情[%s]",
-											sourceLine.length, columnIndex + 1,
-											StringUtils.join(sourceLine, ","));
-							LOG.warn(message);
-							throw new IndexOutOfBoundsException(message);
+					if (jsonColumnConfigs != null) {
+						// JSON/JSONL: sourceLine 已按列序提取，顺序下标取值，不使用 index
+						if (sequentialColumnIndex < sourceLine.length) {
+							columnValue = sourceLine[sequentialColumnIndex];
+						}
+						// 路径未命中、解析失败均统一返回 null; 按 nullOrInvalidDataAction 决定行为
+						if (columnValue == null && sequentialColumnIndex < jsonColumnConfigs.size()) {
+							JsonColumnEntry jsonEntry = jsonColumnConfigs.get(sequentialColumnIndex);
+							if (!jsonEntry.isConstant()) {
+								String action = jsonEntry.getNullOrInvalidDataAction();
+								if ("DIRTY_DATA".equalsIgnoreCase(action)) {
+									throw new IllegalArgumentException(String.format(
+											"JSON 列 [%s] 缺失或为空, jsonPath: [%s]",
+											jsonEntry.getName(), jsonEntry.getJsonPath()));
+								} else if ("DEFAULT_VALUE".equalsIgnoreCase(action)) {
+									columnValue = jsonEntry.getDefaultValue();
+								}
+								// AS_NULL / 未配置 / 其它 → 保持 null, 后续生成空列
+							}
+						}
+						sequentialColumnIndex++;
+					} else {
+						if (null == columnIndex && null == columnConst) {
+							throw DataXException
+									.asDataXException(
+											UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,
+											"由于您配置了type, 则至少需要配置 index 或 value");
 						}
 
-						columnValue = sourceLine[columnIndex];
-					} else {
-						columnValue = columnConst;
+						if (null != columnIndex && null != columnConst) {
+							throw DataXException
+									.asDataXException(
+											UnstructuredStorageReaderErrorCode.MIXED_INDEX_VALUE,
+											"您混合配置了index, value, 每一列同时仅能选择其中一种");
+						}
+
+						if (null != columnIndex) {
+							if (columnIndex >= sourceLine.length) {
+								String message = String
+										.format("您尝试读取的列越界,源文件该行有 [%s] 列,您尝试读取第 [%s] 列, 数据详情[%s]",
+												sourceLine.length, columnIndex + 1,
+												StringUtils.join(sourceLine, ","));
+								LOG.warn(message);
+								throw new IndexOutOfBoundsException(message);
+							}
+
+							columnValue = sourceLine[columnIndex];
+						} else {
+							columnValue = columnConst;
+						}
 					}
 					Type type = Type.valueOf(columnType.toUpperCase());
 					// it's all ok if nullFormat is null
-					if (columnValue.equals(nullFormat)) {
+					if (columnValue == null || columnValue.equals(nullFormat)) {
 						columnValue = null;
 					}
 					switch (type) {
@@ -566,16 +734,48 @@ public class UnstructuredStorageReaderUtil {
 	}
 
 	public static void validateFieldDelimiter(Configuration readerConfiguration) {
+		// JSON/JSONL 按 jsonPath 提取，不需要分隔符
+		String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+		if (Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+				|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+			return;
+		}
 		//fieldDelimiter check
-		String delimiterInStr = readerConfiguration.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER,null);
-		if(null == delimiterInStr){
+		String delimiterInStr = readerConfiguration.getString(Key.FIELD_DELIMITER, null);
+		if (null == delimiterInStr) {
 			throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.REQUIRED_VALUE,
-					String.format("您提供配置文件有误，[%s]是必填参数.",
-							com.alibaba.datax.plugin.unstructuredstorage.reader.Key.FIELD_DELIMITER));
-		}else if(1 != delimiterInStr.length()){
-			// warn: if have, length must be one
+					String.format("您提供配置文件有误，[%s]是必填参数.", Key.FIELD_DELIMITER));
+		}
+		validateDelimiterValue(readerConfiguration, delimiterInStr);
+	}
+
+	/**
+	 * 校验分隔符取值本身（允许为 null，表示使用默认分隔符）：
+	 * 空字符串一律报错；多字符分隔符仅在 fileFormat=text 且 useMultiCharDelimiter=true（默认）时允许，
+	 * csv 只支持单字符分隔符。供各读取路径与插件 Job 校验复用。
+	 */
+	public static void validateDelimiterValue(Configuration readerConfiguration, String delimiterInStr) {
+		if (null == delimiterInStr) {
+			return;
+		}
+		if (delimiterInStr.isEmpty()) {
 			throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
-					String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
+					String.format("[%s]不能为空字符串, 请检查您的配置.", Key.FIELD_DELIMITER));
+		}
+		if (delimiterInStr.length() > 1) {
+			boolean useMultiCharDelimiter = readerConfiguration.getBool(Key.USE_MULTI_CHAR_DELIMITER,
+					Constant.DEFAULT_USE_MULTI_CHAR_DELIMITER);
+			if (!useMultiCharDelimiter) {
+				// warn: 关闭多字符支持时, 长度必须为一
+				throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
+						String.format("仅仅支持单字符切分, 您配置的切分为 : [%s]", delimiterInStr));
+			}
+			// 多字符切分仅限 fileFormat=text；csv 仍只支持单字符分隔符
+			String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+			if (!Constant.FILE_FORMAT_TEXT.equalsIgnoreCase(fileFormat)) {
+				throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.ILLEGAL_VALUE,
+						String.format("多字符分隔符仅在 fileFormat=text 时支持, 您配置的切分为 : [%s]", delimiterInStr));
+			}
 		}
 	}
 
@@ -597,6 +797,11 @@ public class UnstructuredStorageReaderUtil {
 		}
 
 		if (null != columns && columns.size() != 0) {
+			String fileFormat = readerConfiguration.getString(Key.FILE_FORMAT, Constant.DEFAULT_FILE_FORMAT);
+			boolean isJsonFormat = Constant.FILE_FORMAT_JSON.equalsIgnoreCase(fileFormat)
+					|| Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat);
+			boolean extractJsonlines = readerConfiguration.getBool(Key.EXTRACT_FROM_JSON_LINES, true);
+
 			for (Configuration eachColumnConf : columns) {
 				eachColumnConf.getNecessaryValue(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.TYPE,
 						UnstructuredStorageReaderErrorCode.REQUIRED_VALUE);
@@ -604,6 +809,22 @@ public class UnstructuredStorageReaderUtil {
 						.getInt(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.INDEX);
 				String columnValue = eachColumnConf
 						.getString(com.alibaba.datax.plugin.unstructuredstorage.reader.Key.VALUE);
+
+				// JSON/JSONL 格式按 jsonPath 或 value（常量列）配置
+				if (isJsonFormat) {
+					if (!extractJsonlines) {
+						// 整行原样输出，列配置不参与提取
+						continue;
+					}
+					String jsonPath = eachColumnConf.getString(Key.JSON_PATH);
+					// jsonPath 和 value 二选一，至少需要一个
+					if (StringUtils.isBlank(jsonPath) && StringUtils.isBlank(columnValue)) {
+						throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.REQUIRED_VALUE,
+								String.format("fileFormat 为 json/jsonl 时, 每列至少需要配置 %s 或 %s",
+										Key.JSON_PATH, Key.VALUE));
+					}
+					continue;
+				}
 
 				if (null == columnIndex && null == columnValue) {
 					throw DataXException.asDataXException(UnstructuredStorageReaderErrorCode.NO_INDEX_VALUE,
@@ -651,7 +872,8 @@ public class UnstructuredStorageReaderUtil {
 				break;
 			}
 		}
-		int lastDirSeparator = regexPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR);
+		// FTP/SFTP/HDFS 远端路径固定用 '/' 分隔，不用本地文件分隔符
+		int lastDirSeparator = regexPath.substring(0, endMark).lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX);
 		String parentPath  = regexPath.substring(0,lastDirSeparator + 1);
 
 		return  parentPath;
@@ -667,7 +889,8 @@ public class UnstructuredStorageReaderUtil {
 	 * @throws
 	 */
 	public static String getRegexPathParentPath(String regexPath){
-		int lastDirSeparator = regexPath.lastIndexOf(IOUtils.DIR_SEPARATOR);
+		// 调用方是 ftpreader 的 SFTP/FTP 实现，远端路径固定用 '/' 分隔
+		int lastDirSeparator = regexPath.lastIndexOf(IOUtils.DIR_SEPARATOR_UNIX);
 		String parentPath = "";
 		parentPath = regexPath.substring(0,lastDirSeparator + 1);
 		if(parentPath.contains("*") || parentPath.contains("?")){
@@ -734,7 +957,9 @@ public class UnstructuredStorageReaderUtil {
 			}
 
 			String subPath = filePath.substring(index + 1);
-			int firstSeparatorIndex = subPath.indexOf(File.separator);
+			// 入参是 HDFS 上的路径（见 hdfsreader/DFSUtil 的调用点），HDFS 永远用 '/'
+			// 分隔；用 File.separator 在 Windows 上会拿到 '\\'，导致切不出分区值。
+			int firstSeparatorIndex = subPath.indexOf('/');
 			if (firstSeparatorIndex > 0) {
 				subPath = subPath.substring(0, firstSeparatorIndex);
 			}

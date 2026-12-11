@@ -9,6 +9,7 @@ import com.alibaba.datax.plugin.rdbms.reader.Key;
 import com.alibaba.datax.plugin.rdbms.reader.util.HintUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +30,7 @@ public class OracleReader extends Reader {
 		@Override
 		public void init() {
 			this.originalConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.originalConfig, "oracle", "reader");
 			
 			dealFetchSize(this.originalConfig);
 
@@ -97,6 +99,7 @@ public class OracleReader extends Reader {
 		@Override
 		public void init() {
 			this.readerSliceConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.readerSliceConfig, "oracle", "reader");
 			this.commonRdbmsReaderTask = new CommonRdbmsReader.Task(
 					DATABASE_TYPE ,super.getTaskGroupId(), super.getTaskId());
 			this.commonRdbmsReaderTask.init(this.readerSliceConfig);

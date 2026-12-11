@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.UnknownHostException;
 import java.util.HashSet;
+import java.util.Map;
 
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.net.ftp.FTP;
@@ -23,7 +24,7 @@ public class StandardFtpHelper extends FtpHelper {
 
 	@Override
 	public void loginFtpServer(String host, String username, String password, int port, int timeout,
-			String connectMode) {
+			String connectMode, Map<String, Object> extendParams) {
 		ftpClient = new FTPClient();
 		try {
 			// 连接
@@ -156,10 +157,11 @@ public class StandardFtpHelper extends FtpHelper {
 				}
 			} else if (isDirExist(directoryPath)) {
 				// path是目录
-				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR) {
+				if (directoryPath.charAt(pathLen - 1) == IOUtils.DIR_SEPARATOR_UNIX) {
 					parentPath = directoryPath;
 				} else {
-					parentPath = directoryPath + IOUtils.DIR_SEPARATOR;
+					// FTP/SFTP 服务端路径固定用 '/'，不是本地文件分隔符
+					parentPath = directoryPath + IOUtils.DIR_SEPARATOR_UNIX;
 				}
 			} else if (isFileExist(directoryPath)) {
 				// path指向具体文件
@@ -217,13 +219,33 @@ public class StandardFtpHelper extends FtpHelper {
 
 	@Override
 	public InputStream getInputStream(String filePath) {
+		InputStream inputStream;
 		try {
-			return ftpClient.retrieveFileStream(new String(filePath.getBytes(),FTP.DEFAULT_CONTROL_ENCODING));
+			inputStream = ftpClient.retrieveFileStream(new String(filePath.getBytes(),FTP.DEFAULT_CONTROL_ENCODING));
 		} catch (IOException e) {
 			String message = String.format("读取文件 : [%s] 时出错,请确认文件：[%s]存在且配置的用户有权限读取", filePath, filePath);
 			LOG.error(message);
+			throw DataXException.asDataXException(FtpReaderErrorCode.OPEN_FILE_ERROR, message, e);
+		}
+		if (inputStream == null) {
+			// retrieveFileStream 在服务端拒绝打开数据连接（例如 RETR 返回 550）时返回 null，而不是抛异常。
+			// 直接把 null 交给下游，会在构造 InputStreamReader 时抛 NPE，最终只剩「出现运行时异常, 请联系我们」，
+			// 真实原因（文件不存在 / 无读权限 / 路径与服务端视角不一致）全部丢失。
+			String message = String.format(
+					"读取文件 : [%s] 失败,服务端返回: %s。请确认文件存在、配置的账号有读权限,且 path 与服务端视角一致(注意 chroot)",
+					filePath, replyString());
+			LOG.error(message);
 			throw DataXException.asDataXException(FtpReaderErrorCode.OPEN_FILE_ERROR, message);
 		}
+		return inputStream;
+	}
+
+	private String replyString() {
+		String reply = ftpClient.getReplyString();
+		if (reply == null) {
+			return String.valueOf(ftpClient.getReplyCode());
+		}
+		return reply.replaceAll("[\\r\\n]+$", "").trim();
 	}
 
 }

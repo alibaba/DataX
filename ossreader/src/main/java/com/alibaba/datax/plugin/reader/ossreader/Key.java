@@ -18,6 +18,12 @@ public class Key {
     
     public static final String CNAME = "cname";
 
+    /*签名版本，可选 1/2/4（兼容 v1/v2/v4 写法），不配置时保持原有 V1 签名*/
+    public static final String SIGNER_VERSION = "signerVersion";
+
+    /*bucket 所在地域，如 cn-hangzhou；signerVersion=4 时必填*/
+    public static final String REGION_ID = "regionId";
+
     public static final String SUCCESS_ON_NO_Object = "successOnNoObject";
 
     public static final String PROXY_HOST = "proxyHost";

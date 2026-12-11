@@ -7,6 +7,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
+import com.alibaba.datax.common.util.DriverLoader;
 
 import java.util.List;
 
@@ -22,6 +23,7 @@ public class SqlServerReader extends Reader {
 		@Override
 		public void init() {
 			this.originalConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.originalConfig, "sqlserver", "reader");
 			int fetchSize = this.originalConfig.getInt(
 					com.alibaba.datax.plugin.rdbms.reader.Constant.FETCH_SIZE,
 					Constant.DEFAULT_FETCH_SIZE);
@@ -66,6 +68,7 @@ public class SqlServerReader extends Reader {
 		@Override
 		public void init() {
 			this.readerSliceConfig = super.getPluginJobConf();
+			DriverLoader.loadDriver(this.readerSliceConfig, "sqlserver", "reader");
 			this.commonRdbmsReaderTask = new CommonRdbmsReader.Task(
 					DATABASE_TYPE ,super.getTaskGroupId(), super.getTaskId());
 			this.commonRdbmsReaderTask.init(this.readerSliceConfig);

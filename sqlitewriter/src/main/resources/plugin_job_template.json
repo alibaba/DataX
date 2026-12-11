@@ -1,0 +1,17 @@
+{
+    "name": "sqlitewriter",
+    "parameter": {
+        "writeMode": "insert",
+        "column": [],
+        "batchSize": 2048,
+        "preSql": [],
+        "postSql": [],
+        "session": [],
+        "connection": [
+            {
+                "jdbcUrl": "jdbc:sqlite:/path/to/your.db",
+                "table": []
+            }
+        ]
+    }
+}

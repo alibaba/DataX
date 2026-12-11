@@ -22,9 +22,11 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 4. 支持递归读取、支持文件名过滤。
 
-5. 支持文本压缩，现有压缩格式为zip、gzip、bzip2。
+5. 支持文本压缩，现有压缩格式为gzip、bzip2。
 
 6. 多个File可以支持并发读取。
+
+7. 支持读取 JSON / JSONL 文件（`fileFormat` 配置为 `json` 或 `jsonl`），按 JSONPath 逐列提取，支持嵌套对象与数组展开，见 3.4 节。
 
 我们暂时不能做到：
 
@@ -57,8 +59,10 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                         "port": 22,
                         "username": "xx",
                         "password": "xxx",
+                        "privateKey": "/path/to/id_rsa",
+                        "keyPassword": "xxx",
                         "path": [
-                            "/home/hanfa.shf/ftpReaderTest/data"
+                            "/example/ftpReaderTest/data"
                         ],
                         "column": [
                             {
@@ -88,9 +92,9 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
                     }
                 },
                 "writer": {
-                    "name": "ftpWriter",
+                    "name": "ftpwriter",
                     "parameter": {
-                        "path": "/home/hanfa.shf/ftpReaderTest/result",
+                        "path": "/example/ftpReaderTest/result",
                         "fileName": "shihf",
                         "writeMode": "truncate",
                         "format": "yyyy-MM-dd"
@@ -153,9 +157,27 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 * **password**
 
-	* 描述：ftp服务器访问密码。 <br />
+	* 描述：ftp服务器访问密码。与 privateKey 必须配置一项；配置了 privateKey 时可不填。 <br />
 
-	* 必选：是 <br />
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+* **privateKey**
+
+	* 描述：私钥文件的**本地绝对路径**（不是私钥内容），用于免密登录，仅 sftp 协议支持。与 password 必须配置一项。 <br />
+
+	* 必选：否 <br />
+
+	* 默认值：无 <br />
+
+	* 注意：私钥需为 PEM 格式（首行 `-----BEGIN RSA PRIVATE KEY-----`）。OpenSSH 7.8 之后 `ssh-keygen` 默认生成的 `-----BEGIN OPENSSH PRIVATE KEY-----` 格式 jsch 不支持，需用 `ssh-keygen -p -m PEM -f <私钥文件>` 转换。 <br />
+
+* **keyPassword**
+
+	* 描述：私钥的 passphrase，仅当私钥文件本身设置了密码时需要配置；配置了 keyPassword 就必须配置 privateKey。 <br />
+
+	* 必选：否 <br />
 
 	* 默认值：无 <br />
 
@@ -200,23 +222,31 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
         }
 		```
 
-		对于用户指定Column信息，type必须填写，index/value必须选择其一。
+		对于用户指定Column信息，type必须填写，index/value必须选择其一。`fileFormat` 为 `json`/`jsonl` 时改用 `jsonPath`/`value`，见 3.4 节。
 
 	* 必选：是 <br />
 
 	* 默认值：全部按照string类型读取 <br />
 
+* **fileFormat**
+
+	* 描述：文件格式。可选 `csv`（默认）、`text`、`json`、`jsonl`。`json`/`jsonl` 按 JSONPath 提取字段，不需要 `fieldDelimiter`，见 3.4 节。<br />
+
+	* 必选：否 <br />
+
+	* 默认值：csv <br />
+
 * **fieldDelimiter**
 
-	* 描述：读取的字段分隔符 <br />
+	* 描述：读取的字段分隔符。`fileFormat` 为 `json`/`jsonl` 时不参与解析，可不配置。<br />
 
-	* 必选：是 <br />
+	* 必选：`fileFormat` 为 `json`/`jsonl` 时否，其余是 <br />
 
 	* 默认值：, <br />
 
 * **compress**
 
-	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为zip、gzip、bzip2。 <br />
+	* 描述：文本压缩类型，默认不填写意味着没有压缩。支持压缩类型为gzip、bzip2。 <br />
 
 	* 必选：否 <br />
 
@@ -242,7 +272,7 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 
 	* 描述：文本文件中无法使用标准字符串定义null(空指针)，DataX提供nullFormat定义哪些字符串可以表示为null。<br />
 
-		 例如如果用户配置: nullFormat:"\N"，那么如果源头数据是"\N"，DataX视作null字段。
+		 例如如果用户配置: nullFormat:"\\N"，那么如果源头数据是"\N"，DataX视作null字段。
 
  	* 必选：否 <br />
 
@@ -276,23 +306,64 @@ FtpReader实现了从远程FTP文件读取数据并转为DataX协议的功能，
 }
 ```
 
-所有配置项及默认值,配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
+所有配置项及默认值如下（左侧为CsvReader的属性类型，右侧为默认值）。配置时 csvReaderConfig 的map中请**严格按照以下字段名字进行配置**：
 
 ```
 boolean caseSensitive = true;
-char textQualifier = 34;
+char    textQualifier = '"';
 boolean trimWhitespace = true;
 boolean useTextQualifier = true;//是否使用csv转义字符
-char delimiter = 44;//分隔符
-char recordDelimiter = 0;
-char comment = 35;
-boolean useComments = false;
-int escapeMode = 1;
+char    delimiter = ',';//分隔符
+char    recordDelimiter = '\0';//记录分隔符，'\0'表示按行读取
+char    comment = '#';//注释符，需配合useComments=true才生效
+boolean useComments = false;//是否跳过以注释符开头的行
+int     escapeMode = 1;
 boolean safetySwitch = true;//单列长度是否限制100000字符
 boolean skipEmptyRecords = true;//是否跳过空行
 boolean captureRawRecord = true;
 ```
 
+**char 类型的项在 JSON 里要写字符本身，不能写 ASCII 码。** 上表是 CsvReader 的属性声明，
+`char comment = '#'` 表示默认注释符是 `#`；若在 JSON 里写成 `"comment": 35`，
+数值会先被转成字符串 `"35"` 再取首字符，注释符变成 `3`，配置静默失效。
+`delimiter`、`textQualifier`、`recordDelimiter` 同理：
+
+```json
+"csvReaderConfig":{
+        "useComments": true,
+        "comment": "#",
+        "delimiter": ",",
+        "textQualifier": "\"",
+        "safetySwitch": false
+}
+```
+
+上例中 `useComments` + `comment` 会跳过文件头部与尾部以 `#` 开头的注释行（如账单导出文件的说明行）。
+注意 `fieldDelimiter` 配置为多字符分隔符时走的是纯字符串切分，不经过 CsvReader，
+`csvReaderConfig` 不参与解析。
+
+
+* **driverVersion**
+
+	* 描述：指定本次作业 SFTP 连接（protocol 为 sftp 时）使用的 jsch 版本。FtpReader 发布包在插件 `ext_libs/` 目录下携带多个版本（文件名形如 `jsch-<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。内置版本：
+		* `2.28.9`（默认，com.github.mwiede 维护分支）：支持 rsa-sha2、curve25519、ed25519、AES-GCM 等新算法，可连接 OpenSSH 8.8+ 等禁用了 ssh-rsa/SHA-1 的新服务器；发布包以版本目录 `ext_libs/2.28.9/` 随包内置 BouncyCastle（bcprov-jdk18on），Java 8 下上述新算法同样可用；
+		* `0.1.54`、`0.1.55`（com.jcraft 原版）：适用于只支持 ssh-rsa、diffie-hellman-group1-sha1 等老算法的老 SSH 服务器。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `2.28.9`） <br />
+
+	> 版本选择优先级：`driverVersion` > `defaultDriverVersion`。新版默认禁用了 SHA-1 系老算法，连老服务器若报 `Algorithm negotiation fail`，可配 `"driverVersion": "0.1.55"` 回退原版 jsch。如需使用发布包未携带的版本，可自行将 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）；也可以版本号为目录名放置该版本全部 jar（主依赖 + 间接依赖），目录内文件同样以 `.candidate` 结尾。
+
+**jsch 版本与服务器兼容性实测**（条件：RSA 私钥认证；现代服务器为 OpenSSH 9.2，老服务器仅开启 `ssh-rsa` / `diffie-hellman-group14-sha1` / `aes128-cbc` / `hmac-sha1`）：
+
+| driverVersion | 现代 SSH 服务器（OpenSSH 9.2） | 老算法 SSH 服务器 |
+| --- | --- | --- |
+| `2.28.9`（默认） | ✅ 连接并读取正常 | ❌ `Algorithm negotiation fail`（默认禁用老算法） |
+| `0.1.54` | ❌ `Auth fail`（RSA 密钥 SHA-1 签名被拒） | ✅ 连接并读取正常 |
+| `0.1.55` | ❌ `Auth fail`（同上） | ✅ 连接并读取正常 |
+
+> 失败形态与认证方式、服务器主机密钥类型有关：密码认证且服务器提供 ECDSA 主机密钥时，原版 jsch 仍可能连上部分新服务器。总体选择依据：连新服务器用默认 `2.28.9`；连只支持老算法的服务器配 `0.1.54` / `0.1.55`。
 
 ### 3.3 类型转换
 
@@ -300,7 +371,6 @@ boolean captureRawRecord = true;
 
 | DataX 内部类型| 远程FTP文件 数据类型    |
 | -------- | -----  |
-|
 | Long     |Long |
 | Double   |Double|
 | String   |String|
@@ -313,6 +383,55 @@ boolean captureRawRecord = true;
 * 远程FTP文件 Double是指远程FTP文件文本中使用Double的字符串表示形式，例如"3.1415"。
 * 远程FTP文件 Boolean是指远程FTP文件文本中使用Boolean的字符串表示形式，例如"true"、"false"。不区分大小写。
 * 远程FTP文件 Date是指远程FTP文件文本中使用Date的字符串表示形式，例如"2014-12-31"，Date可以指定format格式。
+
+### 3.4 读取 JSON / JSONL 文件
+
+`fileFormat` 配置为 `json` 或 `jsonl` 时，FtpReader 按 JSONPath 逐列提取字段，不再按分隔符切分：
+
+* **json**：整个文件是一个 JSON 文档（单个对象，或根数组）。根数组用 `$[*].字段名` 把每个元素展开成一行。
+* **jsonl**（JSON Lines）：每行一个独立 JSON，逐行提取；空行跳过。每行也可以是数组，同样用 `$[*]` 展开。
+
+列配置（`column`）中每列用 `jsonPath` 指定取值路径，或用 `value` 指定常量列，二者至少配置其一；`type` 仍必填，类型转换规则同 3.3 节。`index` 在 json/jsonl 格式下不使用。`column: ["*"]` 时不做提取：json 把整个文件原文作为一列输出一条记录，jsonl 逐行原文输出。
+
+列级可选参数：
+
+| 参数 | 说明 | 默认值 |
+| ---- | ---- | ------ |
+| `jsonPath` | 取值路径，如 `$.id`、`$.user.name`、`$[*].price`、`$.items[*].qty` | 无 |
+| `value` | 常量列，与 `jsonPath` 二选一 | 无 |
+| `nullOrInvalidDataAction` | 路径未命中/值为 null 时的处理策略：`AS_NULL`（作为 null 传递）、`DEFAULT_VALUE`（用 `defaultValue` 填充）、`DIRTY_DATA`（该行计入脏数据） | `AS_NULL` |
+| `defaultValue` | 仅 `nullOrInvalidDataAction=DEFAULT_VALUE` 时生效 | 无 |
+
+插件级可选参数 `extractFromJsonLines`（仅 jsonl，默认 `true`）：设为 `false` 时不解析 JSON，每行原样作为一个字段输出（含空行）。
+
+数组展开（`[*]`）语义：共享同一 `[*]` 前缀的多列按父数组下标对齐（缺失字段为 null）；不同前缀的 `[*]` 列在轴间做笛卡尔积；非数组列在展开的每一行重复。
+
+配置样例（JSON 根数组）：
+
+```json
+{
+    "name": "ftpreader",
+    "parameter": {
+        "protocol": "sftp",
+        "host": "127.0.0.1",
+        "port": 22,
+        "username": "datax",
+        "password": "",
+        "path": ["/data/orders.json"],
+        "fileFormat": "json",
+        "column": [
+            {"jsonPath": "$[*].orderId", "type": "string"},
+            {"jsonPath": "$[*].amount", "type": "double"}
+        ]
+    }
+}
+```
+
+注意：
+
+* json 格式需要把整个文件读入内存后解析，不适合单文件过大的场景；大文件建议改用 jsonl 逐行流式读取。
+* json/jsonl 同样支持 `compress`（gzip、bzip2）与 `encoding`。
+* 同一作业下多个文件需适配同一套列配置。
 
 
 ## 4 性能报告

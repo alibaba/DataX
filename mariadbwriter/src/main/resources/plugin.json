@@ -1,0 +1,7 @@
+{
+    "name": "mariadbwriter",
+    "class": "com.alibaba.datax.plugin.writer.mariadbwriter.MariadbWriter",
+    "description": "useScene: prod. mechanism: Jdbc connection using the database, execute insert into / replace into sql, write data to the database.",
+    "developer": "alibaba",
+    "defaultDriverVersion": "3.5.11"
+}

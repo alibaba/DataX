@@ -4,11 +4,15 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.unstructuredstorage.writer.Constant;
 import com.alibaba.datax.plugin.unstructuredstorage.writer.UnstructuredStorageWriterUtil;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
+import org.apache.commons.io.filefilter.AndFileFilter;
+import org.apache.commons.io.filefilter.OrFileFilter;
 import org.apache.commons.io.filefilter.PrefixFileFilter;
+import org.apache.commons.io.filefilter.SuffixFileFilter;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -108,7 +112,7 @@ public class TxtFileWriter extends Writer {
                 try {
                     if (dir.exists()) {
                         // warn:不要使用FileUtils.deleteQuietly(dir);
-                        FilenameFilter filter = new PrefixFileFilter(fileName);
+                        FilenameFilter filter = buildWriteModeFileFilter(fileName);
                         File[] filesWithFileNamePrefix = dir.listFiles(filter);
                         for (File eachFile : filesWithFileNamePrefix) {
                             LOG.info(String.format("delete file [%s].",
@@ -156,7 +160,7 @@ public class TxtFileWriter extends Writer {
                                                     path));
                         }
                         // fileName is not null
-                        FilenameFilter filter = new PrefixFileFilter(fileName);
+                        FilenameFilter filter = buildWriteModeFileFilter(fileName);
                         File[] filesWithFileNamePrefix = dir.listFiles(filter);
                         if (filesWithFileNamePrefix.length > 0) {
                             List<String> allFiles = new ArrayList<String>();
@@ -228,6 +232,9 @@ public class TxtFileWriter extends Writer {
             }
 
             String fileSuffix;
+            String fileFormat = this.writerSliceConfig.getString(
+                    com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_FORMAT,
+                    Constant.FILE_FORMAT_TEXT);
             for (int i = 0; i < mandatoryNumber; i++) {
                 // handle same file name
 
@@ -236,10 +243,10 @@ public class TxtFileWriter extends Writer {
 
                 String fullFileName = null;
                 fileSuffix = UUID.randomUUID().toString().replace('-', '_');
-                fullFileName = String.format("%s__%s", filePrefix, fileSuffix);
+                fullFileName = buildSplitFileName(filePrefix, fileFormat, fileSuffix);
                 while (allFiles.contains(fullFileName)) {
                     fileSuffix = UUID.randomUUID().toString().replace('-', '_');
-                    fullFileName = String.format("%s__%s", filePrefix,
+                    fullFileName = buildSplitFileName(filePrefix, fileFormat,
                             fileSuffix);
                 }
                 allFiles.add(fullFileName);
@@ -255,6 +262,67 @@ public class TxtFileWriter extends Writer {
             }
             LOG.info("end do split.");
             return writerSplitConfigs;
+        }
+
+        /**
+         * 生成单个任务的实际写入文件名：随机后缀插入在扩展名之前，
+         * 例如 output.csv -> output__随机后缀.csv。
+         * fileName 未带扩展名时按 fileFormat 自动补全（csv -> .csv，text -> .txt，sql -> .sql）；
+         * fileName 已有的扩展名始终原样保留，不被 fileFormat 覆盖。
+         */
+        static String buildSplitFileName(String fileName, String fileFormat,
+                                         String randomSuffix) {
+            String extension = extractFileExtension(fileName);
+            String baseName = fileName.substring(0, fileName.length()
+                    - extension.length());
+            if (extension.isEmpty()) {
+                extension = defaultExtensionOfFileFormat(fileFormat);
+            }
+            return String.format("%s__%s%s", baseName, randomSuffix, extension);
+        }
+
+        /**
+         * 提取 fileName 的扩展名（最后一个 '.' 及其之后部分），没有扩展名时返回空串。
+         * 以 '.' 开头（如 .hidden）或结尾的文件名视为无扩展名。
+         */
+        static String extractFileExtension(String fileName) {
+            int dotIndex = fileName.lastIndexOf('.');
+            if (dotIndex <= 0 || dotIndex == fileName.length() - 1) {
+                return "";
+            }
+            return fileName.substring(dotIndex);
+        }
+
+        /**
+         * fileFormat 对应的默认扩展名，未配置或无法识别时按默认的 text 处理。
+         */
+        static String defaultExtensionOfFileFormat(String fileFormat) {
+            if (Constant.FILE_FORMAT_CSV.equalsIgnoreCase(fileFormat)) {
+                return ".csv";
+            }
+            if (Constant.FILE_FORMAT_SQL.equalsIgnoreCase(fileFormat)) {
+                return ".sql";
+            }
+            return ".txt";
+        }
+
+        /**
+         * writeMode truncate/nonConflict 使用的文件名过滤器。
+         * 除保持历史的“fileName 前缀”匹配外，同时匹配新命名规则
+         * “去扩展名的fileName__随机后缀.扩展名”，保证升级后仍能
+         * 清理/检出旧版本写出的文件，且不误伤无关文件。
+         */
+        static FilenameFilter buildWriteModeFileFilter(String fileName) {
+            PrefixFileFilter legacyFilter = new PrefixFileFilter(fileName);
+            String extension = extractFileExtension(fileName);
+            if (extension.isEmpty()) {
+                return legacyFilter;
+            }
+            String baseName = fileName.substring(0, fileName.length()
+                    - extension.length());
+            return new OrFileFilter(legacyFilter, new AndFileFilter(
+                    new PrefixFileFilter(baseName + "__"),
+                    new SuffixFileFilter(extension)));
         }
 
     }

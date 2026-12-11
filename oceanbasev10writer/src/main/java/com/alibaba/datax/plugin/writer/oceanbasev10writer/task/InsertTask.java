@@ -4,10 +4,8 @@ import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.Config;
-import com.alibaba.datax.plugin.writer.oceanbasev10writer.ext.AbstractConnHolder;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.ext.ObClientConnHolder;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.ext.ServerConnectInfo;
-import com.alibaba.datax.plugin.writer.oceanbasev10writer.task.ConcurrentTableWriterTask.ConcurrentTableWriter;
 import com.alibaba.datax.plugin.writer.oceanbasev10writer.util.ObWriterUtils;
 
 import org.slf4j.Logger;
@@ -18,30 +16,13 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.TimeUnit;
 
-public class InsertTask extends AbstractInsertTask implements Runnable {
+public class InsertTask extends AbstractInsertTask {
 
     private static final Logger LOG = LoggerFactory.getLogger(InsertTask.class);
 
-    private ConcurrentTableWriterTask writerTask;
-    private ConcurrentTableWriter writer;
-
-    private String writeRecordSql;
-    private long totalCost = 0;
-    private long insertCount = 0;
-
-    private BlockingQueue<List<Record>> queue;
-    private boolean isStop;
-    private AbstractConnHolder connHolder;
-
-    private final long taskId;
-    private ServerConnectInfo connInfo;
-
-    // 失败重试次数
-    private int failTryCount = Config.DEFAULT_FAIL_TRY_COUNT;
-    private boolean printCost = Config.DEFAULT_PRINT_COST;
-    private long costBound = Config.DEFAULT_COST_BOUND;
+    private final String writeRecordSql;
+    private final int failTryCount;
 
     public InsertTask(
             final long taskId,
@@ -50,85 +31,20 @@ public class InsertTask extends AbstractInsertTask implements Runnable {
             ServerConnectInfo connectInfo,
             String writeRecordSql) {
         super(taskId, recordsQueue, config, connectInfo);
-        this.taskId = taskId;
-        this.queue = recordsQueue;
-        this.connInfo = connectInfo;
-        failTryCount = config.getInt(Config.FAIL_TRY_COUNT, Config.DEFAULT_FAIL_TRY_COUNT);
-        printCost = config.getBool(Config.PRINT_COST, Config.DEFAULT_PRINT_COST);
-        costBound = config.getLong(Config.COST_BOUND, Config.DEFAULT_COST_BOUND);
-        this.connHolder = new ObClientConnHolder(config, connInfo.jdbcUrl,
-                connInfo.getFullUserName(), connInfo.password);
         this.writeRecordSql = writeRecordSql;
-        this.isStop = false;
-        connHolder.initConnection();
-    }
-
-    protected void initConnHolder() {
-
-    }
-
-    public void setWriterTask(ConcurrentTableWriterTask writerTask) {
-        this.writerTask = writerTask;
-    }
-
-    public void setWriter(ConcurrentTableWriter writer) {
-        this.writer = writer;
-    }
-
-    private boolean isStop() {
-        return isStop;
-    }
-
-    public void setStop() {
-        isStop = true;
-    }
-
-    public long getTotalCost() {
-        return totalCost;
-    }
-
-    public long getInsertCount() {
-        return insertCount;
+        this.failTryCount = config.getInt(Config.FAIL_TRY_COUNT, Config.DEFAULT_FAIL_TRY_COUNT);
     }
 
     @Override
-    public void run() {
-        Thread.currentThread().setName(String.format("%d-insertTask-%d", taskId, Thread.currentThread().getId()));
-        LOG.debug("Task {} start to execute...", taskId);
-        while (!isStop()) {
-            try {
-                List<Record> records = queue.poll(5, TimeUnit.MILLISECONDS);
-                if (null != records) {
-                    doMultiInsert(records, this.printCost, this.costBound);
-                } else if (writerTask.isFinished()) {
-                    writerTask.singalTaskFinish();
-                    LOG.debug("not more task, thread exist ...");
-                    break;
-                }
-            } catch (InterruptedException e) {
-                LOG.debug("TableWriter is interrupt");
-            } catch (Exception e) {
-                LOG.warn("ERROR UNEXPECTED ", e);
-            }
-        }
-        LOG.debug("Thread exist...");
+    protected void initConnHolder() {
+        connHolder = new ObClientConnHolder(config, connInfo.jdbcUrl,
+                connInfo.getFullUserName(), connInfo.password);
+        connHolder.initConnection();
     }
 
-    protected void write(List<Record> records) {
-
-    }
-
-    public void destroy() {
-        connHolder.destroy();
-    }
-
-    public void calStatistic(final long cost) {
-        writer.increFinishCount();
-        ++insertCount;
-        totalCost += cost;
-        if (this.printCost && cost > this.costBound) {
-            LOG.info("slow multi insert cost {}ms", cost);
-        }
+    @Override
+    protected void write(List<Record> buffer) {
+        doMultiInsert(buffer, printCost, costBound);
     }
 
     public void doMultiInsert(final List<Record> buffer, final boolean printCost, final long restrict) {
@@ -140,6 +56,7 @@ public class InsertTask extends AbstractInsertTask implements Runnable {
         try {
             for (int i = 0; i < failTryCount; ++i) {
                 if (i > 0) {
+                    checkRunning();
                     conn = connHolder.getConn();
                     LOG.info("retry {}, start do batch insert, size={}", i, buffer.size());
                     checkMemstore();
@@ -170,15 +87,15 @@ public class InsertTask extends AbstractInsertTask implements Runnable {
                     // 如果是OB系统级异常,则需要重建连接
                     boolean fatalFail = ObWriterUtils.isFatalError(e);
                     if (fatalFail) {
-                        ObWriterUtils.sleep(300000);
+                        awaitRetry(300000);
                         connHolder.reconnect();
                         // 如果是可恢复的异常,则重试
                     } else if (ObWriterUtils.isRecoverableError(e)) {
                         conn.rollback();
-                        ObWriterUtils.sleep(60000);
+                        awaitRetry(60000);
                     } else {// 其它异常直接退出,采用逐条写入方式
                         conn.rollback();
-                        ObWriterUtils.sleep(1000);
+                        awaitRetry(1000);
                         break;
                     }
                 } catch (Exception e) {
@@ -193,6 +110,7 @@ public class InsertTask extends AbstractInsertTask implements Runnable {
         }
 
         if (!success) {
+            checkRunning();
             LOG.info("do one insert");
             conn = connHolder.reconnect();
             writerTask.doOneInsert(conn, buffer);
@@ -203,10 +121,10 @@ public class InsertTask extends AbstractInsertTask implements Runnable {
 
     private void checkMemstore() {
         if (writerTask.isShouldSlow()) {
-            ObWriterUtils.sleep(100);
+            awaitRetry(100);
         } else {
             while (writerTask.isShouldPause()) {
-                ObWriterUtils.sleep(100);
+                awaitRetry(100);
             }
         }
     }

@@ -8,16 +8,18 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 # System Requirements
 
-- Linux
+- Linux 或 Windows
 - [JDK(1.8以上，推荐1.8) ](http://www.oracle.com/technetwork/cn/java/javase/downloads/index.html) 
 - [Python(2或3都可以) ](https://www.python.org/downloads/)
-- [Apache Maven 3.x](https://maven.apache.org/download.cgi) (Compile DataX)
+  - Windows 上需自行把 `python` 加入 PATH；`bin/datax.py` 在 Python 2 和 3 下行为一致
+  - 尚未提供 `datax.sh` / `datax.bat` 包装脚本（见 [#2437](https://github.com/alibaba/DataX/issues/2437)）
+- 从源码编译无需预装 Maven：仓库自带 Maven Wrapper（固定 Maven 3.9.9）。首次运行需要访问阿里云 Maven 镜像下载 Maven，Linux 需要 `curl` 或 `wget` 以及 `unzip`，Windows 需要 PowerShell。
 
 # Quick Start
 
 * 工具部署
   
-  * 方法一、直接下载DataX工具包：[DataX下载地址](https://datax-opensource.oss-cn-hangzhou.aliyuncs.com/202309/datax.tar.gz)
+  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`（完整版）或 `datax-lite.tar.gz`（轻量版，区别见下文）
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     
@@ -25,22 +27,96 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ cd  {YOUR_DATAX_HOME}/bin
     $ python datax.py {YOUR_JOB.json}
     ```
-    自检脚本：
-    python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
+    自检脚本（只做一次 stream 到 stream 的搬运，不连任何数据库，装好就能跑）：
+
+    ``` shell
+    $ python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
+    ```
+
+    查看当前是哪个版本：
+
+    ``` shell
+    $ python {YOUR_DATAX_HOME}/bin/datax.py --version
+    DATAX-OPENSOURCE-3.0.2
+    ```
+
+  * 轻量版工具包 `datax-lite.tar.gz`（可选）
+
+    Releases 页面同时提供轻量版 `datax-lite.tar.gz`（~33 MB，完整版 ~850 MB）。
+    它只打包 DataX 自身代码、启动器与 Maven Wrapper，**不打包插件的第三方依赖 jar**。
+
+    **用法与完整版完全相同，解压后直接跑作业即可，不需要任何额外步骤：**
+
+    ``` shell
+    $ cd  {YOUR_DATAX_HOME}/bin
+    $ python datax.py {YOUR_JOB.json}
+    ```
+
+    第一次运行用到某个插件时，`bin/datax.py` 会在启动 JVM 前自动调用 `mvnw`，
+    按【插件粒度】把该插件需要的依赖下载到 `plugin/<reader|writer>/<插件>/libs/`
+    （多版本驱动候选下载到 `ext_libs/`）。下载过的插件再次运行不再下载。
+
+    适合：只用个别插件、机器能访问 Maven 镜像。
+    不适合：离线/内网无法访问 Maven 仓库——请直接用完整版 `datax.tar.gz`。
+
+    运行要求（在完整版要求之外）：
+    - 首次运行某插件时需要联网，默认从阿里云 Maven 镜像下载；
+      企业内网可通过 `~/.m2/settings.xml` 配置镜像/代理（`mvnw` 会读取）。
+    - Maven Wrapper 首次运行会下载 Maven 3.9.9（缓存到 `~/.m2/wrapper/dists/`），
+      依赖 jar 缓存到 `~/.m2/repository/`，同一机器多个插件/作业共享。
+    - 重型插件（hdfs/oss/hbase 等）依赖本身有数百 MB，首次运行仍需下载这些依赖；
+      轻量版省的是「不用的插件」的体积。
+
+    首次运行会看到类似提示（属正常现象，不是报错）：
+
+    ``` shell
+    [DataX] 插件 reader/mysqlreader 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...
+    [DataX] 插件 reader/mysqlreader 依赖就绪。
+    ```
+
+    说明：
+    - stream→stream 自检作业不含第三方依赖，轻量版下完全离线即可跑通。
+    - 升级 DataX 版本后依赖清单变化会自动重新下载；同一机器多个作业并发时只有一个进程下载，其余等待。
+    - 下载只新增文件，不会删除你手动放进 `libs/` 的 jar。
+    - （可选，不是必须步骤）不想在跑作业时等下载，可提前用 `--warmup` 预下载；
+      不执行它，作业也会在首次用到插件时自动下载：
+
+      ``` shell
+      $ python bin/datax.py --warmup mysqlreader,mysqlwriter   # 指定插件（逗号分隔）
+      $ python bin/datax.py --warmup all                       # 所有插件
+      ```
+
+      `--warmup` 逐个插件下载并汇总成功/跳过/失败；零第三方依赖的插件（如 streamreader）自动跳过。
+
   * 方法二、下载DataX源码，自己编译：[DataX源码](https://github.com/alibaba/DataX)
     
     (1)、下载DataX源码：
     
     ``` shell
-    $ git clone git@github.com:alibaba/DataX.git
+    $ git clone https://github.com/alibaba/DataX.git
     ```
     
-    (2)、通过maven打包：
-    
-    ``` shell
-    $ cd  {DataX_source_code_home}
-    $ mvn -U clean package assembly:assembly -Dmaven.test.skip=true
+    (2)、在源码仓库根目录打包（Linux）：
+
+    ```sh
+    ./mvnw -U clean package assembly:assembly -DskipTests
     ```
+
+    Windows（CMD 或 PowerShell）：
+
+    ```bat
+    .\mvnw.cmd -U clean package assembly:assembly -DskipTests
+    ```
+
+    注意不要用 `-Dmaven.test.skip=true` 代替 `-DskipTests`：前者连测试代码编译和
+    common 模块 test-jar 的产出一起跳过，而 mysql/postgresql/ftp 等插件的 test
+    依赖需要解析该 test-jar，会报 `Could not find artifact ... datax-common:jar:tests`。
+
+    只跑单个模块的测试时请加 `-am`（如 `./mvnw -pl mysqlwriter -am test`）：
+    公共测试设施（datax-common / plugin-rdbms-util 的 test-jar、datax-test-support）
+    需要随 reactor 一起构建；不带 `-am` 时可能解析到本地仓库里陈旧的旧版本。
+
+    如果检出的是不含 Wrapper 的旧 tag（例如 `datax_v202309`），请使用本机的 `mvn`，并参考该 tag 的构建说明。
     
     打包成功，日志显示如下：
     
@@ -58,8 +134,21 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ``` shell
     $ cd  {DataX_source_code_home}
     $ ls ./target/datax/datax/
-    bin		conf		job		lib		log		log_perf	plugin		script		tmp
+    bin  conf  job  lib  license.txt  local_storage  NOTICE  plugin  script  tmp
     ```
+
+    `log/`、`log_perf/` 不在构建产物里，第一次跑作业时由 logback 自动创建。
+    从 Releases 下载的包还会多一个 `jars/` 目录，里面是各个插件共用的 jar，不用管它。
+
+    如需自行构建轻量版 `datax-lite.tar.gz`，在上面打包命令之后再运行：
+
+    ```sh
+    python3 scripts/build-lite.py
+    ```
+
+    产物为 `target/datax-lite.tar.gz`。脚本以全量包实际装配出的 libs 为准生成每个插件的
+    依赖清单（`deps-pom.xml`），只把自研 jar、git 内置驱动、core lib 与 Maven Wrapper 打进轻量包；
+    第三方依赖由运行时 `bin/datax.py` 调 `mvnw` 按插件拉取。
 
 
 * 配置示例：从stream读取数据并打印到控制台
@@ -71,8 +160,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
     $  python datax.py -r streamreader -w streamwriter
-    DataX (UNKNOWN_DATAX_VERSION), From Alibaba !
-    Copyright (C) 2010-2015, Alibaba Group. All Rights Reserved.
+    DataX (DATAX-OPENSOURCE-3.0.2), From Alibaba !
+    Copyright (C) 2010-2027, Alibaba Group. All Rights Reserved.
     Please refer to the streamreader document:
         https://github.com/alibaba/DataX/blob/master/streamreader/doc/streamreader.md 
     
@@ -115,7 +204,6 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     根据模板配置json如下：
     
     ``` json
-    #stream2stream.json
     {
       "job": {
         "content": [
@@ -175,10 +263,37 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     读写失败总数                    :                   0
     ```
 
-# Contact us
+# 日志语言 / Log language
 
-Google Groups: [DataX-user](https://github.com/alibaba/DataX)
+DataX 的日志与错误提示默认是中文（`zh_CN`）。如果希望输出英文，任选一种方式：
 
+**方式一：启动时加系统属性**（推荐，不用改 job.json）
 
+``` shell
+$ python datax.py --jvm="-Ddatax.locale=en_US" ./your_job.json
+```
 
+**方式二：在 job.json 里配置**
 
+``` json
+{
+    "common": {
+        "column": {
+            "locale": "en_US"
+        }
+    },
+    "job": { ... }
+}
+```
+
+两者的优先级是 `-Ddatax.locale` > `job.json` 里的 `common.column.locale` > 内置默认 `zh_CN`。
+
+可用的 locale 取决于各模块的 `LocalStrings_*.properties` 资源。框架层目前提供
+`en_US` / `zh_CN` / `zh_HK` / `zh_TW` 四种。
+
+查找遵循 Java `ResourceBundle` 的标准规则：先找完全匹配的 `LocalStrings_<locale>.properties`，
+找不到再退到不带 locale 的基础 `LocalStrings.properties`。仓库里没有 `LocalStrings_zh.properties`
+这类只带语言的资源，所以 `zh_TW` 没有时不会自动退到 `zh_CN`。
+
+> 注：部分插件（如 `hdfsreader`、`mysqlreader` 等）的错误码描述尚未接入 i18n，
+> 这些提示在任何 locale 下都是中文。

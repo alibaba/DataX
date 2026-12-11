@@ -1,0 +1,19 @@
+{
+    "name": "yashandbwriter",
+    "parameter": {
+        "username": "",
+        "password": "",
+        "column": [],
+        "writeMode": "insert",
+        "onConflictColumn": [],
+        "updateColumns": [],
+        "preSql": [],
+        "postSql": [],
+        "connection": [
+            {
+                "jdbcUrl": "",
+                "table": []
+            }
+        ]
+    }
+}

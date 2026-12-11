@@ -48,7 +48,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
                 "reader": {
                     "name": "txtfilereader",
                     "parameter": {
-                        "path": ["/home/haiwei.luo/case00/data"],
+                        "path": ["/example/case00/data"],
                         "encoding": "UTF-8",
                         "column": [
                             {
@@ -79,7 +79,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
                 "writer": {
                     "name": "txtfilewriter",
                     "parameter": {
-                        "path": "/home/haiwei.luo/case00/result",
+                        "path": "/example/case00/result",
                         "fileName": "luohw",
                         "writeMode": "truncate",
                         "dateFormat": "yyyy-MM-dd"
@@ -103,7 +103,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 * **fileName**
 
- 	* 描述：TxtFileWriter写入的文件名，该文件名会添加随机的后缀作为每个线程写入实际文件名。 <br />
+ 	* 描述：TxtFileWriter写入的文件名，该文件名会添加随机的后缀作为每个线程写入实际文件名。随机后缀添加在扩展名之前，例如fileName配置为output.csv时，实际写出的文件名为output__随机后缀.csv；fileName未写扩展名时，按fileFormat自动补全扩展名（csv补.csv，text补.txt），例如fileName配置为output、fileFormat为csv时，实际写出的文件名为output__随机后缀.csv。fileName已有的扩展名始终原样保留，不被fileFormat覆盖。 <br />
 
 	* 必选：是 <br />
 
@@ -113,9 +113,9 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
  	* 描述：TxtFileWriter写入前数据清理处理模式： <br />
 
-		* truncate，写入前清理目录下一fileName前缀的所有文件。
+		* truncate，写入前清理目录下以fileName为前缀的所有文件，以及“fileName去扩展名__随机后缀.扩展名”形式的新命名文件（新旧两种命名均兼容）。
 		* append，写入前不做任何处理，DataX TxtFileWriter直接使用filename写入，并保证文件名不冲突。
-		* nonConflict，如果目录下有fileName前缀的文件，直接报错。
+		* nonConflict，如果目录下有以fileName为前缀的文件，或“fileName去扩展名__随机后缀.扩展名”形式的新命名文件，直接报错。
 
 	* 必选：是 <br />
 
@@ -150,7 +150,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 	* 描述：文本文件中无法使用标准字符串定义null(空指针)，DataX提供nullFormat定义哪些字符串可以表示为null。<br />
 
-		 例如如果用户配置: nullFormat="\N"，那么如果源头数据是"\N"，DataX视作null字段。
+		 例如如果用户配置: nullFormat="\\N"，那么如果源头数据是"\N"，DataX视作null字段。
 
  	* 必选：否 <br />
 
@@ -166,7 +166,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 * **fileFormat**
 
-	* 描述：文件写出的格式，包括csv (http://zh.wikipedia.org/wiki/%E9%80%97%E5%8F%B7%E5%88%86%E9%9A%94%E5%80%BC) 和text两种，csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义。<br />
+	* 描述：文件写出的格式，包括csv (http://zh.wikipedia.org/wiki/%E9%80%97%E5%8F%B7%E5%88%86%E9%9A%94%E5%80%BC) 和text两种，csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义。当fileName未写扩展名时，会按fileFormat自动补全扩展名（csv补.csv，text补.txt）。<br />
 
  	* 必选：否 <br />
 

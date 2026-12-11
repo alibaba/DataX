@@ -421,10 +421,37 @@ public class Configuration {
 	}
 
 	/**
+	 * 目标类型是否可以直接由 JSON 树表示，因而不需要转换。
+	 * <p/>
+	 * 这些类型沿用历史语义：直接返回配置里的元素，不做任何转换。
+	 * 其余类型（用户自定义 POJO）在配置里存的是 JSONObject，必须经过
+	 * 序列化 + 反序列化才能变成目标类型。
+	 */
+	private static boolean isJsonNativeType(final Class<?> t) {
+		return t.isPrimitive()
+				|| t == Object.class
+				|| CharSequence.class.isAssignableFrom(t)
+				|| Number.class.isAssignableFrom(t)
+				|| Boolean.class.isAssignableFrom(t)
+				|| Character.class.isAssignableFrom(t)
+				// 含 JSONObject（实现 Map）与 JSONArray（实现 List）
+				|| Map.class.isAssignableFrom(t)
+				|| Collection.class.isAssignableFrom(t);
+	}
+
+	/**
 	 * 根据用户提供的json path，寻址List对象，如果对象不存在，返回null
+	 * <p/>
+	 * 目标类型是 JSON 原生类型（Object、String、数字、Boolean、Character、Map、
+	 * Collection 及其子类）时，直接返回配置中的元素，与历史行为一致；
+	 * 否则按 JSON 反序列化为目标类型，使调用方可以直接使用自定义 POJO。
 	 */
 	@SuppressWarnings("unchecked")
 	public <T> List<T> getList(final String path, Class<T> t) {
+		if (null != t && !isJsonNativeType(t)) {
+			return this.getListWithJson(path, t);
+		}
+
 		Object object = this.get(path, List.class);
 		if (null == object) {
 			return null;
@@ -946,7 +973,14 @@ public class Configuration {
 				"该异常代表系统编程错误, 请联系DataX开发团队 !");
 	}
 
-	private Object findObject(final String path) {
+	/**
+	 * 按 path 查找对象。路径上任意一级不存在时，返回 null，不抛异常。
+	 * <p/>
+	 * <br />
+	 * <p/>
+	 * 可见性为包内可见，便于单元测试直接验证“缺失 key 不抛异常”的行为。
+	 */
+	Object findObject(final String path) {
 		boolean isRootQuery = StringUtils.isBlank(path);
 		if (isRootQuery) {
 			return this.root;
@@ -957,10 +991,14 @@ public class Configuration {
 		for (final String each : split2List(path)) {
 			if (isPathMap(each)) {
 				target = findObjectInMap(target, each);
-				continue;
 			} else {
 				target = findObjectInList(target, each);
-				continue;
+			}
+
+			// 路径上任意一级不存在，后续路径必然也不存在，直接返回，
+			// 避免逐级查找时反复抛出并捕获异常（见 issue #537）
+			if (null == target) {
+				return null;
 			}
 		}
 
@@ -976,13 +1014,9 @@ public class Configuration {
 					index, target.getClass().toString()));
 		}
 
-		Object result = ((Map<String, Object>) target).get(index);
-		if (null == result) {
-			throw new IllegalArgumentException(String.format(
-					"您提供的配置文件有误. 路径[%s]值为null，datax无法识别该配置. 请检查您的配置并作出修改.", index));
-		}
-
-		return result;
+		// key 不存在时返回 null，而不是抛异常：上层 get() 捕获异常后同样是返回 null，
+		// 但在逐条读取配置的调用方中，频繁抛出并捕获异常会显著拖慢性能（见 issue #537）
+		return ((Map<String, Object>) target).get(index);
 	}
 
 	@SuppressWarnings({ "unchecked" })

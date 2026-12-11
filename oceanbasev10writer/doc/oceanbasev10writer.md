@@ -310,14 +310,14 @@ obproxy在启动时， 可以指定使用内存上限，默认是800M，在某�
 在使用ob 1.0 writer往单表里写入数据时，遇到以下错误：
 
 ```
-2019-01-03 19:37:27.197 [0-insertTask-73] WARN  InsertTask - Insert fatal error SqlState =HY000, errorCode = 5066, java.sql.SQLException: Session interrupted, server ip:port[11.145.28.93:2881]
+2019-01-03 19:37:27.197 [0-insertTask-73] WARN  InsertTask - Insert fatal error SqlState =HY000, errorCode = 5066, java.sql.SQLException: Session interrupted, server ip:port[x.x.x.x:2881]
 ```
 关键字：fatal，Session interrupted，server ip:port
 在任务执行的log中，还可以发现如下log：
 
 ```
 2019-08-09 11:56:56.758 [2-insertTask-82] ERROR StdoutPluginCollector - 
-java.sql.SQLException: Session interrupted, server ip:port[11.232.58.16:2881]
+java.sql.SQLException: Session interrupted, server ip:port[x.x.x.x:2881]
 	at com.alipay.oceanbase.obproxy.connection.ObGroupConnection.checkAndThrowException(ObGroupConnection.java:431) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]
 	at com.alipay.oceanbase.obproxy.statement.ObStatement.doExecute(ObStatement.java:598) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]
 	at com.alipay.oceanbase.obproxy.statement.ObStatement.execute(ObStatement.java:456) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]

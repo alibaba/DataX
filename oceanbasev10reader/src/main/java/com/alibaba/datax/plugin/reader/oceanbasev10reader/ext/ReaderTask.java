@@ -115,6 +115,7 @@ public class ReaderTask extends CommonRdbmsReader.Task {
         }
         TaskContext context = new TaskContext(table, columns, where, fetchSize);
         context.setQuerySql(querySql);
+        context.setSplitPkParameters(readerSliceConfig.getList(ObReaderKey.SPLIT_PK_PARAMETERS, String.class));
         context.setWeakRead(weakRead);
         context.setCompatibleMode(compatibleMode);
         if (partitionName != null) {
@@ -243,10 +244,14 @@ public class ReaderTask extends CommonRdbmsReader.Task {
         try {
             ps = conn.prepareStatement(context.getQuerySql(),
                     ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
+            List<String> splitPkParameters = context.getSplitPkParameters();
+            for (int i = 0; i < splitPkParameters.size(); i++) {
+                ps.setString(i + 1, splitPkParameters.get(i));
+            }
             if (context.getPkIndexs() != null && context.getSavePoint() != null) {
                 Record savePoint = context.getSavePoint();
                 List<Column> point = ObReaderUtils.buildPoint(savePoint, context.getPkIndexs());
-                ObReaderUtils.binding(ps, point);
+                ObReaderUtils.binding(ps, point, splitPkParameters.size() + 1);
                 if (LOG.isWarnEnabled()) {
                     List<String> pointForLog = new ArrayList<String>();
                     for (Column c : point) {

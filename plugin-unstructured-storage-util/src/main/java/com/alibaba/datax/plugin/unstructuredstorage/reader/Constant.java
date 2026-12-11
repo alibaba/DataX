@@ -5,6 +5,11 @@ public class Constant {
 
 	public static final char DEFAULT_FIELD_DELIMITER = ',';
 
+	/**
+	 * 默认允许使用多字符列分隔符；单字符分隔符的处理路径不受该开关影响。
+	 */
+	public static final boolean DEFAULT_USE_MULTI_CHAR_DELIMITER = true;
+
 	public static final boolean DEFAULT_SKIP_HEADER = false;
 
 	public static final String DEFAULT_NULL_FORMAT = "\\N";
@@ -16,6 +21,10 @@ public class Constant {
 	public static final String FILE_FORMAT_TEXT = "text";
 
 	public static final String FILE_FORMAT_EXCEL = "excel";
+
+	public static final String FILE_FORMAT_JSON = "json";
+
+	public static final String FILE_FORMAT_JSONL = "jsonl";
 
 	public static final String FILE_FORMAT_BINARY = "binary";
 

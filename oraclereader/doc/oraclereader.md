@@ -192,9 +192,17 @@ OracleReader插件实现了从Oracle读取数据。在底层实现上，OracleRe
 
 	* 默认值：无 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
 * **where**
 
-	* 描述：筛选条件，MysqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
+	* 描述：筛选条件，OracleReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
 
           where条件可以有效地进行业务增量同步。
 
@@ -239,6 +247,16 @@ OracleReader插件实现了从Oracle读取数据。在底层实现上，OracleRe
 
 	* 默认值：无 <br />
 
+
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 Oracle 驱动版本。OracleReader 发布包在插件 `ext_libs/` 目录下携带多个驱动版本（文件名形如 `ojdbc<版本>.jar.candidate`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `19`（ojdbc8，19c LTS，默认，适用 11.2.0.4+）、`21`（ojdbc8，21c，适用 12.1.0.2+）、`23`（ojdbc8，23ai，适用 19c+）、`11.2`（ojdbc6，适用 11.2.0.3 及更早古老库）。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `19` 系列） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本号（如 `19`、`21`、`23`），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `19`→`19.33.0.0`），小版本升级后无需修改作业配置。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。注意：ojdbc7、ojdbc14 不在 Maven Central，需用户自行获取后按上述方式补充；DataX 运行于 JDK8，ojdbc8 的 19/21/23 系列均支持 JDK8（ojdbc10/ojdbc11 需更高 JDK）。各系列服务器下限：19c 驱动适用 11.2.0.4+，21c 适用 12.1.0.2+，23ai 适用 19c+；更古老的库（10g/11.2.0.3）用 `11.2`（ojdbc6）。
 
 ### 3.3 类型转换
 

@@ -59,7 +59,7 @@ SybaseReader插件实现了从Sybase读取数据。在底层实现上，SybaseRe
                                     "table"
                                 ],
                                 "jdbcUrl": [
-     "jdbc:sybase:Tds:192.168.1.92:5000/tempdb?charset=cp936"
+     "jdbc:sybase:Tds:host.example.com:5000/tempdb?charset=cp936"
                                 ]
                             }
                         ]
@@ -104,7 +104,7 @@ SybaseReader插件实现了从Sybase读取数据。在底层实现上，SybaseRe
                                     "select db_id,on_line_flag from db_info where db_id < 10"
                                 ],
                                 "jdbcUrl": [
-                                    "jdbc:sybase:Tds:192.168.1.92:5000/tempdb?charset=cp936"
+                                    "jdbc:sybase:Tds:host.example.com:5000/tempdb?charset=cp936"
                                 ]
                             }
                         ]
@@ -192,9 +192,17 @@ SybaseReader插件实现了从Sybase读取数据。在底层实现上，SybaseRe
 
 	* 默认值：无 <br />
 
+* **splitFactor**
+
+	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。
+
+	* 必选：否 <br />
+
+	* 默认值：5 <br />
+
 * **where**
 
-	* 描述：筛选条件，MysqlReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
+	* 描述：筛选条件，SybaseReader根据指定的column、table、where条件拼接SQL，并根据这个SQL进行数据抽取。在实际业务场景中，往往会选择当天的数据进行同步，可以将where条件指定为gmt_create > $bizdate 。注意：不可以将where条件指定为limit 10，limit不是SQL的合法where子句。<br />
 
           where条件可以有效地进行业务增量同步。
 

@@ -105,7 +105,7 @@ hbase20xsqlreader插件实现了从Phoenix(HBase SQL)读取数据，对应版本
  
 	* 默认值：无 <br />
 
-* **splitPoints**
+* **splitPoint**
 
 	* 描述：由于根据切分列最大最小值切分时不能保证避免数据热点，splitKey支持用户根据数据特征动态指定切分点，对表数据进行切分。建议切分点根据Region的startkey和endkey设置，保证每个查询对应单个Region
  
@@ -134,7 +134,7 @@ hbase20xsqlreader插件实现了从Phoenix(HBase SQL)读取数据，对应版本
 
 目前hbase20xsqlreader支持大部分Phoenix类型，但也存在部分个别类型没有支持的情况，请注意检查你的类型。
 
-下面列出MysqlReader针对Mysql类型转换列表:
+下面列出hbase20xsqlreader针对Phoenix类型转换列表:
 
 
 | DataX 内部类型| Phoenix 数据类型    |
