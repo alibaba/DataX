@@ -39,6 +39,15 @@ public class Key {
     
     // writer headers
     public static final String HEADER = "header";
+
+    // jsonl 列级配置（可选），元素形如 {"name":"ts","dateFormat":"yyyy-MM-dd"}
+    public static final String COLUMN = "column";
+
+    // jsonl：null 列是否保留 key（默认 true，写出 JSON null）
+    public static final String WRITE_NULL_KEY = "writeNullKey";
+
+    // jsonl：非 ASCII 字符（含中文）是否全部转 Unicode 转义（默认 false）
+    public static final String ESCAPE_NONE_ASCII = "escapeNoneAscii";
     
     // writer maxFileSize
     public static final String MAX_FILE_SIZE = "maxFileSize";

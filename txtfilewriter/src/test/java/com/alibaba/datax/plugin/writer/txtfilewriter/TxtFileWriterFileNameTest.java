@@ -73,6 +73,11 @@ public class TxtFileWriterFileNameTest {
         if (fileFormat != null) {
             conf.set(Key.FILE_FORMAT, fileFormat);
         }
+        if ("jsonl".equalsIgnoreCase(fileFormat)) {
+            // jsonl 校验要求 header 必填；命名测试只关心文件名，给最小 header
+            conf.set(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.HEADER,
+                    Arrays.asList("a", "b"));
+        }
         return conf;
     }
 
@@ -103,6 +108,10 @@ public class TxtFileWriterFileNameTest {
             "output,     csv, output, .csv",
             "output.txt, text, output, .txt",
             "output,     text, output, .txt",
+            // jsonl：缺扩展名补 .jsonl；自带扩展名原样保留
+            "output.jsonl, jsonl, output, .jsonl",
+            "output,       jsonl, output, .jsonl",
+            "data.jsonl,   text,  data,   .jsonl",
             // fileName 自带扩展名时原样保留，不被 fileFormat 覆盖
             "data.csv,   text, data,   .csv",
             "data.txt,   csv,  data,   .txt",

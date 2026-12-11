@@ -14,6 +14,15 @@ public class Constant {
 
 	public static final String FILE_FORMAT_SQL = "sql";
 
+	public static final String FILE_FORMAT_JSONL = "jsonl";
+
+	// jsonl 默认行分隔符：JSONL 生态约定 \n，不用系统分隔符（Windows 下 \r\n 不合惯例）
+	public static final String DEFAULT_JSONL_LINE_DELIMITER = "\n";
+
+	// jsonl 二进制列编码：base64（默认）/ hex
+	public static final String BYTE_ENCODING_BASE64 = "base64";
+	public static final String BYTE_ENCODING_HEX = "hex";
+
 	//每个分块10MB，最大10000个分块, MAX_FILE_SIZE 单位: MB
 	public static final Long MAX_FILE_SIZE = 10 * 10000L;
 

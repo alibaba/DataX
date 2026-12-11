@@ -26,6 +26,10 @@ public class TextCsvWriterManager {
     public static UnstructuredWriter produceCsvWriter( Writer writer, char fieldDelimiter, Configuration config) {
         return new CsvWriterImpl(writer, fieldDelimiter, config);
     }
+
+    public static UnstructuredWriter produceJsonlWriter( Writer writer,  List<String> columnNames, Configuration config) {
+        return new JsonlWriterImpl(writer, columnNames, config);
+    }
 }
 
 class CsvWriterImpl implements UnstructuredWriter {
