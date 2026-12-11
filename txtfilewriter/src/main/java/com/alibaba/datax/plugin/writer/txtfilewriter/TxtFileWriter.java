@@ -267,7 +267,7 @@ public class TxtFileWriter extends Writer {
         /**
          * 生成单个任务的实际写入文件名：随机后缀插入在扩展名之前，
          * 例如 output.csv -> output__随机后缀.csv。
-         * fileName 未带扩展名时按 fileFormat 自动补全（csv -> .csv，text -> .txt，sql -> .sql）；
+         * fileName 未带扩展名时按 fileFormat 自动补全（csv -> .csv，text -> .txt，sql -> .sql，jsonl -> .jsonl）；
          * fileName 已有的扩展名始终原样保留，不被 fileFormat 覆盖。
          */
         static String buildSplitFileName(String fileName, String fileFormat,
@@ -302,6 +302,9 @@ public class TxtFileWriter extends Writer {
             }
             if (Constant.FILE_FORMAT_SQL.equalsIgnoreCase(fileFormat)) {
                 return ".sql";
+            }
+            if (Constant.FILE_FORMAT_JSONL.equalsIgnoreCase(fileFormat)) {
+                return ".jsonl";
             }
             return ".txt";
         }

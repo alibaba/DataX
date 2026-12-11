@@ -4,7 +4,9 @@
         "path": "",
         "fileName": "",
         "writeMode": "",
+        "fileFormat": "",
         "fieldDelimiter":"",
+        "header": [],
         "dateFormat": ""
     }
 }

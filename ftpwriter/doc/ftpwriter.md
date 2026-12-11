@@ -14,11 +14,13 @@ FtpWriter提供了向远程FTP文件写入CSV格式的一个或者多个文件�
 
 FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结构化数据存储，FtpWriter如下几个方面约定:
 
-1. 支持且仅支持写入文本类型(不支持BLOB如视频数据)的文件，且要求文本中shema为一张二维表。
+1. 支持写入文本类型(不支持BLOB如视频数据)的文件，且要求文本中shema为一张二维表。
 
 2. 支持类CSV格式文件，自定义分隔符。
 
 3. 写出时不支持文本压缩。
+
+4. 支持写出 JSONL（JSON Lines）文件：一行一个独立 JSON 对象，key 为 header 列名，值按 DataX 内部类型输出原生 JSON 类型，见 3.4 节。
 
 6. 支持多线程写入，每个线程写入不同子文件。
 
@@ -216,7 +218,7 @@ FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结
 
 * **fileFormat**
 
-	* 描述：文件写出的格式，包括csv (http://zh.wikipedia.org/wiki/%E9%80%97%E5%8F%B7%E5%88%86%E9%9A%94%E5%80%BC) 和text两种，csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义。<br />
+	* 描述：文件写出的格式，可选 `csv`、`text`、`jsonl`。csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义；jsonl 写出 JSON Lines，见 3.4 节。<br />
  
  	* 必选：否 <br />
  
@@ -224,7 +226,7 @@ FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结
 	
 * **suffix**
 
-	* 描述：最后输出文件的后缀，当前支持 ".text"以及".csv"
+	* 描述：最后输出文件的后缀，例如 ".txt"、".csv"、".jsonl"。jsonl 格式建议配 `"suffix": ".jsonl"`（不会自动补全）。<br />
  
  	* 必选：否 <br />
  
@@ -232,9 +234,9 @@ FtpWriter实现了从DataX协议转为FTP文件功能，FTP文件本身是无结
 
 * **header**
 
-	* 描述：txt写出时的表头，示例['id', 'name', 'age']。<br />
+	* 描述：写出时的表头，示例['id', 'name', 'age']。fileFormat 为 jsonl 时必填，作为每行 JSON 的 key 名（按数组顺序保序，不允许重复）。<br />
  
- 	* 必选：否 <br />
+ 	* 必选：fileFormat 为 jsonl 时是，其余否 <br />
  
  	* 默认值：无 <br />
 
@@ -280,6 +282,55 @@ FTP文件本身不提供数据类型，该类型是DataX FtpWriter定义：
 * FTP文件 Boolean是指FTP文件文本中使用Boolean的字符串表示形式，例如"true"、"false"。不区分大小写。
 * FTP文件 Date是指FTP文件文本中使用Date的字符串表示形式，例如"2014-12-31"，Date可以指定format格式。
 
+### 3.4 写出 JSONL 文件
+
+`fileFormat` 配置为 `jsonl` 时，每行写出一个独立 JSON 对象（JSON Lines 格式）：key 为 `header` 列名（按数组顺序保序），值按 DataX 内部类型输出原生 JSON 类型（Long/Double → number，Boolean → boolean，String/Date/Bytes → string，null → JSON null）。
+
+配置样例（建议配 `suffix: ".jsonl"`，ftpwriter 不会自动补扩展名）：
+
+```json
+{
+    "name": "ftpwriter",
+    "parameter": {
+        "protocol": "sftp",
+        "host": "127.0.0.1",
+        "port": 22,
+        "username": "datax",
+        "password": "******",
+        "path": "/data/output/",
+        "fileName": "orders",
+        "writeMode": "truncate",
+        "fileFormat": "jsonl",
+        "suffix": ".jsonl",
+        "header": ["id", "name", "price", "enabled", "created"],
+        "column": [
+            {}, {}, {}, {},
+            {"dateFormat": "yyyy-MM-dd'T'HH:mm:ss"}
+        ]
+    }
+}
+```
+
+写出示例：
+
+```json
+{"id":1,"name":"张三","price":95.5,"enabled":true,"created":"2024-01-15T00:00:00"}
+{"id":2,"name":null,"price":87.25,"enabled":false,"created":"2024-02-20T00:00:00"}
+```
+
+jsonl 专属参数（与 txtfilewriter 一致）：
+
+| 参数 | 说明 | 默认值 |
+| ---- | ---- | ------ |
+| `header` | 必填。每行 JSON 的 key 名，按数组顺序保序，不允许重复或空白 | 无 |
+| `column` | 可选。列级配置数组，长度必须等于 header；元素 `{"name":"列名","dateFormat":"pattern"}`，dateFormat 仅对 Date 列生效，优先级高于插件级 dateFormat | 无 |
+| `nullFormat` | null 列写成的字面字符串；`""` 表示空串。**不配置时写 JSON null** | JSON null |
+| `writeNullKey` | false 时 null 列的 key 不写（稀疏 JSON） | true |
+| `escapeNoneAscii` | true 时所有非 ASCII 字符（含中文）转 Unicode 转义；仅当下游按 \u2028/\u2029 切行时需要 | false |
+| `byteEncoding` | Bytes 列编码：`base64` / `hex` | base64 |
+| `lineDelimiter` | 行分隔符 | `\n` |
+
+注意：`fieldDelimiter` 对 jsonl 无效（配了打 WARN 不报错）；空记录写 `{}`；列数与 header 不一致的记录计入脏数据；值内换行默认转义不会断行。类型映射与语义细节见 [txtfilewriter 文档 3.4 节](../../txtfilewriter/doc/txtfilewriter.md)。
 
 ## 4 性能报告
 

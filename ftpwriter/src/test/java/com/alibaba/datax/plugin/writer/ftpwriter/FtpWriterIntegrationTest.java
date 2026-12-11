@@ -211,6 +211,69 @@ public class FtpWriterIntegrationTest {
                 "sftp + csv 应转义含分隔符的字段，实际内容: " + content);
     }
 
+    // --------------------------------------------------------------- jsonl 写入
+
+    @Test
+    @DisplayName("ftp + jsonl：一行一 JSON，key 保序，number/boolean 原生类型，null 写 JSON null")
+    public void testFtpWriteJsonl() throws Exception {
+        String path = FtpTestContainers.ROOT + "/it_writer_ftp_jsonl";
+        Configuration configuration = buildWriterConfig(
+                "ftp", "127.0.0.1", ftpPort, path,
+                "datax_jsonl", "truncate",
+                "jsonl", ".jsonl", null, null);
+        configuration.set("header", Arrays.asList("id", "name", "score", "enabled", "ts"));
+
+        List<Record> records = Arrays.asList(
+                TestRecords.typedRow(1L, "张三", 95.5d, true, "2024-01-15"),
+                TestRecords.typedRow(2L, null, 87.25d, false, "2024-02-20"));
+
+        write(configuration, records);
+
+        String content = readWrittenFile(FTP, path, "datax_jsonl");
+        String[] lines = content.split("\n");
+        assertEquals(2, lines.length, "jsonl 应一行一 JSON，实际内容: " + content);
+
+        com.alibaba.fastjson2.JSONObject first = com.alibaba.fastjson2.JSON.parseObject(lines[0]);
+        assertEquals(Arrays.asList("id", "name", "score", "enabled", "ts"),
+                new ArrayList<String>(first.keySet()), "key 应按 header 顺序保序");
+        assertEquals(1L, first.getLongValue("id"));
+        assertEquals("张三", first.getString("name"));
+        assertTrue(lines[0].contains("\"id\":1"), "number 不应带引号: " + lines[0]);
+        assertTrue(lines[0].contains("\"enabled\":true"), "boolean 不应带引号: " + lines[0]);
+        assertEquals("2024-01-15", first.getString("ts"));
+
+        com.alibaba.fastjson2.JSONObject second = com.alibaba.fastjson2.JSON.parseObject(lines[1]);
+        assertTrue(second.containsKey("name"), "null 列默认保留 key");
+        assertEquals(null, second.get("name"), "null 列默认写 JSON null");
+    }
+
+    @Test
+    @DisplayName("sftp + jsonl：列级 dateFormat 与 hex 二进制编码生效")
+    public void testSftpWriteJsonlWithColumnDateFormat() throws Exception {
+        String path = "/upload/it_writer_sftp_jsonl";
+        String containerPath = FtpTestContainers.ROOT + path;
+        Configuration configuration = buildWriterConfig(
+                "sftp", "127.0.0.1", sftpPort, path,
+                "datax_sftp_jsonl", "truncate",
+                "jsonl", ".jsonl", null, null);
+        configuration.set("header", Arrays.asList("id", "payload", "ts"));
+        configuration.set("byteEncoding", "hex");
+        configuration.set("column", Arrays.asList(
+                com.alibaba.fastjson2.JSON.parseObject("{}"),
+                com.alibaba.fastjson2.JSON.parseObject("{}"),
+                com.alibaba.fastjson2.JSON.parseObject("{\"dateFormat\":\"yyyy/MM/dd\"}")));
+
+        List<Record> records = Arrays.asList(
+                TestRecords.row(1L, new byte[]{0, 1, 2, (byte) 0xFF}, java.sql.Date.valueOf("2024-03-01")));
+
+        write(configuration, records);
+
+        String content = readWrittenFile(SFTP, containerPath, "datax_sftp_jsonl");
+        com.alibaba.fastjson2.JSONObject obj = com.alibaba.fastjson2.JSON.parseObject(content.trim());
+        assertEquals("000102ff", obj.getString("payload"), "BYTES 应按 hex 编码");
+        assertEquals("2024/03/01", obj.getString("ts"), "列级 dateFormat 应生效");
+    }
+
     // ------------------------------------------------------------ writeMode 分支
 
     @Test
@@ -327,7 +390,7 @@ public class FtpWriterIntegrationTest {
                 .append("\"fileName\":\"").append(fileName).append("\",")
                 .append("\"writeMode\":\"").append(writeMode).append("\",")
                 .append("\"fileFormat\":\"").append(fileFormat).append("\",")
-                .append("\"fieldDelimiter\":\"").append(fieldDelimiter).append("\",")
+                .append("\"fieldDelimiter\":\"").append(fieldDelimiter == null ? "," : fieldDelimiter).append("\",")
                 .append("\"encoding\":\"UTF-8\"");
         if (suffix != null) {
             json.append(",\"suffix\":\"").append(suffix).append("\"");

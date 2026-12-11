@@ -406,6 +406,10 @@ public class OssWriter extends Writer {
         }
 
         private byte[] getHeaderBytes() throws IOException {
+            if (isJsonlFormat()) {
+                // jsonl 的 header 是 JSON key 名，不是数据行，任何位置都不能当记录写出
+                return new byte[0];
+            }
             if (null != this.header && !this.header.isEmpty()) {
                 // write header to writer
                 try (StringWriter sw = new StringWriter();
@@ -416,6 +420,11 @@ public class OssWriter extends Writer {
                 }
             }
             return new byte[0];
+        }
+
+        private boolean isJsonlFormat() {
+            return com.alibaba.datax.plugin.unstructuredstorage.writer.Constant.FILE_FORMAT_JSONL
+                    .equalsIgnoreCase(this.fileFormat);
         }
 
         /**
@@ -715,6 +724,8 @@ public class OssWriter extends Writer {
                 StringBuffer sb = sw.getBuffer();
                 UnstructuredWriter unstructuredWriter = UnstructuredStorageWriterUtil.
                         produceUnstructuredWriter(this.fileFormat, this.writerSliceConfig, sw);
+                UnstructuredStorageWriterUtil.JsonlTransportContext jsonlContext = isJsonlFormat()
+                        ? UnstructuredStorageWriterUtil.buildJsonlTransportContext(this.writerSliceConfig) : null;
 
                 while ((record = lineReceiver.getFromReader()) != null) {
                     //单文件同步暂不支持轮转[目前单文件支持同步约最大100GB大小]
@@ -724,9 +735,14 @@ public class OssWriter extends Writer {
                     }
 
                     // write: upload data to current object
-                    UnstructuredStorageWriterUtil.transportOneRecord(record,
-                            this.nullFormat, this.dateParse,
-                            this.getTaskPluginCollector(), unstructuredWriter, this.byteEncoding);
+                    if (jsonlContext != null) {
+                        UnstructuredStorageWriterUtil.transportOneRecordJsonl(record, jsonlContext,
+                                this.getTaskPluginCollector(), unstructuredWriter);
+                    } else {
+                        UnstructuredStorageWriterUtil.transportOneRecord(record,
+                                this.nullFormat, this.dateParse,
+                                this.getTaskPluginCollector(), unstructuredWriter, this.byteEncoding);
+                    }
 
                     // 达到 this.blockSizeInByte ，上传文件块
                     if (sb.length() >= this.blockSizeInByte) {
@@ -761,6 +777,10 @@ public class OssWriter extends Writer {
         }
 
         private byte[] getHeaderBytes() throws IOException {
+            if (isJsonlFormat()) {
+                // jsonl 的 header 是 JSON key 名，不是数据行，任何位置都不能当记录写出
+                return new byte[0];
+            }
             if (null != this.header && !this.header.isEmpty()) {
                 // write header to writer
                 try (StringWriter sw = new StringWriter();
@@ -771,6 +791,11 @@ public class OssWriter extends Writer {
                 }
             }
             return new byte[0];
+        }
+
+        private boolean isJsonlFormat() {
+            return com.alibaba.datax.plugin.unstructuredstorage.writer.Constant.FILE_FORMAT_JSONL
+                    .equalsIgnoreCase(this.fileFormat);
         }
 
         /**
@@ -929,6 +954,9 @@ public class OssWriter extends Writer {
             StringBuffer sb = sw.getBuffer();
             UnstructuredWriter unstructuredWriter = UnstructuredStorageWriterUtil.
                     produceUnstructuredWriter(this.fileFormat, this.writerSliceConfig, sw);
+            final boolean jsonlFormat = isJsonlFormat();
+            final UnstructuredStorageWriterUtil.JsonlTransportContext jsonlContext = jsonlFormat
+                    ? UnstructuredStorageWriterUtil.buildJsonlTransportContext(this.writerSliceConfig) : null;
             LOG.info(String.format(
                     "begin do write, each object maxFileSize: [%s]MB...",
                     maxPartNumber * 10));
@@ -993,8 +1021,8 @@ public class OssWriter extends Writer {
                                         currentInitiateMultipartUploadResult
                                                 .getUploadId()));
 
-                        // each object's header
-                        if (null != this.header && !this.header.isEmpty()) {
+                        // each object's header（jsonl 的 header 是 key 名不是数据行，跳过）
+                        if (!jsonlFormat && null != this.header && !this.header.isEmpty()) {
                             unstructuredWriter.writeOneRecord(this.header);
                         }
                         // warn
@@ -1003,9 +1031,14 @@ public class OssWriter extends Writer {
                     }
 
                     // write: upload data to current object
-                    UnstructuredStorageWriterUtil.transportOneRecord(record,
-                            this.nullFormat, this.dateParse,
-                            this.getTaskPluginCollector(), unstructuredWriter, this.byteEncoding);
+                    if (jsonlContext != null) {
+                        UnstructuredStorageWriterUtil.transportOneRecordJsonl(record, jsonlContext,
+                                this.getTaskPluginCollector(), unstructuredWriter);
+                    } else {
+                        UnstructuredStorageWriterUtil.transportOneRecord(record,
+                                this.nullFormat, this.dateParse,
+                                this.getTaskPluginCollector(), unstructuredWriter, this.byteEncoding);
+                    }
 
                     if (sb.length() >= this.blockSizeInByte) {
                         this.uploadOnePart(sw, currentPartNumber,
@@ -1022,8 +1055,8 @@ public class OssWriter extends Writer {
                             this.bucket, currentObject);
                     currentInitiateMultipartUploadResult = this.ossWriterProxy.initiateMultipartUpload(currentInitiateMultipartUploadRequest);
                     currentPartETags = new ArrayList<PartETag>();
-                    // each object's header
-                    if (null != this.header && !this.header.isEmpty()) {
+                    // each object's header（jsonl 的 header 是 key 名不是数据行，跳过）
+                    if (!jsonlFormat && null != this.header && !this.header.isEmpty()) {
                         unstructuredWriter.writeOneRecord(this.header);
                     }
                 }
