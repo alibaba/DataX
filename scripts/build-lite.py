@@ -6,16 +6,23 @@
 自研 jar 只有 ~2.6 MB。多数用户只用极个别插件，没必要下载全量包。
 
 轻量包只随包发：
-  * 自研 jar（*-0.0.1-SNAPSHOT.jar，含各插件 jar 与 plugin-*-util）
+  * 自研 jar（*-0.0.1-SNAPSHOT.jar，含各插件 jar、plugin-*-util 与 lib/ 引擎三件套）
   * git 内置驱动（*/src/main/libs/ 下的 system scope jar，Maven 仓库拉不到）
-  * core 引擎 lib/（bootstrap 必需，先有引擎才能谈下载）
   * bin/conf/job/script、plugin.json、plugin_job_template.json
-  * mvnw / mvnw.cmd / .mvn/（wrapper 已指向 aliyun 分发地址并钉 sha256）
+  * bin/.mvn/（wrapper 三件套整体收敛：mvnw、mvnw.cmd 与 wrapper/maven-wrapper.properties；
+    lite 副本的查找路径改写为 $scriptDir/wrapper/，已钉 aliyun 分发地址 + sha256）
   * license.txt / NOTICE
-  * 每个插件的 deps-pom.xml（构建期生成，见下）
+  * lib/deps-pom.xml 与每个插件的 deps-pom.xml（构建期生成，见下）
 
-Maven 三方依赖不随包发。运行时 bin/datax.py 在启动 JVM 前按【插件粒度】
-调 mvnw 拉取该插件的 libs/ 与 ext_libs/（多版本驱动候选）。
+Maven 三方依赖（含引擎 lib/ 的三方 jar）不随包发。运行时 bin/datax.py
+在启动 JVM 前先按 lib/deps-pom.xml 补齐引擎依赖（首次运行需联网），
+再按【插件粒度】调 mvnw 拉取该插件的 libs/ 与 ext_libs/（多版本驱动候选）。
+
+包内 jar 布局与全量包一致：所有随包 jar（自研 + 内置驱动）单份实体存
+jars/<sha256前16位>-<原文件名>，lib/ 与各插件 libs/ 原位全是 tar 硬链接
+（内容只存一份，Windows 解压为普通副本）。os.link 失败时回退拷贝。
+全量包自带的 jars/ 池不直接拷入——那里面含全量包的三方 jar，
+轻量包按自己的保留集重建同名约定的池。
 
 deps-pom.xml 的关键设计：
   1. com.alibaba.datax 从未发布到 Maven Central / aliyun，运行时解析
@@ -28,10 +35,13 @@ deps-pom.xml 的关键设计：
      不用 dependency:list 重新解析：maven-assembly-plugin 2.2-beta-5 与
      maven-dependency-plugin 的依赖仲裁结果不一致（实测 slf4j-log4j12 版本、
      commons-io 有无都不同），重新解析会漏 jar。BOM 方式保证轻量包拉取后
-     与全量包 libs 逐文件名一致。
+     与全量包 libs 逐文件名一致。lib/ 的三方 jar 同样按此生成 lib/deps-pom.xml。
   4. 多版本驱动候选（*.candidate）同样以全量包实际 ext_libs 为准反查 GAV
      （模块 pom 里用了 ${mysql.driver.version} 等占位符，直接搬运会解析失败），
      仍按插件粒度一次性拉取，DriverLoader 运行时选用逻辑不变。
+  5. git 内置驱动不进下载清单：Maven 仓库没有这些坐标，运行时解析必然失败；
+     它们随包单份携带（jars/ 池 + 硬链接），插件 libs/ 解压即就位，
+     rdbmsreader 等 Class.forName 驱动类的行为与全量包完全一致。
 
 用法（在完整构建之后，无需额外 dependency:list）：
     mvn -B -DskipTests package assembly:assembly
@@ -200,13 +210,13 @@ def artifact_item_xml(g, a, v, clf, dest):
     return ''.join(parts)
 
 
-def generate_deps_pom(plugin_dir, plugin_name, bom, candidates, version, repos_xml):
-    """生成插件运行时 deps-pom.xml（packaging=pom，无 parent，无自研依赖）。
+def generate_deps_pom(target_dir, artifact_name, bom, candidates, version, repos_xml):
+    """生成运行时 deps-pom.xml（packaging=pom，无 parent，无自研依赖）。
 
-    copy execution 绑到 generate-resources，按插件粒度一条命令拉齐：
-      fetch-libs       -> libs/      （三方 jar，钉死 GAV + 原文件名）
+    copy execution 绑到 generate-resources，一条命令拉齐：
+      fetch-libs       -> libs/      （插件：三方 jar；引擎：lib/ 平铺，见 output_dir）
       fetch-candidates -> ext_libs/  （多版本驱动候选，*.candidate）
-    运行时：mvnw -B -f plugin/<type>/<name>/deps-pom.xml generate-resources
+    运行时：mvnw -B -f <dir>/deps-pom.xml generate-resources
     """
     executions = []
     if bom:
@@ -216,12 +226,12 @@ def generate_deps_pom(plugin_dir, plugin_name, bom, candidates, version, repos_x
                         <phase>generate-resources</phase>
                         <goals><goal>copy</goal></goals>
                         <configuration>
-                            <outputDirectory>libs</outputDirectory>
+                            <outputDirectory>%s</outputDirectory>
                             <artifactItems>
 %s
                             </artifactItems>
                         </configuration>
-                    </execution>''' % items)
+                    </execution>''' % ('.' if artifact_name == 'datax-engine' else 'libs', items))
     if candidates:
         items = '\n'.join(artifact_item_xml(*c) for c in candidates)
         executions.append('''                    <execution>
@@ -237,10 +247,10 @@ def generate_deps_pom(plugin_dir, plugin_name, bom, candidates, version, repos_x
                     </execution>''' % items)
     pom = '''<?xml version="1.0" encoding="UTF-8"?>
 <!-- 构建期由 scripts/build-lite.py 生成，请勿手改。
-     轻量版 release 运行时依赖清单：以全量包实际 libs 为准反查 GAV，
+     轻量版 release 运行时依赖清单：以全量包实际产物为准反查 GAV，
      版本与文件名与全量包完全一致。只含三方坐标，自研 jar 随包发。
      拉取命令（bin/datax.py 自动调用）：
-       mvnw -B -f plugin/<type>/<name>/deps-pom.xml generate-resources -->
+       mvnw -B -f <本目录>/deps-pom.xml generate-resources -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
@@ -263,9 +273,9 @@ def generate_deps_pom(plugin_dir, plugin_name, bom, candidates, version, repos_x
         </plugins>
     </build>
 </project>
-'''.format(name=plugin_name, version=version, repos=repos_xml,
+'''.format(name=artifact_name, version=version, repos=repos_xml,
            dplugin=DEPENDENCY_PLUGIN_VERSION, executions='\n'.join(executions))
-    with open(os.path.join(plugin_dir, 'deps-pom.xml'), 'w', encoding='utf-8') as f:
+    with open(os.path.join(target_dir, 'deps-pom.xml'), 'w', encoding='utf-8') as f:
         f.write(pom)
 
 
@@ -279,24 +289,58 @@ def vendored_jar_names():
     return names
 
 
+def engine_bom(vendored, idx):
+    """全量包 lib/ 里的三方 jar -> artifactItems（引擎运行时下载清单）。
+
+    lib/ 的自研三件套（datax-common/core/transformer）随包发：
+    datax.py --version 与版权横幅离线也要能工作（读 datax-core jar）。
+    """
+    items = []
+    libdir = os.path.join(FULL_TREE, 'lib')
+    for fn in sorted(os.listdir(libdir)):
+        if not fn.endswith('.jar') or fn.endswith(OWN_JAR_SUFFIX) or fn in vendored:
+            continue
+        g, a, v, clf = jar_to_gav(os.path.join(libdir, fn), idx)
+        if g == 'com.alibaba.datax':
+            continue
+        items.append((g, a, v, clf, fn))
+    return items
+
+
 def keep_jar(relpath, filename, vendored):
-    """轻量包保留哪些 jar：自研 / git 内置驱动 / core 引擎 lib。"""
+    """轻量包保留哪些 jar：自研 / git 内置驱动。
+
+    lib/ 只留自研三件套，三方 jar 走 lib/deps-pom.xml 运行时下载
+    （实测缺 lib 三方时 Engine.<clinit> 即 NoClassDefFoundError，
+    所以 datax.py 在启动 JVM 前必须先补齐 lib，见 ensureDeps）。
+    """
     if filename.endswith(OWN_JAR_SUFFIX):
         return True
     if filename in vendored:
-        return True
-    if relpath.startswith('lib' + os.sep):
         return True
     return False
 
 
 def assemble_lite(vendored):
+    """装配轻量树：所有保留 jar 单份实体进 jars/ 池，原位硬链接铺回。
+
+    与全量包同一布局约定：jars/<sha256前16位>-<原文件名> 存唯一实体，
+    lib/、各插件 libs/ 里的同名文件全部是硬链接（tarfile 对同 inode
+    自动写成 tar 硬链接条目，内容只存一份；Windows 解压为普通副本）。
+    好处：实体位置确定（不随遍历顺序漂移），用户/工具可直接对照 jars/。
+    os.link 失败（跨设备/文件系统不支持）回退拷贝，只影响体积不影响正确性。
+    全量树自带的 jars/ 池不拷入（命名/内容按 lite 保留集重建）。
+    """
     if os.path.isdir(LITE_ROOT):
         shutil.rmtree(LITE_ROOT)
-    kept = dropped = 0
+    kept = dropped = linked = 0
+    seen = {}  # sha256 -> jars/ 池内实体路径
+    pooldir = os.path.join(LITE_TREE, 'jars')
     for dp, _, fns in os.walk(FULL_TREE):
         rel = os.path.relpath(dp, FULL_TREE)
-        for fn in fns:
+        if rel.split(os.sep)[0] == 'jars':
+            continue  # 全量包去重池，轻量包按保留集重建
+        for fn in sorted(fns):
             r = os.path.normpath(os.path.join(rel, fn))
             if fn.endswith(CANDIDATE_SUFFIX):
                 dropped += 1  # 驱动候选运行时按插件拉取
@@ -304,18 +348,50 @@ def assemble_lite(vendored):
             if fn.endswith('.jar') and not keep_jar(r, fn, vendored):
                 dropped += 1
                 continue
+            src = os.path.join(dp, fn)
             dst = os.path.join(LITE_TREE, r)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
-            shutil.copy2(os.path.join(dp, fn), dst)
+            if fn.endswith('.jar'):
+                with open(src, 'rb') as f:
+                    digest = hashlib.sha256(f.read()).hexdigest()
+                if digest not in seen:
+                    os.makedirs(pooldir, exist_ok=True)
+                    pool = os.path.join(pooldir, '%s-%s' % (digest[:16], fn))
+                    shutil.copy2(src, pool)
+                    seen[digest] = pool
+                try:
+                    os.link(seen[digest], dst)
+                    linked += 1
+                except OSError:
+                    shutil.copy2(src, dst)  # 不支持硬链接：回退普通拷贝
+            else:
+                shutil.copy2(src, dst)
             kept += 1
-    for fn in ('mvnw', 'mvnw.cmd', 'license.txt', 'NOTICE'):
+    for fn in ('license.txt', 'NOTICE'):
         src = os.path.join(REPO_ROOT, fn)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(LITE_TREE, fn))
             kept += 1
-    shutil.copytree(os.path.join(REPO_ROOT, '.mvn'), os.path.join(LITE_TREE, '.mvn'))
-    os.chmod(os.path.join(LITE_TREE, 'mvnw'), 0o755)
-    return kept, dropped
+    # wrapper 收敛进 bin/.mvn/：mvnw 按「脚本自身目录」找 .mvn/wrapper/
+    # maven-wrapper.properties（sh 的 $scriptDir=dirname $0，cmd 的 %~dp0），
+    # 故把脚本也放进 bin/.mvn/ 并改写查找路径为 $scriptDir/wrapper/（仅 lite
+    # 副本，替换前校验命中次数，上游 wrapper 升级改了写法则直接失败）；
+    # -f 显式指定 deps-pom，不依赖 cwd 推断项目。包根/bin 根不再有零散 wrapper 文件。
+    # 源码仓根目录的 mvnw/.mvn 仍供构建使用，不受影响。
+    wrapper_dir = os.path.join(LITE_TREE, 'bin', '.mvn')
+    shutil.copytree(os.path.join(REPO_ROOT, '.mvn'), wrapper_dir)
+    for fn, old, hits in (('mvnw', '$scriptDir/.mvn/wrapper/', 2),
+                          ('mvnw.cmd', '$scriptDir/.mvn/wrapper/', 3)):
+        text = open(os.path.join(REPO_ROOT, fn), encoding='utf-8', newline='').read()
+        if text.count(old) != hits:
+            raise SystemExit('%s 中 %r 命中 %d 次（预期 %d）：上游 wrapper 写法变了，'
+                             '请同步调整 lite 的路径改写' % (fn, old, text.count(old), hits))
+        dst = os.path.join(wrapper_dir, fn)
+        with open(dst, 'w', encoding='utf-8', newline='') as f:
+            f.write(text.replace(old, '$scriptDir/wrapper/'))
+        kept += 1
+    os.chmod(os.path.join(wrapper_dir, 'mvnw'), 0o755)
+    return kept, dropped, linked
 
 
 def make_tarball():
@@ -348,9 +424,15 @@ def main():
     vendored = vendored_jar_names()
     idx = build_repo_index()
 
-    # 先装配轻量树（只拷自研 jar / 内置驱动 / core lib / 资源），
+    # 先装配轻量树（自研 jar / 内置驱动硬链接去重 / 资源），
     # 再把 deps-pom.xml 生成进轻量树——全量树保持原样，不被污染。
-    kept, dropped = assemble_lite(vendored)
+    kept, dropped, linked = assemble_lite(vendored)
+
+    # 引擎 lib/ 三方依赖：启动 JVM 前由 datax.py 拉取（首次运行需联网）
+    lib_bom = engine_bom(vendored, idx)
+    if lib_bom:
+        generate_deps_pom(os.path.join(LITE_TREE, 'lib'), 'datax-engine',
+                          lib_bom, [], version, repos_xml)
 
     manifests = total_items = 0
     for module in parse_modules():
@@ -374,8 +456,11 @@ def main():
     size = os.path.getsize(tar_path)
     print('轻量包：%s' % tar_path)
     print('  大小：%.1f MB（sha256 %s）' % (size / 1e6, digest[:16]))
-    print('  随包文件：%d（含 %d 个 deps-pom），运行时下载 jar：%d（去重前）' % (kept + manifests, manifests, dropped))
-    print('  生成 deps-pom.xml：%d 个插件，清单条目 %d' % (manifests, total_items))
+    print('  随包文件：%d（含 %d 个插件 deps-pom + lib deps-pom），运行时下载 jar：%d（去重前）'
+          % (kept + manifests + 1, manifests, dropped))
+    print('  包内硬链接：%d 份重复 jar 收敛为单份实体' % linked)
+    print('  生成 deps-pom.xml：%d 个插件 + 引擎 lib（%d 项），清单条目 %d'
+          % (manifests, len(lib_bom), total_items))
 
 
 if __name__ == '__main__':
