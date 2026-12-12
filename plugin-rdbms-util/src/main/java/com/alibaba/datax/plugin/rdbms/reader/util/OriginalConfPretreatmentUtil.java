@@ -5,6 +5,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.common.util.ListUtil;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -23,11 +24,9 @@ public final class OriginalConfPretreatmentUtil {
     public static DataBaseType DATABASE_TYPE;
 
     public static void doPretreatment(Configuration originalConfig) {
-        // 检查 username/password 配置（必填）
-        originalConfig.getNecessaryValue(Key.USERNAME,
-                DBUtilErrorCode.REQUIRED_VALUE);
-        originalConfig.getNecessaryValue(Key.PASSWORD,
-                DBUtilErrorCode.REQUIRED_VALUE);
+        // 校验 username/password（外层一对 或 每个 connection 内一对，二选一、须成对），
+        // 并把生效账号物化到 connection[i]，供选地址/探列/切分/preCheck 全链路读取
+        CredentialUtil.validateAndMaterialize(originalConfig);
         dealWhere(originalConfig);
 
         simplifyConf(originalConfig);
@@ -62,8 +61,6 @@ public final class OriginalConfPretreatmentUtil {
     }
 
     private static void dealJdbcAndTable(Configuration originalConfig) {
-        String username = originalConfig.getString(Key.USERNAME);
-        String password = originalConfig.getString(Key.PASSWORD);
         boolean checkSlave = originalConfig.getBool(Key.CHECK_SLAVE, false);
         boolean isTableMode = originalConfig.getBool(Constant.IS_TABLE_MODE);
         boolean isPreCheck = originalConfig.getBool(Key.DRYRUN,false);
@@ -77,6 +74,10 @@ public final class OriginalConfPretreatmentUtil {
         for (int i = 0, len = conns.size(); i < len; i++) {
             Configuration connConf = Configuration
                     .from(conns.get(i).toString());
+
+            // 生效账号已在 doPretreatment 物化到 connection[i]
+            String username = connConf.getString(Key.USERNAME);
+            String password = connConf.getString(Key.PASSWORD);
 
             connConf.getNecessaryValue(Key.JDBC_URL,
                     DBUtilErrorCode.REQUIRED_VALUE);
@@ -150,8 +151,11 @@ public final class OriginalConfPretreatmentUtil {
                     String jdbcUrl = originalConfig.getString(String.format(
                             "%s[0].%s", Constant.CONN_MARK, Key.JDBC_URL));
 
-                    String username = originalConfig.getString(Key.USERNAME);
-                    String password = originalConfig.getString(Key.PASSWORD);
+                    // 探列用 connection[0] 的物化账号（外层形态下即外层账号）
+                    String username = originalConfig.getString(String.format(
+                            "%s[0].%s", Constant.CONN_MARK, Key.USERNAME));
+                    String password = originalConfig.getString(String.format(
+                            "%s[0].%s", Constant.CONN_MARK, Key.PASSWORD));
 
                     String tableName = originalConfig.getString(String.format(
                             "%s[0].%s[0]", Constant.CONN_MARK, Key.TABLE));

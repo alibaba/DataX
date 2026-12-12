@@ -7,6 +7,7 @@ import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,9 @@ public class SqliteReader extends Reader {
             this.originalConfig = super.getPluginJobConf();
             DriverLoader.loadDriver(this.originalConfig, "sqlite", "reader");
 
+            // 先拦下只配单键/混用/空白的非法形态（connection 级账号新形态），
+            // 再补占位账号；占位两键成套补在根节点，公共预处理会完成校验与物化
+            CredentialUtil.validate(this.originalConfig);
             SqlitePluginUtil.fillAnonymousAuth(this.originalConfig);
 
             Integer userConfigedFetchSize = this.originalConfig.getInt(Constant.FETCH_SIZE);

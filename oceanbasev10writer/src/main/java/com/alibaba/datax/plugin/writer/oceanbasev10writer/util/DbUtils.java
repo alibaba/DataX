@@ -20,14 +20,21 @@ public class DbUtils {
     protected static final Logger LOG = LoggerFactory.getLogger(DbUtils.class);
 
     public static String fetchSingleValueWithRetry(Configuration config, String query) {
-        final String username = config.getString(Key.USERNAME);
-        final String password = config.getString(Key.PASSWORD);
+        String username;
+        String password;
         String jdbcUrl = config.getString(Key.JDBC_URL);
 
         if (jdbcUrl == null) {
             List<Object> conns = config.getList(Constant.CONN_MARK, Object.class);
             Configuration connConf = Configuration.from(conns.get(0).toString());
             jdbcUrl = connConf.getString(Key.JDBC_URL);
+            // 未展平时用 connection[0] 的物化账号（外层形态下即外层账号）
+            username = connConf.getString(Key.USERNAME);
+            password = connConf.getString(Key.PASSWORD);
+        } else {
+            // 已展平：账号已由 prepare 提升到根
+            username = config.getString(Key.USERNAME);
+            password = config.getString(Key.PASSWORD);
         }
 
         Connection conn = null;

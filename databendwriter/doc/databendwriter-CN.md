@@ -81,8 +81,6 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
           "parameter": {
             "writeMode": "replace", 
             "onConflictColumn": ["id"],
-            "username": "databend",
-            "password": "databend",
             "column": ["a", "b", "c", "d", "e", "f", "g"],
             "batchSize": 1000,
             "preSql": [
@@ -91,6 +89,8 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
             ],
             "connection": [
               {
+                "username": "databend",
+                "password": "databend",
                 "jdbcUrl": "jdbc:databend://localhost:8000/datax",
                 "table": [
                   "sample1"
@@ -117,12 +117,12 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
     * 默认值: 无
     * 示例: jdbc:databend://localhost:8000/datax
 * username
-    * 描述: JDBC 数据源用户名
+    * 描述: JDBC 数据源用户名。配置在 connection 配置单元内，每个 connection 须与 password 成对配置（不同 connection 可用不同账号；历史外层写法继续可用，两种位置二选一、不可混用）
     * 必选: 是
     * 默认值: 无
     * 示例: databend
 * password
-    * 描述: JDBC 数据源密码
+    * 描述: JDBC 数据源密码。配置在 connection 配置单元内，与 username 成对配置
     * 必选: 是
     * 默认值: 无
     * 示例: databend

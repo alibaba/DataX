@@ -24,12 +24,12 @@ starrocksreader 通过 JDBC 从 StarRocks 读取数据，配置模型与 `mysqlr
         "reader": {
           "name": "starrocksreader",
           "parameter": {
-            "username": "root",
-            "password": "******",
             "column": ["id", "name", "created_at"],
             "splitPk": "id",
             "connection": [
               {
+                "username": "root",
+                "password": "******",
                 "table": ["t_user"],
                 "jdbcUrl": ["jdbc:mysql://127.0.0.1:9030/test"]
               }
@@ -53,10 +53,10 @@ starrocksreader 通过 JDBC 从 StarRocks 读取数据，配置模型与 `mysqlr
   "reader": {
     "name": "starrocksreader",
     "parameter": {
-      "username": "root",
-      "password": "******",
       "connection": [
         {
+          "username": "root",
+          "password": "******",
           "querySql": ["select id, name from t_user where created_at >= '2026-01-01'"],
           "jdbcUrl": ["jdbc:mysql://127.0.0.1:9030/test"]
         }
@@ -70,8 +70,8 @@ starrocksreader 通过 JDBC 从 StarRocks 读取数据，配置模型与 `mysqlr
 
 | 配置 | 说明 | 是否必须 | 默认值 |
 |------|------|----------|--------|
-| `username` | 用户名 | 是 | - |
-| `password` | 密码 | 是 | - |
+| `connection[].username` | 用户名，配置在 connection 内，每个 connection 须与 password 成对配置（不同 connection 可用不同账号；历史外层写法继续可用，两种位置二选一） | 是 | - |
+| `connection[].password` | 密码，配置在 connection 内，与 username 成对 | 是 | - |
 | `connection[].jdbcUrl` | JDBC 连接串，形如 `jdbc:mysql://host:port/database`（StarRocks 默认 FE 查询端口 9030） | 是 | - |
 | `connection[].table` | 表名数组，table 模式必填 | 否 | - |
 | `connection[].querySql` | 自定义查询语句数组，配置后 `table`/`column` 失效 | 否 | - |

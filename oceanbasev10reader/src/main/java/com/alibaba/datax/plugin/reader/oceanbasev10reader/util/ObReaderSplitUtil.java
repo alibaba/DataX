@@ -6,6 +6,7 @@ import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
 import com.alibaba.datax.plugin.rdbms.reader.util.HintUtil;
 import com.alibaba.datax.plugin.rdbms.reader.util.SingleTableSplitUtil;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.reader.oceanbasev10reader.ext.ObReaderKey;
 import org.apache.commons.lang3.StringUtils;
@@ -44,6 +45,8 @@ public final class ObReaderSplitUtil {
             Configuration connConf = Configuration.from(conns.get(i).toString());
             String jdbcUrl = connConf.getString(Key.JDBC_URL);
             sliceConfig.set(Key.JDBC_URL, jdbcUrl);
+            // 把该 connection 的物化账号提升到 slice 根，供 ObSingleTableSplitUtil/ReaderTask 读取
+            CredentialUtil.promote(sliceConfig, connConf);
             sliceConfig.set(CommonConstant.LOAD_BALANCE_RESOURCE_MARK, DataBaseType.parseIpFromJdbcUrl(jdbcUrl));
             sliceConfig.remove(Constant.CONN_MARK);
 
@@ -69,7 +72,8 @@ public final class ObReaderSplitUtil {
                     for (String table : tables) {
                         Configuration tempSlice = sliceConfig.clone();
                         tempSlice.set(Key.TABLE, table);
-                        String queryColumn = HintUtil.buildQueryColumn(jdbcUrl, table, column);
+                        String queryColumn = HintUtil.buildQueryColumn(jdbcUrl, table, column,
+                                connConf.getString(Key.USERNAME), connConf.getString(Key.PASSWORD));
                         tempSlice.set(Key.QUERY_SQL,
                                 SingleTableSplitUtil.buildQuerySql(queryColumn, table, where));
                         splittedConfigs.add(tempSlice);

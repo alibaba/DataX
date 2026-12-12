@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.rdbms.writer.util;
 
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -57,6 +58,8 @@ public final class WriterUtil {
             Configuration connConf = Configuration.from(conn.toString());
             jdbcUrl = connConf.getString(Key.JDBC_URL);
             sliceConfig.set(Key.JDBC_URL, jdbcUrl);
+            // 把该 connection 的物化账号提升到 slice 根，供 Task.init 读取
+            CredentialUtil.promote(sliceConfig, connConf);
 
             sliceConfig.remove(Constant.CONN_MARK);
 

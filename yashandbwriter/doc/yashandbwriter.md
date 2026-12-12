@@ -55,12 +55,12 @@ WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.v1, s.v2)
         "writer": {
           "name": "yashandbwriter",
           "parameter": {
-            "username": "username",
-            "password": "password",
             "column": ["id", "name"],
             "preSql": ["delete from schema.table"],
             "connection": [
               {
+                "username": "username",
+                "password": "password",
                 "jdbcUrl": "jdbc:yasdb://127.0.0.1:1688/database",
                 "table": ["schema.table"]
               }
@@ -98,14 +98,14 @@ WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.v1, s.v2)
         "writer": {
           "name": "yashandbwriter",
           "parameter": {
-            "username": "username",
-            "password": "password",
             "column": ["id", "name"],
             "writeMode": "upsert",
             "onConflictColumn": ["id"],
             "updateColumns": ["name"],
             "connection": [
               {
+                "username": "username",
+                "password": "password",
                 "jdbcUrl": "jdbc:yasdb://127.0.0.1:1688/database",
                 "table": ["schema.table"]
               }
@@ -127,12 +127,12 @@ WHEN NOT MATCHED THEN INSERT (id, name) VALUES (s.v1, s.v2)
   - 默认值：无
 
 - **username**
-  - 描述：目的数据库的用户名。
+  - 描述：目的数据库的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。
   - 必选：是
   - 默认值：无
 
 - **password**
-  - 描述：目的数据库的密码。
+  - 描述：目的数据库的密码。配置在 connection 配置单元内，与 username 成对配置。
   - 必选：是
   - 默认值：无
 

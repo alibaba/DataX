@@ -36,12 +36,12 @@ YashanDBReader 通过 JDBC 连接远程 YashanDB，并根据用户配置生成�
         "reader": {
           "name": "yashandbreader",
           "parameter": {
-            "username": "username",
-            "password": "password",
             "column": ["id", "name"],
             "splitPk": "id",
             "connection": [
               {
+                "username": "username",
+                "password": "password",
                 "table": ["schema.table"],
                 "jdbcUrl": ["jdbc:yasdb://127.0.0.1:1688/database"]
               }
@@ -75,10 +75,10 @@ YashanDBReader 通过 JDBC 连接远程 YashanDB，并根据用户配置生成�
         "reader": {
           "name": "yashandbreader",
           "parameter": {
-            "username": "username",
-            "password": "password",
             "connection": [
               {
+                "username": "username",
+                "password": "password",
                 "querySql": ["select id, name from schema.table where id < 10"],
                 "jdbcUrl": ["jdbc:yasdb://127.0.0.1:1688/database"]
               }
@@ -107,12 +107,12 @@ YashanDBReader 通过 JDBC 连接远程 YashanDB，并根据用户配置生成�
   - 默认值：无
 
 - **username**
-  - 描述：数据源的用户名。
+  - 描述：数据源的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。
   - 必选：是
   - 默认值：无
 
 - **password**
-  - 描述：数据源指定用户名的密码。
+  - 描述：数据源指定用户名的密码。配置在 connection 配置单元内，与 username 成对配置。
   - 必选：是
   - 默认值：无
 
