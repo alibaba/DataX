@@ -4,6 +4,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -83,11 +84,14 @@ public class PostgresqlWriter extends Writer {
 				// connection 缺失时由公共预处理给出报错
 				return;
 			}
-			String username = config.getNecessaryValue(Key.USERNAME, DBUtilErrorCode.REQUIRED_VALUE);
-			String password = config.getNecessaryValue(Key.PASSWORD, DBUtilErrorCode.REQUIRED_VALUE);
+			// 本方法在公共预处理之前执行：先完成二选一/配套校验与物化（幂等，公共 init 会再调）
+			CredentialUtil.validateAndMaterialize(config);
 			for (Object conn : connections) {
 				Configuration connConf = Configuration.from(conn.toString());
 				String jdbcUrl = connConf.getString(Key.JDBC_URL);
+				// 生效账号已物化到 connection[i]（外层形态下即外层账号）
+				String username = connConf.getString(Key.USERNAME);
+				String password = connConf.getString(Key.PASSWORD);
 				Connection connection = DBUtil.getConnection(DATABASE_TYPE, jdbcUrl, username, password);
 				try {
 					String version = connection.getMetaData().getDatabaseProductVersion();

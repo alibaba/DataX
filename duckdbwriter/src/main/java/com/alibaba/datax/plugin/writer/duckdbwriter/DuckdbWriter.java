@@ -4,6 +4,7 @@ import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.common.util.DriverLoader;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 
@@ -34,6 +35,9 @@ public class DuckdbWriter extends Writer {
         public void init() {
             this.originalConfig = super.getPluginJobConf();
             DriverLoader.loadDriver(this.originalConfig, "duckdb", "writer");
+            // 先拦下只配单键/混用/空白的非法形态（connection 级账号新形态），
+            // 再补占位账号；占位两键成套补在根节点，公共预处理会完成校验与物化
+            CredentialUtil.validate(this.originalConfig);
             DuckdbWriterUtil.fillAnonymousAuth(this.originalConfig);
             this.commonRdbmsWriterJob = new CommonRdbmsWriter.Job(DATABASE_TYPE);
             this.commonRdbmsWriterJob.init(this.originalConfig);
