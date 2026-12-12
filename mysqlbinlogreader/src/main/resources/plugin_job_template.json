@@ -1,0 +1,15 @@
+{
+    "name": "mysqlbinlogreader",
+    "parameter": {
+        "column": [],
+        "connection": [
+            {
+                "jdbcUrl": ["jdbc:mysql://127.0.0.1:3306"],
+                "username": "",
+                "password": "",
+                "database": [],
+                "table": []
+            }
+        ]
+    }
+}

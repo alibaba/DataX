@@ -119,6 +119,7 @@
 
         <!-- reader -->
         <module>mysqlreader</module>
+        <module>mysqlbinlogreader</module>
         <module>mariadbreader</module>
         <module>drdsreader</module>
         <module>sqlserverreader</module>
