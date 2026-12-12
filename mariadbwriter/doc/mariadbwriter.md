@@ -25,13 +25,13 @@ MariadbWriter 插件实现了写入数据到 MariaDB 目的表的功能。MariaD
                 "writer": {
                     "name": "mariadbwriter",
                     "parameter": {
-                        "username": "root",
-                        "password": "root",
                         "writeMode": "insert",
                         "column": ["id", "name"],
                         "preSql": ["delete from @table"],
                         "connection": [
                             {
+                                "username": "root",
+                                "password": "root",
                                 "table": ["table"],
                                 "jdbcUrl": "jdbc:mariadb://127.0.0.1:3306/database"
                             }

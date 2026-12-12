@@ -66,14 +66,14 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
                         ],
                         "connection": [
                             {
+                                "username": "xxx",
+                                "password":"xxx",
                                 "jdbcUrl": "||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/dbName",
                                 "table": [
                                     "test"
                                 ]
                             }
                         ],
-                        "username": "xxx",
-                        "password":"xxx",
                         "batchSize": 256,
                         "memstoreThreshold": "0.9"
                     }
@@ -138,14 +138,14 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
                         ],
                         "connection": [
                             {
+                                "username": "xxx",
+                                "password":"xxx",
                                 "jdbcUrl": "||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/dbName",
                                 "table": [
                                     "test"
                                 ]
                             }
                         ],
-                        "username": "xxx",
-                        "password":"xxx",
                         "batchSize": 256,
                         "directPath": true,
                         "rpcPort": 2882,
@@ -198,11 +198,11 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
   - 必选：否
   - 默认值：0.9
 - **username**
-  - 描述：访问oceanbase的用户名。注意当jdbcUrl配置为||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||这样的格式时，此处不配置ob的集群名和租户名。否则需要配置为三段式形式。
+  - 描述：访问oceanbase的用户名。注意当jdbcUrl配置为||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||这样的格式时，此处不配置ob的集群名和租户名。否则需要配置为三段式形式。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。
   - 必选：是
   - 默认值：无
 - **** password****
-  - 描述：访问oceanbase的密码
+  - 描述：访问oceanbase的密码。配置在 connection 配置单元内，与 username 成对配置。
   - 必选：是
   - 默认值：无
 - writerThreadCount

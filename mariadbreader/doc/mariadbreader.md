@@ -24,12 +24,12 @@ MariadbReader 插件实现了从 MariaDB 读取数据。MariaDB 使用 MySQL 协
                 "reader": {
                     "name": "mariadbreader",
                     "parameter": {
-                        "username": "root",
-                        "password": "root",
                         "column": ["id", "name"],
                         "splitPk": "id",
                         "connection": [
                             {
+                                "username": "root",
+                                "password": "root",
                                 "table": ["table"],
                                 "jdbcUrl": ["jdbc:mariadb://127.0.0.1:3306/database"]
                             }
