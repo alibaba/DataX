@@ -231,6 +231,27 @@ public class CredentialUtilTest {
     }
 
     @Test
+    public void validatePassesWhenNothingConfiguredForAnonymousPlugins() {
+        // sqlite/duckdb：两处都没配 → validate 放行，由插件补占位（实测回归 2026-12-12）
+        Configuration conf = config(null, null,
+                conn("jdbc:sqlite:/tmp/x.db", null, null));
+        CredentialUtil.validate(conf);
+        assertNull(conf.getString("username"));
+    }
+
+    @Test
+    public void validateRejectsConnOnlyUsernameEvenWithoutRoot() {
+        Configuration conf = config(null, null,
+                conn("jdbc:sqlite:/tmp/x.db", "x", null));
+        try {
+            CredentialUtil.validate(conf);
+            fail("应当抛出 DataXException");
+        } catch (DataXException e) {
+            assertTrue(e.getMessage().contains("成对"));
+        }
+    }
+
+    @Test
     public void promoteCopiesMaterializedCredentialsToSliceRoot() {
         Configuration conf = config(null, null,
                 conn("jdbc:mysql://h1:3306/db1", "u1", "p1"));

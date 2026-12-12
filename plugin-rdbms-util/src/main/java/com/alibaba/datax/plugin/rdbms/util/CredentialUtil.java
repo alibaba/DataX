@@ -35,14 +35,30 @@ public final class CredentialUtil {
     }
 
     /**
-     * 只校验二选一/配套规则，不物化。
+     * 只校验已配置凭据的合法性，不物化、不强制必填。
      *
      * <p>供无鉴权插件（sqlite/duckdb）在补占位账号<b>之前</b>调用：
-     * 先拦下「只配一个键/混用/空白」的非法形态，再由插件补占位，
+     * 两处都没配时直接放行（由插件补占位）；已配置的部分按二选一/配套规则校验，
+     * 拦下「只配一个键/混用/空白」的非法形态。占位账号两键成套补在根节点，
      * 最后由公共预处理的 {@link #validateAndMaterialize} 完成校验与物化。
-     * 占位账号两键成套补在根节点，不会触发混用报错。
      */
     public static void validate(Configuration originalConfig) {
+        boolean rootHas = originalConfig.get(USERNAME) != null || originalConfig.get(PASSWORD) != null;
+        boolean connHas = false;
+        List<Object> conns = originalConfig.getList(CONN_MARK, Object.class);
+        if (conns != null) {
+            for (Object conn : conns) {
+                Configuration connConf = Configuration.from(conn.toString());
+                if (connConf.get(USERNAME) != null || connConf.get(PASSWORD) != null) {
+                    connHas = true;
+                    break;
+                }
+            }
+        }
+        if (!rootHas && !connHas) {
+            // 无鉴权场景：两处都未配，交给插件补占位
+            return;
+        }
         doValidate(originalConfig, false);
     }
 
