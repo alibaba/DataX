@@ -1,6 +1,7 @@
 package com.alibaba.datax.plugin.reader.mysqlreader;
 
 import com.alibaba.datax.common.element.Record;
+import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
 import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsTestHarness;
@@ -22,9 +23,12 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * MySQL Reader 的 Stage-2 集成测试：通过 Testcontainers 拉起真实 MySQL 实例，
@@ -122,6 +126,72 @@ public class MysqlReaderIntegrationTest {
         assertEquals(new HashSet<Long>(Arrays.asList(3L, 4L)), recordsById.keySet());
         assertEquals("three", recordsById.get(3L).getColumn(1).asString());
         assertEquals("four", recordsById.get(4L).getColumn(1).asString());
+    }
+
+    @Test
+    @DisplayName("connection 级双账号：两个受限用户各读各表，账号串用即失败")
+    public void testReadWithPerConnectionCredentials() throws Exception {
+        // 建两个受限用户需要 CREATE USER 权限，用容器 root 账号（datax 用户只有库级权限）。
+        // MySQLContainer 把 MYSQL_ROOT_PASSWORD 设为与测试账号同密码（反编译 1.20.6 核实）。
+        try (Connection root = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), "root", PASSWORD);
+             Statement statement = root.createStatement()) {
+            statement.execute("CREATE USER IF NOT EXISTS 'dx_r1'@'%' IDENTIFIED BY 'dx_r1_pwd'");
+            statement.execute("CREATE USER IF NOT EXISTS 'dx_r2'@'%' IDENTIFIED BY 'dx_r2_pwd'");
+            statement.execute("GRANT SELECT ON " + DATABASE + "." + TABLE_ALL + " TO 'dx_r1'@'%'");
+            statement.execute("GRANT SELECT ON " + DATABASE + "." + TABLE_WHERE + " TO 'dx_r2'@'%'");
+        }
+        try {
+            Configuration jobConf = Configuration.from("{\"column\":[\"id\",\"name\"],\"connection\":["
+                    + "{\"jdbcUrl\":[\"" + MYSQL.getJdbcUrl() + "\"],\"table\":[\"" + TABLE_ALL + "\"],"
+                    + "\"username\":\"dx_r1\",\"password\":\"dx_r1_pwd\"},"
+                    + "{\"jdbcUrl\":[\"" + MYSQL.getJdbcUrl() + "\"],\"table\":[\"" + TABLE_WHERE + "\"],"
+                    + "\"username\":\"dx_r2\",\"password\":\"dx_r2_pwd\"}"
+                    + "]}");
+            List<Record> records = RdbmsTestHarness.read(DataBaseType.MySql, jobConf, 2, 1000);
+            // TABLE_ALL 3 行（id 1-3）+ TABLE_WHERE 4 行（id 1-4）；按表区分断言名字
+            assertEquals(7, records.size());
+            Set<String> names = new HashSet<String>();
+            for (Record record : records) {
+                names.add(record.getColumn(1).asString());
+            }
+            assertEquals(new HashSet<String>(Arrays.asList(
+                    "Alice", "Bob", "Cara", "one", "two", "three", "four")), names);
+        } finally {
+            try (Connection root = DriverManager.getConnection(
+                    MYSQL.getJdbcUrl(), "root", PASSWORD);
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP USER IF EXISTS 'dx_r1'@'%'");
+                statement.execute("DROP USER IF EXISTS 'dx_r2'@'%'");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("混用（外层 + connection 内账号）：预处理即报错，定位 connection[1]")
+    public void testMixedRootAndConnectionCredentialsRejected() {
+        Configuration jobConf = RdbmsConfigBuilder.reader()
+                .username(USERNAME).password(PASSWORD)
+                .jdbcUrl(MYSQL.getJdbcUrl())
+                .table(TABLE_WHERE)
+                .columns(COLUMNS_WHERE)
+                .build();
+        // 第二个 connection 再配一对账号 → 二选一冲突。
+        // 用 Configuration 而非裸 Map：下游对每个元素做 Configuration.from(elem.toString())，
+        // 裸 HashMap.toString() 不是合法 JSON（键无引号）。
+        List<Object> conns = jobConf.getList("connection", Object.class);
+        Configuration conn2 = Configuration.newDefault();
+        conn2.set("jdbcUrl", Arrays.asList(MYSQL.getJdbcUrl()));
+        conn2.set("table", Arrays.asList(TABLE_ALL));
+        conn2.set("username", "dx_r1");
+        conn2.set("password", "dx_r1_pwd");
+        conns.add(conn2);
+        jobConf.set("connection", conns);
+        DataXException e = assertThrows(DataXException.class,
+                () -> RdbmsTestHarness.read(DataBaseType.MySql, jobConf));
+        assertTrue(e.getMessage().contains("connection[1]"),
+                "报错应定位到混用的 connection[1]: " + e.getMessage());
+        assertTrue(e.getMessage().contains("二选一"), e.getMessage());
     }
 
     /**
