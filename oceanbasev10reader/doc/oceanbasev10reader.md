@@ -85,14 +85,14 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
                         "splitPk": "pk",
                         "connection": [
                             {
+                                "username":"xxx",
+                                "password":"xxx",
                                 "jdbcUrl": ["||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/dbName"],
                                 "table": [
                                     "table"
                                 ]
                             }
-                        ],
-                        "username":"xxx",
-                        "password":"xxx"
+                        ]
                     }
                 },
                 "writer": {
@@ -124,14 +124,14 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
                         "splitPk": "pk",
                         "connection": [
                             {
+                                "username":"xxx",
+                                "password":"xxx",
                                 "jdbcUrl": ["||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/dbName"],
                                 "querySql": [
                                     "select db_id,on_line_flag from db_info where db_id < 10;"
                                 ]
                             }
-                        ],
-                        "username":"xxx",
-                        "password":"xxx"
+                        ]
                     }
                 },
                 "writer": {
@@ -193,11 +193,11 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
   - 必选：否
   - 默认值：5
 - **username**
-  - 描述：访问oceanbase的用户名
+  - 描述：访问oceanbase的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。
   - 必选：是
   - 默认值：无
 - ** password**
-  - 描述：访问oceanbase的密码
+  - 描述：访问oceanbase的密码。配置在 connection 配置单元内，与 username 成对配置。
   - 必选：是
   - 默认值：无
 - **readByPartition**

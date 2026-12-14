@@ -1,6 +1,7 @@
 package com.alibaba.datax.plugin.writer.mysqlwriter;
 
 import com.alibaba.datax.common.element.Record;
+import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
@@ -25,6 +26,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -144,8 +146,7 @@ public class MysqlWriterIntegrationTest {
     /**
      * 使用 CommonRdbmsWriter.Job 完成配置预处理、preSql 执行与切分，再由 Task 真正写入数据，无脏数据即通过。
      */
-    private static void write(String table, int batchSize, String preSql, List<Record> records) {
-        RdbmsConfigBuilder builder = RdbmsConfigBuilder.writer()
+    private static void write(String table, int batchSize, String preSql, List<Record> records) {        RdbmsConfigBuilder builder = RdbmsConfigBuilder.writer()
                 .username(USERNAME).password(PASSWORD)
                 .jdbcUrl(MYSQL.getJdbcUrl())
                 .table(table)
@@ -157,6 +158,83 @@ public class MysqlWriterIntegrationTest {
         }
         Configuration jobConf = builder.build();
         RdbmsTestHarness.write(DataBaseType.MySql, jobConf, records);
+    }
+
+    @Test
+    @DisplayName("connection 级双账号多表写入：两个受限用户各写各表，preSql 用同一物化账号")
+    public void testWriteWithPerConnectionCredentials() throws Exception {
+        // 建两个受限用户需要 CREATE USER 权限，用容器 root（MySQLContainer 的 root 密码与测试账号同值）
+        try (Connection root = DriverManager.getConnection(
+                MYSQL.getJdbcUrl(), "root", PASSWORD);
+             Statement statement = root.createStatement()) {
+            statement.execute("CREATE USER IF NOT EXISTS 'dx_w1'@'%' IDENTIFIED BY 'dx_w1_pwd'");
+            statement.execute("CREATE USER IF NOT EXISTS 'dx_w2'@'%' IDENTIFIED BY 'dx_w2_pwd'");
+            statement.execute("GRANT SELECT, INSERT, DELETE ON " + DATABASE + "." + TABLE_ROUND_TRIP + " TO 'dx_w1'@'%'");
+            statement.execute("GRANT SELECT, INSERT, DELETE ON " + DATABASE + "." + TABLE_BATCH + " TO 'dx_w2'@'%'");
+        }
+        try {
+            Configuration jobConf = Configuration.from("{\"column\":[\"id\",\"name\",\"score\",\"enabled\",\"created_at\"],"
+                    + "\"writeMode\":\"insert\",\"batchSize\":10,"
+                    + "\"preSql\":[\"DELETE FROM @table\"],"
+                    + "\"connection\":["
+                    + "{\"jdbcUrl\":\"" + MYSQL.getJdbcUrl() + "\",\"table\":[\"" + TABLE_ROUND_TRIP + "\"],"
+                    + "\"username\":\"dx_w1\",\"password\":\"dx_w1_pwd\"},"
+                    + "{\"jdbcUrl\":\"" + MYSQL.getJdbcUrl() + "\",\"table\":[\"" + TABLE_BATCH + "\"],"
+                    + "\"username\":\"dx_w2\",\"password\":\"dx_w2_pwd\"}"
+                    + "]}");
+            List<Record> records = Arrays.asList(
+                    TestRecords.typedRow(1L, "conn-w", 1.5d, true, "2024-05-01"),
+                    TestRecords.typedRow(2L, "conn-w", 2.5d, false, "2024-05-02"));
+            // 多表：每个 slice 写同一组 records（writeAllSlices 驱动 Job/Task 全生命周期）
+            RdbmsTestHarness.writeAllSlices(DataBaseType.MySql, jobConf, 2, records);
+
+            for (String table : Arrays.asList(TABLE_ROUND_TRIP, TABLE_BATCH)) {
+                try (Connection connection = openConnection();
+                     Statement statement = connection.createStatement();
+                     ResultSet rs = statement.executeQuery(
+                             "SELECT COUNT(*), MIN(name), MAX(name) FROM " + table)) {
+                    assertTrue(rs.next());
+                    assertEquals(2L, rs.getLong(1), table + " 应写入 2 行");
+                    assertEquals("conn-w", rs.getString(2));
+                }
+            }
+        } finally {
+            try (Connection root = DriverManager.getConnection(
+                    MYSQL.getJdbcUrl(), "root", PASSWORD);
+                 Statement statement = root.createStatement()) {
+                statement.execute("DROP USER IF EXISTS 'dx_w1'@'%'");
+                statement.execute("DROP USER IF EXISTS 'dx_w2'@'%'");
+                statement.execute("DELETE FROM " + TABLE_ROUND_TRIP);
+                statement.execute("DELETE FROM " + TABLE_BATCH);
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("混用（外层 + connection 内账号）：预处理即报错，定位 connection[1]")
+    public void testMixedRootAndConnectionCredentialsRejected() {
+        Configuration jobConf = RdbmsConfigBuilder.writer()
+                .username(USERNAME).password(PASSWORD)
+                .jdbcUrl(MYSQL.getJdbcUrl())
+                .table(TABLE_ROUND_TRIP)
+                .columns(COLUMNS)
+                .writeMode("insert")
+                .build();
+        // 用 Configuration 而非裸 Map：下游对每个元素做 Configuration.from(elem.toString())
+        List<Object> conns = jobConf.getList("connection", Object.class);
+        Configuration conn2 = Configuration.newDefault();
+        conn2.set("jdbcUrl", MYSQL.getJdbcUrl());
+        conn2.set("table", Arrays.asList(TABLE_BATCH));
+        conn2.set("username", "dx_w2");
+        conn2.set("password", "{{SECRET_u38u8w4v}}");
+        conns.add(conn2);
+        jobConf.set("connection", conns);
+        DataXException e = assertThrows(DataXException.class,
+                () -> RdbmsTestHarness.writeAllSlices(DataBaseType.MySql, jobConf, 2,
+                        Arrays.asList(TestRecords.typedRow(1L, "x", 1d, true, "2024-05-01"))));
+        assertTrue(e.getMessage().contains("connection[1]"),
+                "报错应定位到混用的 connection[1]: " + e.getMessage());
+        assertTrue(e.getMessage().contains("二选一"), e.getMessage());
     }
 
     private static Connection openConnection() throws Exception {

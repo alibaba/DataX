@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.writer.oceanbasev10writer;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
@@ -58,6 +59,8 @@ public class OceanBaseV10Writer extends Writer {
 		@Override
 		public void init() {
 			this.originalConfig = super.getPluginJobConf();
+			// checkCompatibleMode 在公共预处理之前取账号建连：先完成二选一/配套校验与物化（幂等）
+			CredentialUtil.validateAndMaterialize(originalConfig);
 			checkCompatibleMode(originalConfig);
 			//将config中的column和table中的关键字进行转义
 			List<String> columns = originalConfig.getList(Key.COLUMN, String.class);
@@ -90,8 +93,8 @@ public class OceanBaseV10Writer extends Writer {
 				originalConfig.set(Config.OB_VERSION, version);
 			}
 
-			String username = originalConfig.getString(Key.USERNAME);
-			String password = originalConfig.getString(Key.PASSWORD);
+			String username;
+			String password;
 
 			// 获取presql配置，并执行
 			List<String> preSqls = originalConfig.getList(Key.PRE_SQL, String.class);
@@ -104,6 +107,9 @@ public class OceanBaseV10Writer extends Writer {
 				Configuration connConf = Configuration.from(connConfObject.toString());
 				// 这里的 jdbcUrl 已经 append 了合适后缀参数
 				String jdbcUrl = connConf.getString(Key.JDBC_URL);
+				// 生效账号已物化到 connection[i]（外层形态下即外层账号）
+				username = connConf.getString(Key.USERNAME);
+				password = connConf.getString(Key.PASSWORD);
 
 				List<String> tableList = connConf.getList(Key.TABLE, String.class);
 				for (String table : tableList) {
@@ -151,8 +157,6 @@ public class OceanBaseV10Writer extends Writer {
 				commonJob.post(this.originalConfig);
 				return;
 			}
-			String username = originalConfig.getString(Key.USERNAME);
-			String password = originalConfig.getString(Key.PASSWORD);
 			List<Object> conns = originalConfig.getList(Constant.CONN_MARK, Object.class);
 			List<String> postSqls = originalConfig.getList(Key.POST_SQL, String.class);
 			if (postSqls == null || postSqls.size() == 0) {
@@ -162,6 +166,9 @@ public class OceanBaseV10Writer extends Writer {
 			for (Object connConfObject : conns) {
 				Configuration connConf = Configuration.from(connConfObject.toString());
 				String jdbcUrl = connConf.getString(Key.JDBC_URL);
+				// 生效账号已物化到 connection[i]（外层形态下即外层账号）
+				String username = connConf.getString(Key.USERNAME);
+				String password = connConf.getString(Key.PASSWORD);
 				List<String> tableList = connConf.getList(Key.TABLE, String.class);
 
 				for (String table : tableList) {

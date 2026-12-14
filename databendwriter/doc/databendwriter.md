@@ -75,8 +75,6 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
         "writer": {
           "name": "databendwriter",
           "parameter": {
-            "username": "databend",
-            "password": "databend",
             "column": ["a", "b", "c", "d", "e", "f", "g"],
             "batchSize": 1000,
             "preSql": [
@@ -85,6 +83,8 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
             ],
             "connection": [
               {
+                "username": "databend",
+                "password": "databend",
                 "jdbcUrl": "jdbc:databend://localhost:8000/datax",
                 "table": [
                   "sample1"
@@ -111,12 +111,12 @@ create table if not exsits datax.sample1(a string, b int64, c date, d timestamp,
   * Default: none
   * Example: jdbc:databend://localhost:8000/datax
 * username
-  * Description: Databend user name
+  * Description: Databend user name. Configured inside each connection element, paired with password (different connections may use different accounts; the legacy parameter-level pair remains supported, but the two locations are mutually exclusive)
   * Required: yes
   * Default: none
   * Example: databend
 * password
-  * Description: Databend user password
+  * Description: Databend user password. Configured inside each connection element, paired with username
   * Required: yes
   * Default: none
   * Example: databend

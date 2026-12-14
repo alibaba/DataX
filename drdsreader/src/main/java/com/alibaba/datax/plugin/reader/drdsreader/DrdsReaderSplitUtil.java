@@ -5,6 +5,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
 import com.alibaba.datax.plugin.rdbms.reader.util.SingleTableSplitUtil;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -34,6 +35,11 @@ public class DrdsReaderSplitUtil {
             String jdbcUrl = originalSliceConfig.getString(String.format("%s[0].%s", Constant.CONN_MARK, Key.JDBC_URL)).trim();
 
             originalSliceConfig.set(Key.JDBC_URL, DataBaseType.DRDS.appendJDBCSuffixForReader(jdbcUrl));
+
+            // 单 connection 展平：把 connection[0] 的物化账号提升到根，供 getTopology/Task 读取
+            Configuration connConf = Configuration.from(
+                    originalSliceConfig.getList(Constant.CONN_MARK, Object.class).get(0).toString());
+            CredentialUtil.promote(originalSliceConfig, connConf);
 
             originalSliceConfig.remove(Constant.CONN_MARK);
             return doDrdsReaderSplit(originalSliceConfig);

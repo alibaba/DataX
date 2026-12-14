@@ -65,8 +65,6 @@ public class CommonRdbmsReader {
             Configuration queryConf = ReaderSplitUtil.doPreCheckSplit(originalConfig);
             String splitPK = queryConf.getString(Key.SPLIT_PK);
             List<Object> connList = queryConf.getList(Constant.CONN_MARK, Object.class);
-            String username = queryConf.getString(Key.USERNAME);
-            String password = queryConf.getString(Key.PASSWORD);
             ExecutorService exec;
             if (connList.size() < 10){
                 exec = Executors.newFixedThreadPool(connList.size());
@@ -76,7 +74,9 @@ public class CommonRdbmsReader {
             Collection<PreCheckTask> taskList = new ArrayList<PreCheckTask>();
             for (int i = 0, len = connList.size(); i < len; i++){
                 Configuration connConf = Configuration.from(connList.get(i).toString());
-                PreCheckTask t = new PreCheckTask(username,password,connConf,dataBaseType,splitPK);
+                // 生效账号已物化到 connection[i]（外层形态下即外层账号）
+                PreCheckTask t = new PreCheckTask(connConf.getString(Key.USERNAME),
+                        connConf.getString(Key.PASSWORD), connConf, dataBaseType, splitPK);
                 taskList.add(t);
             }
             List<Future<Boolean>> results = Lists.newArrayList();

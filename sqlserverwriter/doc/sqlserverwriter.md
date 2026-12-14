@@ -57,8 +57,6 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
                 "writer": {
                     "name": "sqlserverwriter",
                     "parameter": {
-                        "username": "root",
-                        "password": "root",
                         "column": [
                             "db_id",
                             "db_type",
@@ -75,6 +73,8 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
                         ],
                         "connection": [
                             {
+                                "username": "root",
+                                "password": "root",
                                 "table": [
                                     "db_info_for_writer"
                                 ],
@@ -122,14 +122,14 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
                 "writer": {
                     "name": "sqlserverwriter",
                     "parameter": {
-                        "username": "root",
-                        "password": "root",
                         "column": ["id", "name"],
                         "writeMode": "upsert",
                         "uniqueIndexColumn": ["id"],
                         "conflictMode": "replace",
                         "connection": [
                             {
+                                "username": "root",
+                                "password": "root",
                                 "jdbcUrl": "jdbc:sqlserver://[HOST_NAME]:PORT;DatabaseName=[DATABASE_NAME]",
                                 "table": ["test"]
                             }
@@ -161,7 +161,7 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
 
 * **username**
 
-  * 描述：目的数据库的用户名 <br />
+  * 描述：目的数据库的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。 <br />
 
   * 必选：是 <br />
 
@@ -169,7 +169,7 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
 
 * **password**
 
-  * 描述：目的数据库的密码 <br />
+  * 描述：目的数据库的密码。配置在 connection 配置单元内，与 username 成对配置。 <br />
 
   * 必选：是 <br />
 

@@ -69,7 +69,7 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
                     "name": "streamwriter",
                     //是否打印内容
                     "parameter": {
-                        "print":true,
+                        "print":true
                     }
                 }
             }
@@ -92,11 +92,11 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
                 "reader": {
                     "name": "kingbaseesreader",
                     "parameter": {
-                        "username": "xx",
-                        "password": "xx",
                         "where": "",
                         "connection": [
                             {
+                                "username": "xx",
+                                "password": "xx",
                                 "querySql": [
                                     "select db_id,on_line_flag from db_info where db_id < 10;"
                                 ],
@@ -135,7 +135,7 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 
 * **username**
 
-	* 描述：数据源的用户名 <br />
+	* 描述：数据源的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。 <br />
 
 	* 必选：是 <br />
 
@@ -143,7 +143,7 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 
 * **password**
 
-	* 描述：数据源指定用户名的密码 <br />
+	* 描述：数据源指定用户名的密码。配置在 connection 配置单元内，与 username 成对配置。 <br />
 
 	* 必选：是 <br />
 

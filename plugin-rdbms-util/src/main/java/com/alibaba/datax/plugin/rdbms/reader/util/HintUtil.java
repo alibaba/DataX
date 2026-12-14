@@ -19,15 +19,11 @@ public class HintUtil {
     private static final Logger LOG = LoggerFactory.getLogger(ReaderSplitUtil.class);
 
     private static DataBaseType dataBaseType;
-    private static String username;
-    private static String password;
     private static Pattern tablePattern;
     private static String hintExpression;
 
     public static void initHintConf(DataBaseType type, Configuration configuration){
         dataBaseType = type;
-        username = configuration.getString(Key.USERNAME);
-        password = configuration.getString(Key.PASSWORD);
         String hint = configuration.getString(Key.HINT);
         if(StringUtils.isNotBlank(hint)){
             String[] tablePatternAndHint = hint.split("#");
@@ -41,7 +37,11 @@ public class HintUtil {
         }
     }
 
-    public static String buildQueryColumn(String jdbcUrl, String table, String column){
+    /**
+     * 带账号重载：isOracleMaster 探测必须用该 connection 的生效账号（connection 级账号可与外层不同）。
+     */
+    public static String buildQueryColumn(String jdbcUrl, String table, String column,
+                                          String username, String password){
         try{
             if(tablePattern != null && DataBaseType.Oracle.equals(dataBaseType)) {
                 Matcher m = tablePattern.matcher(table);

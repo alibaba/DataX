@@ -72,8 +72,6 @@ GaussDbWriter通过 DataX 框架获取 Reader 生成的协议数据，根据你�
                 "writer": {
                     "name": "gaussdbwriter",
                     "parameter": {
-                        "username": "xx",
-                        "password": "xx",
                         "column": [
                             "id",
                             "name"
@@ -83,6 +81,8 @@ GaussDbWriter通过 DataX 框架获取 Reader 生成的协议数据，根据你�
                         ],
                         "connection": [
                             {
+                                "username": "xx",
+                                "password": "xx",
                                 "jdbcUrl": "jdbc:opengauss://127.0.0.1:3002/datax",
                                 "table": [
                                     "test"
@@ -115,7 +115,7 @@ GaussDbWriter通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 * **username**
 
-    * 描述：目的数据库的用户名 <br />
+    * 描述：目的数据库的用户名。配置在 connection 配置单元内，每个 connection 必须成对配置 username 与 password（多个 connection 可使用不同账号）。历史版本支持在 parameter 外层配置一对账号供所有 connection 共用，该方式继续可用，但两种位置二选一、不可混用。 <br />
 
     * 必选：是 <br />
 
@@ -123,7 +123,7 @@ GaussDbWriter通过 DataX 框架获取 Reader 生成的协议数据，根据你�
 
 * **password**
 
-    * 描述：目的数据库的密码 <br />
+    * 描述：目的数据库的密码。配置在 connection 配置单元内，与 username 成对配置。 <br />
 
     * 必选：是 <br />
 

@@ -12,6 +12,7 @@ import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.reader.oceanbasev10reader.ext.ReaderJob;
@@ -82,10 +83,13 @@ public class OceanBaseReader extends Reader {
         }
 
         private void setDatabaseType(Configuration config) {
-            String username = config.getString(Key.USERNAME);
-            String password = config.getString(Key.PASSWORD);
+            // 本方法在公共预处理之前执行：先完成二选一/配套校验与物化（幂等，公共 init 会再调）
+            CredentialUtil.validateAndMaterialize(config);
             List<Object> conns = originalConfig.getList(Constant.CONN_MARK, Object.class);
             Configuration connConf = Configuration.from(conns.get(0).toString());
+            // 生效账号已物化到 connection[i]（外层形态下即外层账号）
+            String username = connConf.getString(Key.USERNAME);
+            String password = connConf.getString(Key.PASSWORD);
             List<String> jdbcUrls = connConf.getList(Key.JDBC_URL, String.class);
             String jdbcUrl = jdbcUrls.get(0);
             if (jdbcUrl.startsWith(com.alibaba.datax.plugin.rdbms.writer.Constant.OB10_SPLIT_STRING)) {

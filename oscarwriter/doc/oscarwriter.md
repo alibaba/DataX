@@ -22,23 +22,21 @@ oscarwriter 复用 RDBMS writer 的公共实现（`plugin-rdbms-util` 中的 `Co
         "reader": {
           "name": "rdbmsreader",
           "parameter": {
-            "username": "SYSDBA",
-            "password": "******",
             "column": ["*"],
             "connection": [
-              { "jdbcUrl": ["jdbc:oscar://127.0.0.1:2003/OSRDB"], "table": ["t_user"] }
+              { "username": "SYSDBA", "password": "******", "jdbcUrl": ["jdbc:oscar://127.0.0.1:2003/OSRDB"], "table": ["t_user"] }
             ]
           }
         },
         "writer": {
           "name": "oscarwriter",
           "parameter": {
-            "username": "SYSDBA",
-            "password": "******",
             "column": ["id", "name"],
             "preSql": ["delete from t_user where id < 100"],
             "connection": [
               {
+                "username": "SYSDBA",
+                "password": "******",
                 "jdbcUrl": "jdbc:oscar://127.0.0.1:2003/OSRDB",
                 "table": ["t_user"]
               }
@@ -55,8 +53,8 @@ oscarwriter 复用 RDBMS writer 的公共实现（`plugin-rdbms-util` 中的 `Co
 
 | 配置 | 说明 | 是否必须 | 默认值 |
 |------|------|----------|--------|
-| `username` | 用户名 | 是 | - |
-| `password` | 密码 | 是 | - |
+| `connection[].username` | 用户名，配置在 connection 内，每个 connection 须与 password 成对配置（不同 connection 可用不同账号；历史外层写法继续可用，两种位置二选一） | 是 | - |
+| `connection[].password` | 密码，配置在 connection 内，与 username 成对 | 是 | - |
 | `column` | 目标列 | 是 | - |
 | `connection[].jdbcUrl` | JDBC 连接串，形如 `jdbc:oscar://host:port/database` | 是 | - |
 | `connection[].table` | 目标表，可配置多个 | 是 | - |

@@ -4,6 +4,7 @@ import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.Constant;
 import com.alibaba.datax.plugin.rdbms.reader.Key;
 import com.alibaba.datax.plugin.rdbms.reader.util.ObVersion;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.reader.oceanbasev10reader.ext.ObReaderKey;
@@ -92,6 +93,8 @@ public class PartitionSplitUtil {
             Configuration connConf = Configuration.from(connections.get(i).toString());
             String jdbcUrl = connConf.getString(Key.JDBC_URL);
             sliceConfig.set(Key.JDBC_URL, jdbcUrl);
+            // 把该 connection 的物化账号提升到 slice 根，供分区探测/ReaderTask 读取
+            CredentialUtil.promote(sliceConfig, connConf);
             sliceConfig.remove(Constant.CONN_MARK);
 
             List<String> tables = connConf.getList(Key.TABLE, String.class);

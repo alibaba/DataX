@@ -7,6 +7,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.util.CredentialUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -93,25 +94,26 @@ public class CommonRdbmsWriter {
 
         public void privilegeValid(Configuration originalConfig, DataBaseType dataBaseType) {
             /*检查insert 跟delete权限*/
-            String username = originalConfig.getString(Key.USERNAME);
-            String password = originalConfig.getString(Key.PASSWORD);
             List<Object> connections = originalConfig.getList(Constant.CONN_MARK,
                     Object.class);
 
             for (int i = 0, len = connections.size(); i < len; i++) {
                 Configuration connConf = Configuration.from(connections.get(i).toString());
                 String jdbcUrl = connConf.getString(Key.JDBC_URL);
+                // 生效账号已物化到 connection[i]（外层形态下即外层账号）
+                String username = connConf.getString(Key.USERNAME);
+                String password = connConf.getString(Key.PASSWORD);
                 List<String> expandedTables = connConf.getList(Key.TABLE, String.class);
                 boolean hasInsertPri = DBUtil.checkInsertPrivilege(dataBaseType, jdbcUrl, username, password, expandedTables);
 
                 if (!hasInsertPri) {
-                    throw RdbmsException.asInsertPriException(dataBaseType, originalConfig.getString(Key.USERNAME), jdbcUrl);
+                    throw RdbmsException.asInsertPriException(dataBaseType, username, jdbcUrl);
                 }
 
                 if (DBUtil.needCheckDeletePrivilege(originalConfig)) {
                     boolean hasDeletePri = DBUtil.checkDeletePrivilege(dataBaseType, jdbcUrl, username, password, expandedTables);
                     if (!hasDeletePri) {
-                        throw RdbmsException.asDeletePriException(dataBaseType, originalConfig.getString(Key.USERNAME), jdbcUrl);
+                        throw RdbmsException.asDeletePriException(dataBaseType, username, jdbcUrl);
                     }
                 }
             }
@@ -121,9 +123,6 @@ public class CommonRdbmsWriter {
         public void prepare(Configuration originalConfig) {
             int tableNumber = originalConfig.getInt(Constant.TABLE_NUMBER_MARK);
             if (tableNumber == 1) {
-                String username = originalConfig.getString(Key.USERNAME);
-                String password = originalConfig.getString(Key.PASSWORD);
-
                 List<Object> conns = originalConfig.getList(Constant.CONN_MARK,
                         Object.class);
                 if (null == conns || conns.isEmpty()) {
@@ -137,6 +136,11 @@ public class CommonRdbmsWriter {
                 // 这里的 jdbcUrl 已经 append 了合适后缀参数
                 String jdbcUrl = connConf.getString(Key.JDBC_URL);
                 originalConfig.set(Key.JDBC_URL, jdbcUrl);
+
+                // 单表展平：把 connection[0] 的物化账号提升到根，供 post()/Task 读取
+                CredentialUtil.promote(originalConfig, connConf);
+                String username = originalConfig.getString(Key.USERNAME);
+                String password = originalConfig.getString(Key.PASSWORD);
 
                 String table = connConf.getList(Key.TABLE, String.class).get(0);
                 originalConfig.set(Key.TABLE, table);

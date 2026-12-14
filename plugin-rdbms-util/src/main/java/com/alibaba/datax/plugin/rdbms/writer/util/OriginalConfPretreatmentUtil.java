@@ -25,9 +25,9 @@ public final class OriginalConfPretreatmentUtil {
 //    }
 
     public static void doPretreatment(Configuration originalConfig, DataBaseType dataBaseType) {
-        // 检查 username/password 配置（必填）
-        originalConfig.getNecessaryValue(Key.USERNAME, DBUtilErrorCode.REQUIRED_VALUE);
-        originalConfig.getNecessaryValue(Key.PASSWORD, DBUtilErrorCode.REQUIRED_VALUE);
+        // 校验 username/password（外层一对 或 每个 connection 内一对，二选一、须成对），
+        // 并把生效账号物化到 connection[i]，供 preSql/探列/切分全链路读取
+        CredentialUtil.validateAndMaterialize(originalConfig);
 
         doCheckBatchSize(originalConfig);
 
@@ -62,13 +62,16 @@ public final class OriginalConfPretreatmentUtil {
             return;
         }
 
-        String username = originalConfig.getString(Key.USERNAME);
-        String password = originalConfig.getString(Key.PASSWORD);
+        String username;
+        String password;
 
         List<Object> connections = originalConfig.getList(Constant.CONN_MARK, Object.class);
         for (Object conn : connections) {
             Configuration connConf = Configuration.from(conn.toString());
             String jdbcUrl = connConf.getString(Key.JDBC_URL);
+            // 生效账号已物化到 connection[i]
+            username = connConf.getString(Key.USERNAME);
+            password = connConf.getString(Key.PASSWORD);
             List<String> tables = connConf.getList(Key.TABLE, String.class);
 
             Connection connection = null;
@@ -227,8 +230,11 @@ public final class OriginalConfPretreatmentUtil {
         String jdbcUrl = originalConfig.getString(String.format("%s[0].%s",
                 Constant.CONN_MARK, Key.JDBC_URL));
 
-        String username = originalConfig.getString(Key.USERNAME);
-        String password = originalConfig.getString(Key.PASSWORD);
+        // 探列用 connection[0] 的物化账号（外层形态下即外层账号）
+        String username = originalConfig.getString(String.format("%s[0].%s",
+                Constant.CONN_MARK, Key.USERNAME));
+        String password = originalConfig.getString(String.format("%s[0].%s",
+                Constant.CONN_MARK, Key.PASSWORD));
         String oneTable = originalConfig.getString(String.format(
                 "%s[0].%s[0]", Constant.CONN_MARK, Key.TABLE));
 

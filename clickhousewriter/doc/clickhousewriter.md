@@ -22,22 +22,20 @@ clickhousewriter 通过 JDBC（驱动 `ru.yandex.clickhouse.ClickHouseDriver`）
         "reader": {
           "name": "mysqlreader",
           "parameter": {
-            "username": "root",
-            "password": "******",
             "column": ["id", "name", "created_at"],
             "connection": [
-              { "jdbcUrl": ["jdbc:mysql://127.0.0.1:3306/test"], "table": ["t_user"] }
+              { "username": "root", "password": "******", "jdbcUrl": ["jdbc:mysql://127.0.0.1:3306/test"], "table": ["t_user"] }
             ]
           }
         },
         "writer": {
           "name": "clickhousewriter",
           "parameter": {
-            "username": "default",
-            "password": "******",
             "column": ["id", "name", "created_at"],
             "connection": [
               {
+                "username": "default",
+                "password": "******",
                 "jdbcUrl": "jdbc:clickhouse://127.0.0.1:8123/default",
                 "table": ["t_user"]
               }
@@ -59,8 +57,8 @@ clickhousewriter 通过 JDBC（驱动 `ru.yandex.clickhouse.ClickHouseDriver`）
 
 | 配置 | 说明 | 是否必须 | 默认值 |
 |------|------|----------|--------|
-| `username` | 用户名 | 是 | - |
-| `password` | 密码 | 是 | - |
+| `connection[].username` | 用户名，配置在 connection 内，每个 connection 须与 password 成对配置（不同 connection 可用不同账号；历史外层写法继续可用，两种位置二选一） | 是 | - |
+| `connection[].password` | 密码，配置在 connection 内，与 username 成对 | 是 | - |
 | `column` | 目标列 | 是 | - |
 | `connection[].jdbcUrl` | JDBC 连接串，形如 `jdbc:clickhouse://host:port/database` | 是 | - |
 | `connection[].table` | 目标表，可配置多个 | 是 | - |
