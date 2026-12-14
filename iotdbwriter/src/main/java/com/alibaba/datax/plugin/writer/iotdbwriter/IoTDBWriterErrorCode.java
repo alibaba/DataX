@@ -4,7 +4,10 @@ import com.alibaba.datax.common.spi.ErrorCode;
 
 public enum IoTDBWriterErrorCode implements ErrorCode {
 
-    REQUIRED_VALUE("IoTDBWriter-00", "parameter value is missing");
+    REQUIRED_VALUE("IoTDBWriter-00", "parameter value is missing"),
+    ILLEGAL_VALUE("IoTDBWriter-01", "invalid parameter value"),
+    CONNECTION_FAILED("IoTDBWriter-02", "connection error"),
+    WRITE_FAILED("IoTDBWriter-03", "write error");
 
     private final String code;
     private final String description;

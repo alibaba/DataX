@@ -14,7 +14,6 @@
     <properties>
         <maven.compiler.source>8</maven.compiler.source>
         <maven.compiler.target>8</maven.compiler.target>
-        <iotdb.session.version>1.3.3</iotdb.session.version>
     </properties>
 
     <dependencies>
@@ -42,11 +41,6 @@
         <dependency>
             <groupId>org.apache.iotdb</groupId>
             <artifactId>iotdb-session</artifactId>
-            <version>${iotdb.session.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.iotdb</groupId>
-            <artifactId>node-commons</artifactId>
             <version>${iotdb.session.version}</version>
             <exclusions>
                 <!-- 日志实现由发行包 lib/ 提供，不要随插件再带一份（且 iotdb 会拖入 logback-core 1.3.14） -->
