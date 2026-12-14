@@ -60,6 +60,7 @@ public class PostgresqlWriterUpsertTest {
     public void valueHolderCasts() {
         assertEquals("?::int", PostgresqlWriterUtil.valueHolder("serial"));
         assertEquals("?::int8", PostgresqlWriterUtil.valueHolder("bigserial"));
+        assertEquals("?::int2", PostgresqlWriterUtil.valueHolder("smallserial"));
         assertEquals("?::bit varying", PostgresqlWriterUtil.valueHolder("bit"));
         assertEquals("ST_GeomFromEWKT(?)", PostgresqlWriterUtil.valueHolder("geography"));
         assertEquals("?::int4", PostgresqlWriterUtil.valueHolder("int4"));
@@ -69,7 +70,23 @@ public class PostgresqlWriterUpsertTest {
         assertEquals("?::numeric", PostgresqlWriterUtil.valueHolder("numeric"));
         // 大小写不敏感
         assertEquals("?::int", PostgresqlWriterUtil.valueHolder("SERIAL"));
+        assertEquals("?::int2", PostgresqlWriterUtil.valueHolder("SMALLSERIAL"));
         assertEquals("?::bit varying", PostgresqlWriterUtil.valueHolder("BIT"));
+    }
+
+    @Test
+    @DisplayName("类型名引用：混合大小写枚举类型加引号，已带引号的限定名不重复加引号")
+    public void valueHolderQuotesTypeNames() {
+        // issue #1733：未加引号的混合大小写 typname 会被 PostgreSQL 折叠成小写
+        assertEquals("?::\"UserStatus\"", PostgresqlWriterUtil.valueHolder("UserStatus"));
+        // pgjdbc 对非 public schema 限定类型已经返回带引号的形式，保持原样
+        assertEquals("?::\"app\".\"UserStatus\"",
+                PostgresqlWriterUtil.valueHolder("\"app\".\"UserStatus\""));
+        // 未加引号的限定名逐段处理，全小写 schema 保持原样
+        assertEquals("?::app.\"UserStatus\"", PostgresqlWriterUtil.valueHolder("app.UserStatus"));
+        // 全小写类型名及标识符内转义引号
+        assertEquals("?::userstatus", PostgresqlWriterUtil.valueHolder("userstatus"));
+        assertEquals("?::\"Weird\"\"Name\"", PostgresqlWriterUtil.valueHolder("Weird\"Name"));
     }
 
     // ---------- upsert + DO UPDATE ----------

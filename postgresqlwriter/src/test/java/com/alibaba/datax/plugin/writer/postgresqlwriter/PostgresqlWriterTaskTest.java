@@ -61,6 +61,45 @@ public class PostgresqlWriterTaskTest {
         return task;
     }
 
+    private static TestableTask enumTask(String extraJson) {
+        String json = "{"
+                + "\"username\":\"u\",\"password\":\"p\","
+                + "\"jdbcUrl\":\"jdbc:postgresql://127.0.0.1:5432/test\","
+                + "\"table\":\"t\","
+                + "\"column\":[\"id\",\"status\"],"
+                + "\"batchSize\":10,"
+                + "\"insertOrReplaceTemplate\":\"INSERT INTO %s (id,status) VALUES(?,?)\""
+                + (extraJson == null || extraJson.isEmpty() ? "" : "," + extraJson)
+                + "}";
+        Configuration conf = Configuration.from(json);
+        TestableTask task = new TestableTask(conf);
+        task.init(conf);
+        task.setMeta(Triple.of(
+                Arrays.asList("id", "status"),
+                Arrays.asList(Types.INTEGER, Types.VARCHAR),
+                Arrays.asList("int4", "UserStatus")));
+        return task;
+    }
+
+    private static TestableTask smallserialTask() {
+        String json = "{"
+                + "\"username\":\"u\",\"password\":\"p\","
+                + "\"jdbcUrl\":\"jdbc:postgresql://127.0.0.1:5432/test\","
+                + "\"table\":\"t\","
+                + "\"column\":[\"id\",\"small_id\"],"
+                + "\"batchSize\":10,"
+                + "\"insertOrReplaceTemplate\":\"INSERT INTO %s (id,small_id) VALUES(?,?)\""
+                + "}";
+        Configuration conf = Configuration.from(json);
+        TestableTask task = new TestableTask(conf);
+        task.init(conf);
+        task.setMeta(Triple.of(
+                Arrays.asList("id", "small_id"),
+                Arrays.asList(Types.INTEGER, Types.SMALLINT),
+                Arrays.asList("int4", "smallserial")));
+        return task;
+    }
+
     // ---------- insert 旧路径：行为保持不变 ----------
 
     @Test
@@ -76,6 +115,22 @@ public class PostgresqlWriterTaskTest {
     public void explicitInsertPathUnchanged() {
         TestableTask task = task(sliceConfig("\"writeMode\":\"insert\""));
         assertEquals("insert INTO t (id,name,score) VALUES(?::int4,?::varchar,?::numeric)",
+                task.buildSql());
+    }
+
+    @Test
+    @DisplayName("insert：混合大小写枚举类型名加引号（issue #1733）")
+    public void insertQuotesMixedCaseEnumType() {
+        TestableTask task = enumTask(null);
+        assertEquals("INSERT INTO t (id,status) VALUES(?::int4,?::\"UserStatus\")",
+                task.buildSql());
+    }
+
+    @Test
+    @DisplayName("insert：pgjdbc 返回的 smallserial 伪类型名映射为 int2")
+    public void insertMapsSmallserialToInt2() {
+        TestableTask task = smallserialTask();
+        assertEquals("INSERT INTO t (id,small_id) VALUES(?::int4,?::int2)",
                 task.buildSql());
     }
 
@@ -117,5 +172,14 @@ public class PostgresqlWriterTaskTest {
         TestableTask task = task(sliceConfig(
                 "\"writeMode\":\"UPSERT\",\"uniqueIndexColumn\":[\"id\"]"));
         assertTrue(task.buildSql().endsWith("ON CONFLICT (id) DO UPDATE SET name=excluded.name,score=excluded.score"));
+    }
+
+    @Test
+    @DisplayName("upsert：混合大小写枚举类型名加引号（issue #1733）")
+    public void upsertQuotesMixedCaseEnumType() {
+        TestableTask task = enumTask("\"writeMode\":\"upsert\",\"uniqueIndexColumn\":[\"id\"]");
+        assertEquals("INSERT INTO t (id,status) VALUES(?::int4,?::\"UserStatus\")"
+                        + " ON CONFLICT (id) DO UPDATE SET status=excluded.status",
+                task.buildSql());
     }
 }

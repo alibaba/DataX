@@ -33,20 +33,90 @@ public final class PostgresqlWriterUtil {
 
     /**
      * 按目标表列类型生成占位符。PostgreSQL 不允许把 varchar 参数隐式赋给
-     * 数值/布尔等列，因此统一使用 ?::type 显式转型（serial/bigserial/bit 特殊处理）。
+     * 数值/布尔等列，因此统一使用 ?::type 显式转型（serial/bigserial/smallserial/bit 特殊处理）。
      */
     public static String valueHolder(String columnType) {
         if ("serial".equalsIgnoreCase(columnType)) {
             return "?::int";
         } else if ("bigserial".equalsIgnoreCase(columnType)) {
             return "?::int8";
+        } else if ("smallserial".equalsIgnoreCase(columnType)) {
+            // pgjdbc 对自增 int2 列返回伪类型名 smallserial，映射到底层真实类型 int2
+            return "?::int2";
         } else if ("bit".equalsIgnoreCase(columnType)) {
             return "?::bit varying";
         } else if ("geography".equalsIgnoreCase(columnType)) {
             // 使用 ST_GeomFromEWKT 绑定 EWKT 文本，以保留 SRID
             return "ST_GeomFromEWKT(?)";
         }
-        return "?::" + columnType;
+        return "?::" + quoteTypeName(columnType);
+    }
+
+    /**
+     * 引用类型名中的标识符，避免 PostgreSQL 把未加引号的混合大小写类型名折叠成小写。
+     * pgjdbc 对简单类型返回原始 typname（如 {@code UserStatus}），此时需要写成
+     * {@code "UserStatus"}；对非 public schema 限定类型则已经返回带引号形式
+     * （如 {@code "app"."UserStatus"}），不能再重复包一层引号。
+     */
+    private static String quoteTypeName(String columnType) {
+        if (StringUtils.isEmpty(columnType)) {
+            return columnType;
+        }
+        StringBuilder quoted = new StringBuilder(columnType.length() + 4);
+        int segmentStart = 0;
+        boolean inQuotes = false;
+        for (int i = 0; i < columnType.length(); i++) {
+            char ch = columnType.charAt(i);
+            if (ch == '"') {
+                if (inQuotes && i + 1 < columnType.length() && columnType.charAt(i + 1) == '"') {
+                    // 已加引号标识符内的转义双引号，跳过第二个引号
+                    i++;
+                } else {
+                    inQuotes = !inQuotes;
+                }
+            } else if (ch == '.' && !inQuotes) {
+                appendTypeNameSegment(quoted, columnType.substring(segmentStart, i));
+                quoted.append('.');
+                segmentStart = i + 1;
+            }
+        }
+        appendTypeNameSegment(quoted, columnType.substring(segmentStart));
+        return quoted.toString();
+    }
+
+    private static void appendTypeNameSegment(StringBuilder target, String segment) {
+        if (segment.isEmpty()) {
+            return;
+        }
+        if (isQuotedIdentifier(segment) || isSimpleLowerIdentifier(segment)) {
+            target.append(segment);
+            return;
+        }
+        target.append('"').append(segment.replace("\"", "\"\"")).append('"');
+    }
+
+    private static boolean isQuotedIdentifier(String segment) {
+        return segment.length() >= 2
+                && segment.charAt(0) == '"'
+                && segment.charAt(segment.length() - 1) == '"';
+    }
+
+    private static boolean isSimpleLowerIdentifier(String segment) {
+        char first = segment.charAt(0);
+        if (!isLowerAsciiLetter(first) && first != '_') {
+            return false;
+        }
+        for (int i = 1; i < segment.length(); i++) {
+            char ch = segment.charAt(i);
+            if (!isLowerAsciiLetter(ch) && !(ch >= '0' && ch <= '9') && ch != '_' && ch != '$') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isLowerAsciiLetter(char ch) {
+        return ch >= 'a' && ch <= 'z';
     }
 
     /**
