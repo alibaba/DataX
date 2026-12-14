@@ -1,0 +1,6 @@
+{
+    "name": "mysqlbinlogreader",
+    "class": "com.alibaba.datax.plugin.reader.mysqlbinlogreader.MysqlBinlogReader",
+    "description": "useScene: prod. mechanism: replicate as a MySQL slave via COM_BINLOG_DUMP, read row changes (INSERT/UPDATE_BEFORE/UPDATE_AFTER/DELETE) of a [start, end) binlog window per connection, one connection per task.",
+    "developer": "alibaba"
+}
