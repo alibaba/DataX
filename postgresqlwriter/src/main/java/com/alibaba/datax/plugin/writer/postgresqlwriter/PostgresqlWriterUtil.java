@@ -33,7 +33,7 @@ public final class PostgresqlWriterUtil {
 
     /**
      * 按目标表列类型生成占位符。PostgreSQL 不允许把 varchar 参数隐式赋给
-     * 数值/布尔等列，因此统一使用 ?::type 显式转型（serial/bigserial/smallserial/bit 特殊处理）。
+     * 数值/布尔等列，因此统一使用 ?::type 显式转型（serial/bigserial/smallserial/bit/char 特殊处理）。
      */
     public static String valueHolder(String columnType) {
         if ("serial".equalsIgnoreCase(columnType)) {
@@ -45,6 +45,13 @@ public final class PostgresqlWriterUtil {
             return "?::int2";
         } else if ("bit".equalsIgnoreCase(columnType)) {
             return "?::bit varying";
+        } else if ("char".equalsIgnoreCase(columnType)
+                || "character".equalsIgnoreCase(columnType)
+                || "bpchar".equalsIgnoreCase(columnType)) {
+            // JDBC 元数据里的类型名不带长度：PostgreSQL 中 ?::char 等价于 character(1)，
+            // 会把 '01' 静默截成 '0'（#1928）。统一转成不带长度的 varchar（不截断），
+            // 长度校验与定长补齐交给目标列自身的赋值语义，与不带 cast 的 INSERT 一致。
+            return "?::varchar";
         } else if ("geography".equalsIgnoreCase(columnType)) {
             // 使用 ST_GeomFromEWKT 绑定 EWKT 文本，以保留 SRID
             return "ST_GeomFromEWKT(?)";

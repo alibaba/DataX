@@ -66,7 +66,7 @@ public class PgComplexTypeWriterTest {
     }
 
     @Test
-    @DisplayName("占位符：serial/bigserial/bit 保持原样，geography 走 ST_GeomFromEWKT，其余 ?::type")
+    @DisplayName("占位符：serial/bigserial/bit 保持原样，char 族走 varchar，geography 走 ST_GeomFromEWKT，其余 ?::type")
     public void testCalcValueHolder() {
         assertEquals("?::int", task.calcValueHolder("serial"));
         assertEquals("?::int8", task.calcValueHolder("bigserial"));
@@ -77,6 +77,19 @@ public class PgComplexTypeWriterTest {
         assertEquals("?::geometry", task.calcValueHolder("geometry"));
         assertEquals("?::_text", task.calcValueHolder("_text"));
         assertEquals("?::int4", task.calcValueHolder("int4"));
+        // char 族类型名不带长度会截断数据（#1928），统一走 varchar
+        assertEquals("?::varchar", task.calcValueHolder("char"));
+        assertEquals("?::varchar", task.calcValueHolder("character"));
+        assertEquals("?::varchar", task.calcValueHolder("bpchar"));
+    }
+
+    @Test
+    @DisplayName("char/bpchar 列按字符串绑定，配合 ?::varchar 占位符不截断")
+    public void testCharColumnBindsString() throws Exception {
+        taskWithColumns("c2").fill(ps, 0, Types.CHAR, "bpchar", new StringColumn("01"));
+        taskWithColumns("c1").fill(ps, 1, Types.CHAR, "char", new StringColumn("01"));
+        verify(ps).setString(1, "01");
+        verify(ps).setString(2, "01");
     }
 
     @Test

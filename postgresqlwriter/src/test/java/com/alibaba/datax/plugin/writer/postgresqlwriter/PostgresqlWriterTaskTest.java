@@ -182,4 +182,51 @@ public class PostgresqlWriterTaskTest {
                         + " ON CONFLICT (id) DO UPDATE SET status=excluded.status",
                 task.buildSql());
     }
+
+    // ---------- char/character/bpchar 列：占位符走 varchar，避免 ?::char 截断（#1928） ----------
+
+    /**
+     * char 列场景：c2 为 char(2)（官方驱动报 bpchar），c1 为内部 "char"（驱动报 char），
+     * ce 为另一驱动可能报的 character，v2 为 varchar(2)。元数据类型名不带长度。
+     */
+    private static TestableTask charTask(Configuration conf) {
+        TestableTask task = new TestableTask(conf);
+        task.init(conf);
+        task.setMeta(Triple.of(
+                Arrays.asList("id", "c2", "c1", "ce", "v2"),
+                Arrays.asList(Types.INTEGER, Types.CHAR, Types.CHAR, Types.CHAR, Types.VARCHAR),
+                Arrays.asList("int4", "bpchar", "char", "character", "varchar")));
+        return task;
+    }
+
+    private static Configuration charSliceConfig(String extraJson) {
+        String json = "{"
+                + "\"username\":\"u\",\"password\":\"p\","
+                + "\"jdbcUrl\":\"jdbc:postgresql://127.0.0.1:5432/test\","
+                + "\"table\":\"t\","
+                + "\"column\":[\"id\",\"c2\",\"c1\",\"ce\",\"v2\"],"
+                + "\"batchSize\":10,"
+                + "\"insertOrReplaceTemplate\":\"INSERT INTO %s (id,c2,c1,ce,v2) VALUES(?,?,?,?,?)\""
+                + (extraJson == null || extraJson.isEmpty() ? "" : "," + extraJson)
+                + "}";
+        return Configuration.from(json);
+    }
+
+    @Test
+    @DisplayName("insert 路径：char/character/bpchar 列占位符为 ?::varchar，不生成 ?::char")
+    public void insertCharColumnsCastToVarchar() {
+        TestableTask task = charTask(charSliceConfig(null));
+        assertEquals("INSERT INTO t (id,c2,c1,ce,v2) VALUES(?::int4,?::varchar,?::varchar,?::varchar,?::varchar)",
+                task.buildSql());
+    }
+
+    @Test
+    @DisplayName("upsert 路径：char/character/bpchar 列占位符同样为 ?::varchar")
+    public void upsertCharColumnsCastToVarchar() {
+        TestableTask task = charTask(charSliceConfig(
+                "\"writeMode\":\"upsert\",\"uniqueIndexColumn\":[\"id\"]"));
+        assertEquals("INSERT INTO t (id,c2,c1,ce,v2) VALUES(?::int4,?::varchar,?::varchar,?::varchar,?::varchar)"
+                        + " ON CONFLICT (id) DO UPDATE SET c2=excluded.c2,c1=excluded.c1,ce=excluded.ce,v2=excluded.v2",
+                task.buildSql());
+    }
 }
