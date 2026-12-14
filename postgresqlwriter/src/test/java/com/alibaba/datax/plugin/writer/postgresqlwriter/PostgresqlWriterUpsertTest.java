@@ -56,7 +56,7 @@ public class PostgresqlWriterUpsertTest {
     // ---------- ?::type 占位符 ----------
 
     @Test
-    @DisplayName("列类型占位符：serial/bigserial/bit 特殊处理，其余 ?::type 强转")
+    @DisplayName("列类型占位符：serial/bigserial/bit 特殊处理，char 族走 varchar，其余 ?::type 强转")
     public void valueHolderCasts() {
         assertEquals("?::int", PostgresqlWriterUtil.valueHolder("serial"));
         assertEquals("?::int8", PostgresqlWriterUtil.valueHolder("bigserial"));
@@ -67,9 +67,16 @@ public class PostgresqlWriterUpsertTest {
         assertEquals("?::timestamp", PostgresqlWriterUtil.valueHolder("timestamp"));
         assertEquals("?::bool", PostgresqlWriterUtil.valueHolder("bool"));
         assertEquals("?::numeric", PostgresqlWriterUtil.valueHolder("numeric"));
+        // char 族类型名不带长度：?::char/?::character 等价于 character(1) 会截断数据（#1928），统一走 varchar
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("char"));
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("character"));
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("bpchar"));
         // 大小写不敏感
         assertEquals("?::int", PostgresqlWriterUtil.valueHolder("SERIAL"));
         assertEquals("?::bit varying", PostgresqlWriterUtil.valueHolder("BIT"));
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("CHAR"));
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("CHARACTER"));
+        assertEquals("?::varchar", PostgresqlWriterUtil.valueHolder("BPCHAR"));
     }
 
     // ---------- upsert + DO UPDATE ----------
