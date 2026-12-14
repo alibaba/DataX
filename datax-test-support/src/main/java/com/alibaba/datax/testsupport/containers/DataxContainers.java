@@ -1,9 +1,13 @@
 package com.alibaba.datax.testsupport.containers;
 
+import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.MariaDBContainer;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.utility.DockerImageName;
+
+import java.time.Duration;
 
 /**
  * 统一钉版本、钉连接参数的数据库容器工厂。
@@ -25,6 +29,24 @@ public final class DataxContainers {
     public static final String MYSQL_IMAGE = "mysql:8.0.36";
     public static final String MARIADB_IMAGE = "mariadb:10.11";
     public static final String POSTGRESQL_IMAGE = "postgres:14.15";
+
+    /**
+     * openGauss 官方镜像（版本钉死；3.x/5.x/7.x 用于 GaussDB 插件回归矩阵）。
+     *
+     * <p>7.x 用 RC2.B015 而不是更新的 RC3.B025：后者镜像（含 latest）缺少
+     * {@code libopenblas.so.0}，gaussdb 进程在初始化阶段就无法启动。</p>
+     */
+    public static final String OPENGAUSS_3X_IMAGE = "opengauss/opengauss:3.1.0";
+    public static final String OPENGAUSS_5X_IMAGE = "opengauss/opengauss:5.0.0";
+    public static final String OPENGAUSS_7X_IMAGE = "opengauss/opengauss:7.0.0-RC2.B015";
+
+    /** openGauss 容器内固定端口。 */
+    public static final int OPENGAUSS_PORT = 5432;
+    /** 官方镜像 entrypoint 自动创建的普通账号（初始用户 omm 不允许远程连接）。 */
+    public static final String OPENGAUSS_USERNAME = "gaussdb";
+    /** 满足 openGauss 密码复杂度要求（大小写/数字/特殊字符，长度 8+）。 */
+    public static final String OPENGAUSS_PASSWORD = "Datax@Pass123";
+    public static final String OPENGAUSS_DATABASE = "postgres";
 
     /** 统一测试账号：消费方请引用常量，避免与工厂默认值漂移。 */
     public static final String USERNAME = "datax";
@@ -79,6 +101,34 @@ public final class DataxContainers {
                 .withUrlParam("characterEncoding", "utf8")
                 .withUrlParam("socketTimeout", "60000")
                 .withUrlParam("connectTimeout", "30000");
+    }
+
+    /**
+     * openGauss 容器（官方镜像，镜像 tag 由调用方指定，如 {@link #OPENGAUSS_3X_IMAGE}）。
+     *
+     * <p>官方镜像要求 privileged 运行；entrypoint 会先起临时 server 完成初始化
+     * （建库/建 gaussdb 账号）再停掉临时 server、重启正式进程。临时 server 也会监听
+     * 端口，因此不能只等端口就绪（会在认证阶段被正在切换的临时 server 断开）；
+     * 这里等 entrypoint 的初始化完成日志，调用方再用连接探针等到正式 server 可鉴权。
+     * 首次启动可能需要 1 分钟以上，启动超时放宽到 5 分钟。</p>
+     *
+     * <p>测试统一连默认存在的 postgres 库、账号
+     * {@link #OPENGAUSS_USERNAME}/{@link #OPENGAUSS_PASSWORD}（entrypoint 在
+     * 非 postgres 默认库初始化时自动创建）。</p>
+     */
+    public static GenericContainer<?> openGauss(String image) {
+        return new GenericContainer<>(DockerImageName.parse(image))
+                .withExposedPorts(OPENGAUSS_PORT)
+                .withPrivilegedMode(true)
+                .withEnv("GS_PASSWORD", OPENGAUSS_PASSWORD)
+                .waitingFor(Wait.forLogMessage(".*init process complete; ready for start up.*", 1)
+                        .withStartupTimeout(Duration.ofMinutes(5)));
+    }
+
+    /** openGauss 测试用 JDBC URL（jdbc:opengauss://，与 DataBaseType.GaussDB 一致）。 */
+    public static String openGaussJdbcUrl(GenericContainer<?> container) {
+        return "jdbc:opengauss://" + container.getHost() + ":"
+                + container.getMappedPort(OPENGAUSS_PORT) + "/" + OPENGAUSS_DATABASE;
     }
 
     /**

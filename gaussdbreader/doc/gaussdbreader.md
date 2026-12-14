@@ -227,6 +227,16 @@ GaussDbReader插件实现了从GaussDB读取数据。在底层实现上，GaussD
 
 	* 默认值：1024 <br />
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 openGauss JDBC 驱动版本。GaussDbReader 发布包在插件 `ext_libs/` 目录下携带 3.x / 5.x / 6.x / 7.x 四个大版本的最新驱动（文件名形如 `opengauss-jdbc-<版本>-og.jar.candidate`，当前为 `3.1.1-og`、`5.1.0-og`、`6.0.6-og`、`7.0.0-og`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。例如 `3.1.1-og`、`5.1.0-og`、`6.0.6-og`、`7.0.0-og`。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `7.0.0-og`，即 7.x 最新版） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写大版本号（如 `3`、`5`、`6`、`7`），DriverLoader 按文件名包含匹配自动选用该系列当前携带的驱动（如 `7` 命中 `7.0.0-og`）；建议写到能区分候选的粒度（如 `7.0.0-og`）。发布包内置的驱动均为 `-og` 分类符（`org.opengauss.Driver` + `jdbc:opengauss://`），普通版驱动类为 `org.postgresql.Driver`，不适用于本插件。插件同时内置 BouncyCastle（`bcprov-jdk18on`），SM3 认证无需再手工放置 bcprov jar。如需使用发布包未携带的驱动版本，可自行将 `-og` 驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 
 ### 3.3 类型转换
 
