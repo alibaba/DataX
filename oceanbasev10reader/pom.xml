@@ -44,6 +44,21 @@
             <artifactId>mysql-connector-java</artifactId>
             <version>8.0.28</version>
         </dependency>
+        <!-- OceanBase JDBC 驱动：本插件走 DataBaseType.OceanBase（com.alipay.oceanbase.jdbc.Driver），
+             集成测试也靠它连 OceanBase CE。src/main/libs 下的 oceanbase-client-1.1.10.jar 只由
+             assembly 拷进发行包，不在 maven classpath 上，所以这里必须显式声明。
+             原先靠 plugin-rdbms-util 传递，已改为插件自己声明。 -->
+        <dependency>
+            <groupId>com.oceanbase</groupId>
+            <artifactId>oceanbase-client</artifactId>
+            <version>${oceanbase.client.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>log4j</groupId>
             <artifactId>log4j</artifactId>
