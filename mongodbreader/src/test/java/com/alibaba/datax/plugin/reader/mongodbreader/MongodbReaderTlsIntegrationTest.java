@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 覆盖 PR #418 引入的 sslMode 三种取值（two-way / client-authentication / no-authentication），
  * 以及缺少证书库、sslMode 取值非法等错误分支。
  *
- * <p>证书夹具见 {@code test-resources/mongo-tls}（reader/writer 共用）。</p>
+ * <p>证书夹具见 {@code datax-test-support/test-resources/mongo-tls}（reader/writer 共用）。</p>
  *
  * <p>本机没有 Docker（或未暴露 DOCKER_HOST）时由
  * {@link Testcontainers#disabledWithoutDocker()} 自动跳过，而不是失败。</p>

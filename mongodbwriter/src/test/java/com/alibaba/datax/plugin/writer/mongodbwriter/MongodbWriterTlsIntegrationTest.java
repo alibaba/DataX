@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 覆盖 PR #418 引入的 sslMode 三种取值，并验证 Job.init（切分阶段）与 Task.init（写入阶段）
  * 都会按同一份 SSL 配置建连——PR 原实现只改了 Task，Job 侧仍然走明文连接。
  *
- * <p>证书夹具见 {@code test-resources/mongo-tls}（reader/writer 共用）。</p>
+ * <p>证书夹具见 {@code datax-test-support/test-resources/mongo-tls}（reader/writer 共用）。</p>
  *
  * <p>本机没有 Docker（或未暴露 DOCKER_HOST）时由
  * {@link Testcontainers#disabledWithoutDocker()} 自动跳过，而不是失败。</p>
