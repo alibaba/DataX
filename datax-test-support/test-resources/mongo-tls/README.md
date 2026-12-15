@@ -2,6 +2,8 @@
 
 这里存放 Testcontainers 集成测试用的自签名证书，用于验证 `mongodbreader` / `mongodbwriter`
 的 `sslMode`（two-way / client-authentication / no-authentication）配置。
+目录归属 `datax-test-support` 模块（`datax-test-support/test-resources/mongo-tls`），
+放在 `src` 之外以免生成的私钥被当作资源打进 jar。
 
 文件说明：
 
@@ -17,7 +19,7 @@
 `generate.sh`，因此不需要额外准备步骤；也可以手动重新生成：
 
 ```bash
-cd test-resources/mongo-tls
+cd datax-test-support/test-resources/mongo-tls
 ./generate.sh
 ```
 

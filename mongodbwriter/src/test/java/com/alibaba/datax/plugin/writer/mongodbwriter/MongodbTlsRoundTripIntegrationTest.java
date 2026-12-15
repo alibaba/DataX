@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 的分工：那两个类分别只验证"读"与"写"，本类验证两者串起来在同一条 TLS 链路上仍然正确，
  * 覆盖真实作业里 reader 的列类型映射结果能否被 writer 原样落库。</p>
  *
- * <p>证书夹具见 {@code test-resources/mongo-tls}（reader/writer 共用）。</p>
+ * <p>证书夹具见 {@code datax-test-support/test-resources/mongo-tls}（reader/writer 共用）。</p>
  *
  * <p>本机没有 Docker（或未暴露 DOCKER_HOST）时由
  * {@link Testcontainers#disabledWithoutDocker()} 自动跳过，而不是失败。</p>

@@ -15,12 +15,14 @@ import java.nio.channels.FileLock;
 /**
  * MongoDB TLS 集成测试的公共夹具：拉起"只接受 TLS 连接"的 mongod，并对外提供证书库路径。
  *
- * <p>证书夹具位于仓库根目录 {@code test-resources/mongo-tls/}，由该目录下的
- * {@code generate.sh} 生成。夹具不入库（内含私钥，提交会被 GitHub 私钥扫描拦截），
- * 因此这里在缺失时自动执行 {@code generate.sh}，让第一次运行测试的人不需要额外步骤。</p>
+ * <p>证书夹具位于 {@code datax-test-support/test-resources/mongo-tls/}（本模块目录下，
+ * 不进 classpath，避免生成的私钥被打进 jar），由该目录下的 {@code generate.sh} 生成。
+ * 夹具不入库（内含私钥，提交会被 GitHub 私钥扫描拦截），因此这里在缺失时自动执行
+ * {@code generate.sh}，让第一次运行测试的人不需要额外步骤。</p>
  *
- * <p>夹具通过 {@code user.dir} 向上查找仓库根目录定位，因此要求以模块（或其子目录）为工作目录
- * 运行测试——Maven Surefire 的默认工作目录正是模块目录。</p>
+ * <p>夹具通过 {@code user.dir} 向上查找仓库根目录定位（根目录下存在
+ * {@code datax-test-support/test-resources/mongo-tls}），因此要求以仓库内模块（或其子目录）
+ * 为工作目录运行测试——Maven Surefire 的默认工作目录正是模块目录。</p>
  */
 public final class MongoTlsFixtures {
 
@@ -35,7 +37,8 @@ public final class MongoTlsFixtures {
      */
     public static final String STORE_PASSWORD = "changeit";
 
-    private static final String FIXTURE_DIR_NAME = "mongo-tls";
+    /** 夹具目录相对仓库根目录的路径。 */
+    private static final String FIXTURE_RELATIVE_PATH = "datax-test-support/test-resources/mongo-tls";
 
     /**
      * 生成脚本的必产文件；任一缺失即视为夹具不完整，需要重新生成。
@@ -88,7 +91,7 @@ public final class MongoTlsFixtures {
         }
         File dir = new File(System.getProperty("user.dir", ".")).getAbsoluteFile();
         while (dir != null) {
-            File candidate = new File(new File(dir, "test-resources"), FIXTURE_DIR_NAME);
+            File candidate = new File(dir, FIXTURE_RELATIVE_PATH);
             if (candidate.isDirectory()) {
                 ensureFixtures(candidate);
                 fixtureDir = candidate;
@@ -96,7 +99,7 @@ public final class MongoTlsFixtures {
             }
             dir = dir.getParentFile();
         }
-        throw new IllegalStateException("从当前工作目录向上找不到 test-resources/" + FIXTURE_DIR_NAME
+        throw new IllegalStateException("从当前工作目录向上找不到 " + FIXTURE_RELATIVE_PATH
                 + "，请从仓库内运行测试");
     }
 
