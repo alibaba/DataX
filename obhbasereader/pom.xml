@@ -30,6 +30,19 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- ObHbaseReader 用 DataBaseType.OceanBase 连 sys 租户查元信息，驱动由本模块自己声明，
+             不依赖 plugin-rdbms-util / oceanbasev10reader 的传递。 -->
+        <dependency>
+            <groupId>com.oceanbase</groupId>
+            <artifactId>oceanbase-client</artifactId>
+            <version>${oceanbase.client.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>org.apache.zookeeper</groupId>
             <artifactId>zookeeper</artifactId>

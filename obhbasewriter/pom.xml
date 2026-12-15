@@ -36,6 +36,19 @@
                 </exclusion>
             </exclusions>
         </dependency>
+        <!-- ObHbaseWriter 用 DataBaseType.OceanBase 连 sys 租户（ObHbaseWriter.java:138），
+             驱动原先靠 plugin-rdbms-util 传递，现改为本模块显式声明。 -->
+        <dependency>
+            <groupId>com.oceanbase</groupId>
+            <artifactId>oceanbase-client</artifactId>
+            <version>${oceanbase.client.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.google.guava</groupId>
+                    <artifactId>guava</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
