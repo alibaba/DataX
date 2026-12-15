@@ -4,6 +4,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.DriverLoader;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
@@ -22,6 +23,7 @@ public class GaussDbWriter extends Writer {
         @Override
         public void init() {
             this.originalConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.originalConfig, "gaussdb", "writer");
 
             // warn：not like mysql, GaussDB only support insert mode, don't use
             String writeMode = this.originalConfig.getString(Key.WRITE_MODE);
@@ -63,6 +65,7 @@ public class GaussDbWriter extends Writer {
         @Override
         public void init() {
             this.writerSliceConfig = super.getPluginJobConf();
+            DriverLoader.loadDriver(this.writerSliceConfig, "gaussdb", "writer");
             this.commonRdbmsWriterSlave = new CommonRdbmsWriter.Task(DATABASE_TYPE){
                 @Override
                 public String calcValueHolder(String columnType){
