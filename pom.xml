@@ -91,6 +91,8 @@
              字节码 target 均为 Java 8（major 52，已验证） -->
         <sqlite.driver.version>3.55.0.0</sqlite.driver.version>
         <duckdb.driver.version>2.0.1.0</duckdb.driver.version>
+        <!-- IoTDB 2.0.10 是 reader 和 writer 共用的 Java 8 字节码基线。 -->
+        <iotdb.session.version>2.0.10</iotdb.session.version>
         <!-- mariadbreader/mariadbwriter 默认驱动：Java 8 兼容的最新稳定版
              （4.0.0 起要求 Java 17，仓库基线是 JDK 8，不能用）。
              候选：1.8.0（1.x 末版）/ 2.7.15（2.x 末版）/ 3.0.11（3.0 末版）/ 3.5.11（默认），
