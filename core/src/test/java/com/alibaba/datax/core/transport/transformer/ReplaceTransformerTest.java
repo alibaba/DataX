@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
- * dx_replace：把指定区间替换为指定字符串，常用于手机号/身份证脱敏。
+ * dx_replace：按位置或按字符串替换，按位置模式常用于手机号/身份证脱敏。
  */
 public class ReplaceTransformerTest {
 
@@ -57,12 +57,65 @@ public class ReplaceTransformerTest {
     }
 
     @Test
-    @DisplayName("参数个数不为 4 时报 TRANSFORMER_ILLEGAL_PARAMETER")
+    @DisplayName("按字符串替换全部匹配内容")
+    public void testReplaceByString() {
+        Record record = recordWith("dataxTest-datax");
+        transformer.evaluate(record, 0, "datax", "DataX");
+        assertEquals("DataXTest-DataX", record.getColumn(0).asString());
+    }
+
+    @Test
+    @DisplayName("按字符串替换按字面量匹配，不按正则解释")
+    public void testReplaceByStringLiteral() {
+        Record record = recordWith("a.b.c");
+        transformer.evaluate(record, 0, ".", "-");
+        assertEquals("a-b-c", record.getColumn(0).asString());
+    }
+
+    @Test
+    @DisplayName("按字符串替换时无匹配内容保持原值")
+    public void testReplaceByStringNoMatch() {
+        Record record = recordWith("dataxTest");
+        transformer.evaluate(record, 0, "not-exists", "x");
+        assertEquals("dataxTest", record.getColumn(0).asString());
+    }
+
+    @Test
+    @DisplayName("按字符串替换时 null 列被跳过")
+    public void testReplaceByStringNullValue() {
+        Record record = new DefaultRecord();
+        record.addColumn(new StringColumn((String) null));
+        assertSame(record, transformer.evaluate(record, 0, "a", "b"));
+        assertNull(record.getColumn(0).asString());
+    }
+
+    @Test
+    @DisplayName("按字符串替换时搜索串或替换串为 null 报 TRANSFORMER_ILLEGAL_PARAMETER")
+    public void testReplaceByStringNullParameter() {
+        Record record = recordWith("dataxTest");
+        assertEquals(TransformerErrorCode.TRANSFORMER_ILLEGAL_PARAMETER,
+                assertThrows(DataXException.class,
+                        () -> transformer.evaluate(record, 0, (String) null, "x")).getErrorCode());
+        assertEquals(TransformerErrorCode.TRANSFORMER_ILLEGAL_PARAMETER,
+                assertThrows(DataXException.class,
+                        () -> transformer.evaluate(record, 0, "x", (String) null)).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("参数个数不为 3 或 4 时报 TRANSFORMER_ILLEGAL_PARAMETER")
     public void testIllegalParameterCount() {
         Record record = recordWith("abc");
         assertEquals(TransformerErrorCode.TRANSFORMER_ILLEGAL_PARAMETER,
                 assertThrows(DataXException.class,
-                        () -> transformer.evaluate(record, 0, "1", "1")).getErrorCode());
+                        () -> transformer.evaluate(record, 0, "1")).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("位置替换的长度为 Integer.MAX_VALUE 时不发生溢出")
+    public void testReplaceWithMaxLength() {
+        Record record = recordWith("dataxTest");
+        transformer.evaluate(record, 0, "2", String.valueOf(Integer.MAX_VALUE), "*");
+        assertEquals("da*", record.getColumn(0).asString());
     }
 
     @Test

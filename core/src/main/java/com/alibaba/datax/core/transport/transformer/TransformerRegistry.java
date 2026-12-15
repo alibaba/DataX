@@ -36,6 +36,10 @@ public class TransformerRegistry {
         registTransformer(new SubstrTransformer());
         registTransformer(new PadTransformer());
         registTransformer(new ReplaceTransformer());
+        registTransformer(new RegexReplaceTransformer());
+        registTransformer(new ConcatTransformer());
+        registTransformer(new LowerCaseTransformer());
+        registTransformer(new UpperCaseTransformer());
         registTransformer(new FilterTransformer());
         registTransformer(new GroovyTransformer());
         registTransformer(new DigestTransformer());

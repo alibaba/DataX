@@ -25,7 +25,8 @@ public class TransformerRegistryTest {
     @DisplayName("内置 transformer 全部注册成功")
     public void testNativeTransformersRegistered() {
         List<String> names = Arrays.asList(
-                "dx_substr", "dx_pad", "dx_replace", "dx_filter", "dx_groovy", "dx_digest");
+                "dx_substr", "dx_pad", "dx_replace", "dx_regex_replace", "dx_concat",
+                "dx_upper_case", "dx_lower_case", "dx_filter", "dx_groovy", "dx_digest");
         assertTrue(TransformerRegistry.getAllSuportTransformer().containsAll(names),
                 "missing native transformer in " + TransformerRegistry.getAllSuportTransformer());
 
