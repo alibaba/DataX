@@ -37,7 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * （默认 9.0.1，候选 8.6.1 / 9.0.1，两代驱动与两代服务端交叉兼容，已实测）。</p>
  *
  * <p>KingbaseesWriter.calcValueHolder 对占位符附加 ?::columnType 显式转型，
- * setString 写入数值/布尔列无需 stringtype=unspecified（裸 jdbcUrl 已实测可写）。</p>
+ * setString 写入数值/布尔列无需 stringtype=unspecified；该策略在 oracle / pg 两种
+ * 服务端兼容模式下均实测可写（裸 jdbcUrl）。作为对照：裸 ? 占位符（无显式转型）
+ * 在 pg 模式数值列、oracle 模式布尔列上都会被服务端拒绝，不构成可用的写入路径。</p>
  */
 abstract class AbstractKingbaseesWriterServerIntegrationTest {
 
@@ -62,6 +64,9 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
 
     /** 与该服务端大版本配套的驱动版本（V8R6 -> 8.6.1，V9 -> 9.0.1）。 */
     protected abstract String matchingDriverVersion();
+
+    /** 容器初始化的兼容模式（DataxContainers.KINGBASEES_DB_MODE_*）。 */
+    protected abstract String compatMode();
 
     protected static Map<String, File> candidates() throws Exception {
         return DriverLoaderTestSupport.versions(
@@ -157,6 +162,27 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
              ResultSet rs = statement.executeQuery("SELECT COUNT(*) FROM " + TABLE)) {
             assertTrue(rs.next());
             assertEquals(1L, rs.getLong(1), "preSql=DELETE FROM @table 应先清空再写入");
+        }
+    }
+
+    @Test
+    @DisplayName("服务端兼容模式与容器初始化参数一致（'' IS NULL / dual 行为差异）")
+    public void serverCompatibilityModeMatches() throws Exception {
+        try (Connection connection = openConnection(container());
+             Statement statement = connection.createStatement()) {
+            if (DataxContainers.KINGBASEES_DB_MODE_ORACLE.equals(compatMode())) {
+                // oracle 模式：空串即 NULL，且存在 dual 虚表
+                try (ResultSet rs = statement.executeQuery("SELECT '' IS NULL FROM dual")) {
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean(1), "oracle 兼容模式应 '' IS NULL = true");
+                }
+            } else {
+                // pg 模式：空串不是 NULL，dual 不存在
+                try (ResultSet rs = statement.executeQuery("SELECT '' IS NULL")) {
+                    assertTrue(rs.next());
+                    assertFalse(rs.getBoolean(1), "pg 兼容模式应 '' IS NULL = false");
+                }
+            }
         }
     }
 

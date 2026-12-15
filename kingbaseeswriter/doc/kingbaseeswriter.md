@@ -192,7 +192,7 @@ KingbaseesWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 * **driverVersion**
 
-	* 描述：指定本次作业使用的 KingbaseES JDBC 驱动版本。KingbaseesWriter 发布包在插件 `ext_libs/` 目录下携带 V8 / V9 两个系列的最新驱动（文件名形如 `kingbase8-<版本>.jar.candidate`，当前为 `8.6.1`、`9.0.1`，Maven 坐标 `cn.com.kingbase:kingbase8`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。两代驱动与 V8R6 / V9 服务端交叉兼容（已实测）。
+	* 描述：指定本次作业使用的 KingbaseES JDBC 驱动版本。KingbaseesWriter 发布包在插件 `ext_libs/` 目录下携带 V8 / V9 两个系列的最新驱动（文件名形如 `kingbase8-<版本>.jar.candidate`，当前为 `8.6.1`、`9.0.1`，Maven 坐标 `cn.com.kingbase:kingbase8`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。两代驱动与 V8R6 / V9 服务端（oracle / pg 兼容模式）交叉兼容（已实测）。写入占位符附带 `?::类型` 显式转型，两种兼容模式下数值/布尔列均可直接写入，无需在 jdbcUrl 附加 stringtype 参数。
 
 	* 必选：否 <br />
 

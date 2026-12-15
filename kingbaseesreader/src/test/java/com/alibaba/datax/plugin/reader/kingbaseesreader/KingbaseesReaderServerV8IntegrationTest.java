@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * KingbaseES Reader V8R6 服务端回归（if010/kingbase:v008r006c008b0014 容器）。
+ * KingbaseES Reader V8R6 服务端回归（if010/kingbase:v008r006c008b0014 容器，oracle 兼容模式）。
  * 无 Docker 时自动跳过。
  */
 @Testcontainers(disabledWithoutDocker = true)
@@ -45,5 +45,10 @@ public class KingbaseesReaderServerV8IntegrationTest extends AbstractKingbaseesR
     @Override
     protected String matchingDriverVersion() {
         return "8.6.1";
+    }
+
+    @Override
+    protected String compatMode() {
+        return DataxContainers.KINGBASEES_DB_MODE_ORACLE;
     }
 }

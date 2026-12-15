@@ -63,6 +63,9 @@ public final class DataxContainers {
     public static final String KINGBASEES_PASSWORD = "DataxTest123";
     /** initdb 默认创建的普通库（另有 kingbase/security 等系统库）。 */
     public static final String KINGBASEES_DATABASE = "test";
+    /** 兼容模式（initdb --dbmode，建库时固定）：oracle 兼容 / pg 兼容。 */
+    public static final String KINGBASEES_DB_MODE_ORACLE = "oracle";
+    public static final String KINGBASEES_DB_MODE_PG = "pg";
 
     /** 统一测试账号：消费方请引用常量，避免与工厂默认值漂移。 */
     public static final String USERNAME = "datax";
@@ -159,11 +162,26 @@ public final class DataxContainers {
      * <p>测试统一连 initdb 默认创建的 {@link #KINGBASEES_DATABASE} 库。</p>
      */
     public static GenericContainer<?> kingbaseES(String image) {
-        return new GenericContainer<>(DockerImageName.parse(image))
+        return kingbaseES(image, KINGBASEES_DB_MODE_ORACLE);
+    }
+
+    /**
+     * 同 {@link #kingbaseES(String)}，兼容模式可指定（{@link #KINGBASEES_DB_MODE_ORACLE}
+     * / {@link #KINGBASEES_DB_MODE_PG}，经 DB_MODE 传给 initdb，建库时固定）。
+     *
+     * <p>pg 模式必须同时关 ENABLE_CI：entrypoint 默认 --enable-ci（大小写不敏感）
+     * 仅 oracle 模式可用，pg 模式下 initdb 直接报错退出（已实测）。</p>
+     */
+    public static GenericContainer<?> kingbaseES(String image, String dbMode) {
+        GenericContainer<?> container = new GenericContainer<>(DockerImageName.parse(image))
                 .withExposedPorts(KINGBASEES_PORT)
                 .withEnv("DB_PASSWORD", KINGBASEES_PASSWORD)
-                .waitingFor(Wait.forListeningPort()
-                        .withStartupTimeout(Duration.ofMinutes(5)));
+                .withEnv("DB_MODE", dbMode);
+        if (KINGBASEES_DB_MODE_PG.equalsIgnoreCase(dbMode)) {
+            container.withEnv("ENABLE_CI", "no");
+        }
+        return container.waitingFor(Wait.forListeningPort()
+                .withStartupTimeout(Duration.ofMinutes(5)));
     }
 
     /** KingbaseES 测试用 JDBC URL（jdbc:kingbase8://，与 DataBaseType.KingbaseES 一致）。 */

@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
- * KingbaseES Writer V9 服务端回归（if010/kingbase:v009r001c001b0025 容器）。
+ * KingbaseES Writer V9 服务端回归（if010/kingbase:v009r001c001b0025 容器，oracle 兼容模式）。
  * 无 Docker 时自动跳过。
  */
 @Testcontainers(disabledWithoutDocker = true)
@@ -45,5 +45,10 @@ public class KingbaseesWriterServerV9IntegrationTest extends AbstractKingbaseesW
     @Override
     protected String matchingDriverVersion() {
         return "9.0.1";
+    }
+
+    @Override
+    protected String compatMode() {
+        return DataxContainers.KINGBASEES_DB_MODE_ORACLE;
     }
 }

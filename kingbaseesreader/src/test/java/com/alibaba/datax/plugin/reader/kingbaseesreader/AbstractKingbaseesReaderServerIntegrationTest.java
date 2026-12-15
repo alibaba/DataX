@@ -27,6 +27,7 @@ import java.util.Set;
 import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -38,8 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 携带的全部 2 个驱动版本（8.6.1 / 9.0.1）在隔离类加载器中都能被 DriverLoader
  * 选中并连接成功（两代驱动与两代服务端交叉兼容，已实测）。</p>
  *
- * <p>容器为 if010 社区镜像，entrypoint 默认 oracle 兼容模式 + 大小写不敏感：
- * DATE 列按 timestamp 返回（oracle 语义），读取断言与 GMT+8 渲染口径对齐。</p>
+ * <p>容器为 if010 社区镜像，服务端兼容模式（oracle / pg，建库时固定）由子类指定：
+ * oracle 模式 DATE 列按 timestamp 返回，asString 渲染为 "2024-01-15 00:00:00"；
+ * pg 模式 DATE 为纯日期（Types.DATE），asString 渲染为 "2024-01-15"——断言按模式区分。
+ * 每个服务端版本×兼容模式组合都验证服务端实际初始化模式（'' IS NULL / dual 行为差异）。</p>
  */
 abstract class AbstractKingbaseesReaderServerIntegrationTest {
 
@@ -65,6 +68,9 @@ abstract class AbstractKingbaseesReaderServerIntegrationTest {
 
     /** 与该服务端大版本配套的驱动版本（V8R6 -> 8.6.1，V9 -> 9.0.1）。 */
     protected abstract String matchingDriverVersion();
+
+    /** 容器初始化的兼容模式（DataxContainers.KINGBASEES_DB_MODE_*）。 */
+    protected abstract String compatMode();
 
     protected static Map<String, File> candidates() throws Exception {
         return DriverLoaderTestSupport.versions(
@@ -146,7 +152,10 @@ abstract class AbstractKingbaseesReaderServerIntegrationTest {
                 assertEquals("Alice", record.getColumn(1).asString());
                 assertEquals(95.5d, record.getColumn(2).asDouble(), 0.001d);
                 assertEquals(Boolean.TRUE, record.getColumn(3).asBoolean());
-                assertEquals("2024-01-15 00:00:00", record.getColumn(4).asString());
+                // oracle 模式 DATE 按 timestamp 返回（带时分秒）；pg 模式 DATE 为纯日期
+                String expectedDate = DataxContainers.KINGBASEES_DB_MODE_ORACLE.equals(compatMode())
+                        ? "2024-01-15 00:00:00" : "2024-01-15";
+                assertEquals(expectedDate, record.getColumn(4).asString());
             }
         }
         assertEquals(new HashSet<Long>(Arrays.asList(1L, 2L, 3L)), ids);
@@ -195,6 +204,27 @@ abstract class AbstractKingbaseesReaderServerIntegrationTest {
         }
         assertEquals(2, total, "where id >= 2 应读到 2 行");
         assertEquals(new HashSet<Long>(Arrays.asList(2L, 3L)), ids);
+    }
+
+    @Test
+    @DisplayName("服务端兼容模式与容器初始化参数一致（'' IS NULL / dual 行为差异）")
+    public void serverCompatibilityModeMatches() throws Exception {
+        try (Connection connection = openConnection(container());
+             Statement statement = connection.createStatement()) {
+            if (DataxContainers.KINGBASEES_DB_MODE_ORACLE.equals(compatMode())) {
+                // oracle 模式：空串即 NULL，且存在 dual 虚表
+                try (ResultSet rs = statement.executeQuery("SELECT '' IS NULL FROM dual")) {
+                    assertTrue(rs.next());
+                    assertTrue(rs.getBoolean(1), "oracle 兼容模式应 '' IS NULL = true");
+                }
+            } else {
+                // pg 模式：空串不是 NULL，dual 不存在
+                try (ResultSet rs = statement.executeQuery("SELECT '' IS NULL")) {
+                    assertTrue(rs.next());
+                    assertFalse(rs.getBoolean(1), "pg 兼容模式应 '' IS NULL = false");
+                }
+            }
+        }
     }
 
     @Test
