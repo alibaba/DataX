@@ -8,6 +8,7 @@ import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
 import com.alibaba.datax.testsupport.containers.DataxContainers;
 import com.alibaba.datax.testsupport.util.Await;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
@@ -23,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,6 +47,15 @@ abstract class AbstractGaussDbReaderServerIntegrationTest {
             "3.1.1-og", "5.1.0-og", "6.0.6-og", "7.0.0-og");
 
     protected abstract GenericContainer<?> container();
+
+    @BeforeAll
+    public static void pinJvmTimeZone() {
+        // openGauss 驱动按 JVM 默认时区把 DATE/TIMESTAMP 解析为当地零点 epoch，
+        // 而 DateColumn.asString 固定按 GMT+8 渲染（ColumnCast.DateCast）。
+        // CI runner 时区是 UTC，不钉住会把 2024-01-15 渲染成 2024-01-15 08:00:00；
+        // 统一钉 GMT+8，保证任何 runner 上断言值一致（父类 @BeforeAll 先于子类执行）。
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+8"));
+    }
 
     /** select version() 里用于识别服务端大版本的子串。 */
     protected abstract String expectedServerVersion();

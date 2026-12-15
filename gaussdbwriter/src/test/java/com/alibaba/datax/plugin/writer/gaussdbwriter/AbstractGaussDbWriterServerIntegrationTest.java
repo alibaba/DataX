@@ -8,6 +8,7 @@ import com.alibaba.datax.common.util.DriverLoaderTestSupport;
 import com.alibaba.datax.plugin.rdbms.testsupport.RdbmsConfigBuilder;
 import com.alibaba.datax.testsupport.containers.DataxContainers;
 import com.alibaba.datax.testsupport.util.Await;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.TimeZone;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -43,6 +45,13 @@ abstract class AbstractGaussDbWriterServerIntegrationTest {
             "3.1.1-og", "5.1.0-og", "6.0.6-og", "7.0.0-og");
 
     protected abstract GenericContainer<?> container();
+
+    @BeforeAll
+    public static void pinJvmTimeZone() {
+        // 与 reader 回归同口径：钉住 JVM 默认时区为 GMT+8，消除 runner 时区差异
+        // （造数 java.sql.Date.valueOf 与驱动 setDate/getDate 都依赖 JVM 默认时区）。
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT+8"));
+    }
 
     /** select version() 里用于识别服务端大版本的子串。 */
     protected abstract String expectedServerVersion();
