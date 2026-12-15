@@ -227,6 +227,16 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 
 	* 默认值：1024 <br />
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 KingbaseES JDBC 驱动版本。KingbaseesReader 发布包在插件 `ext_libs/` 目录下携带 V8 / V9 两个系列的最新驱动（文件名形如 `kingbase8-<版本>.jar.candidate`，当前为 `8.6.1`、`9.0.1`，Maven 坐标 `cn.com.kingbase:kingbase8`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。两代驱动与 V8R6 / V9 服务端交叉兼容（已实测）。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `9.0.1`，即 V9 系列最新） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。建议写完整版本号（如 `8.6.1`、`9.0.1`），DriverLoader 按文件名包含匹配选用。驱动类为 `com.kingbase8.Driver`，URL 前缀 `jdbc:kingbase8://`。旧版本发布包内置的 `kingbase8-8.2.0.jar`（V8R2 时代驱动，随 libs 固定加载）已移除；如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 
 ### 3.3 类型转换
 

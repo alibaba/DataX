@@ -1,0 +1,49 @@
+package com.alibaba.datax.plugin.reader.kingbaseesreader;
+
+import com.alibaba.datax.testsupport.containers.DataxContainers;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * KingbaseES Reader V8R6 服务端回归（if010/kingbase:v008r006c008b0014 容器）。
+ * 无 Docker 时自动跳过。
+ */
+@Testcontainers(disabledWithoutDocker = true)
+@DisplayName("KingbaseES Reader V8R6 真实数据库回归测试")
+public class KingbaseesReaderServerV8IntegrationTest extends AbstractKingbaseesReaderServerIntegrationTest {
+
+    @Container
+    private static final GenericContainer<?> KINGBASEES =
+            DataxContainers.kingbaseES(DataxContainers.KINGBASEES_V8_IMAGE);
+
+    @BeforeAll
+    public static void setUp() throws Exception {
+        setUpDataxHome();
+        seed(KINGBASEES);
+    }
+
+    @AfterAll
+    public static void tearDown() throws Exception {
+        clearDataxHome();
+        cleanup(KINGBASEES);
+    }
+
+    @Override
+    protected GenericContainer<?> container() {
+        return KINGBASEES;
+    }
+
+    @Override
+    protected String expectedServerVersion() {
+        return "V008R006C008B0014";
+    }
+
+    @Override
+    protected String matchingDriverVersion() {
+        return "8.6.1";
+    }
+}

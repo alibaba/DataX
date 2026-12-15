@@ -40,6 +40,13 @@ public final class DataxContainers {
     public static final String OPENGAUSS_5X_IMAGE = "opengauss/opengauss:5.0.0";
     public static final String OPENGAUSS_7X_IMAGE = "opengauss/opengauss:7.0.0-RC2.B015";
 
+    /**
+     * KingbaseES 社区镜像（if010，版本钉死；V8R6 / V9 用于 KingbaseES 插件回归矩阵）。
+     * 镜像内置试用 license，仅限开发测试；entrypoint 默认 oracle 兼容模式 + 大小写不敏感。
+     */
+    public static final String KINGBASEES_V8_IMAGE = "if010/kingbase:v008r006c008b0014";
+    public static final String KINGBASEES_V9_IMAGE = "if010/kingbase:v009r001c001b0025";
+
     /** openGauss 容器内固定端口。 */
     public static final int OPENGAUSS_PORT = 5432;
     /** 官方镜像 entrypoint 自动创建的普通账号（初始用户 omm 不允许远程连接）。 */
@@ -47,6 +54,15 @@ public final class DataxContainers {
     /** 满足 openGauss 密码复杂度要求（大小写/数字/特殊字符，长度 8+）。 */
     public static final String OPENGAUSS_PASSWORD = "Datax@Pass123";
     public static final String OPENGAUSS_DATABASE = "postgres";
+
+    /** KingbaseES 容器内固定端口。 */
+    public static final int KINGBASEES_PORT = 54321;
+    /** entrypoint 默认超级用户（DB_USER 默认值）。 */
+    public static final String KINGBASEES_USERNAME = "system";
+    /** 经 DB_PASSWORD 环境变量传给 initdb，满足密码复杂度要求。 */
+    public static final String KINGBASEES_PASSWORD = "DataxTest123";
+    /** initdb 默认创建的普通库（另有 kingbase/security 等系统库）。 */
+    public static final String KINGBASEES_DATABASE = "test";
 
     /** 统一测试账号：消费方请引用常量，避免与工厂默认值漂移。 */
     public static final String USERNAME = "datax";
@@ -129,6 +145,31 @@ public final class DataxContainers {
     public static String openGaussJdbcUrl(GenericContainer<?> container) {
         return "jdbc:opengauss://" + container.getHost() + ":"
                 + container.getMappedPort(OPENGAUSS_PORT) + "/" + OPENGAUSS_DATABASE;
+    }
+
+    /**
+     * KingbaseES 容器（if010 社区镜像，镜像 tag 由调用方指定，如 {@link #KINGBASEES_V8_IMAGE}）。
+     *
+     * <p>entrypoint 先 initdb（默认 oracle 兼容模式 + 大小写不敏感，超级用户
+     * {@link #KINGBASEES_USERNAME}，密码经 DB_PASSWORD 传入）再 sys_ctl start；
+     * initdb 阶段不监听端口，等端口就绪即可，调用方再用连接探针等到可鉴权。
+     * 首次启动含 initdb 约需 30 秒，启动超时放宽到 5 分钟。entrypoint 末尾的
+     * sudo/cron setup 在受限容器里会报 pam_open_session 错误，不影响数据库启动。</p>
+     *
+     * <p>测试统一连 initdb 默认创建的 {@link #KINGBASEES_DATABASE} 库。</p>
+     */
+    public static GenericContainer<?> kingbaseES(String image) {
+        return new GenericContainer<>(DockerImageName.parse(image))
+                .withExposedPorts(KINGBASEES_PORT)
+                .withEnv("DB_PASSWORD", KINGBASEES_PASSWORD)
+                .waitingFor(Wait.forListeningPort()
+                        .withStartupTimeout(Duration.ofMinutes(5)));
+    }
+
+    /** KingbaseES 测试用 JDBC URL（jdbc:kingbase8://，与 DataBaseType.KingbaseES 一致）。 */
+    public static String kingbaseESJdbcUrl(GenericContainer<?> container) {
+        return "jdbc:kingbase8://" + container.getHost() + ":"
+                + container.getMappedPort(KINGBASEES_PORT) + "/" + KINGBASEES_DATABASE;
     }
 
     /**
