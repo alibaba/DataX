@@ -33,13 +33,22 @@ dx_substr(1,"5","10")  column 1的value为“dataxTest”=>"Test"
          dx_pad(1,"r","4","A"), 如果column 1 的值为 xyz=> xyzA， 值为 xyzzzzz => xyzz
 ```
 3. dx_replace
-  * 参数：4个
+  * 参数：3个或4个
       * 第一个参数：字段编号，对应record中第几个字段。
-      * 第二个参数：字段值的开始位置。
-      * 第三个参数：需要替换的字段长度。
-      * 第四个参数：需要替换的字符串。
-  * 返回： 从字符串的指定位置（包含）替换指定长度的字符串。如果开始位置非法抛出异常。如果字段为空值，直接返回（即不参与本transformer）
-  * 举例：
+      * 3 参数模式（按字符串查找替换）：
+          * 第二个参数：需要查找的字符串。
+          * 第三个参数：替换后的字符串。
+          * 返回：把字段值中所有匹配的子串替换为指定字符串（按字面量匹配，不是正则）。如果字段为空值，直接返回（即不参与本transformer）
+          * 举例：
+```
+dx_replace(1,"datax","DataX")  column 1的value为“dataxTest-datax”=>"DataXTest-DataX"
+```
+      * 4 参数模式（按位置替换）：
+          * 第二个参数：字段值的开始位置。
+          * 第三个参数：需要替换的字段长度。
+          * 第四个参数：需要替换的字符串。
+          * 返回： 从字符串的指定位置（包含）替换指定长度的字符串。如果开始位置非法抛出异常。如果字段为空值，直接返回（即不参与本transformer）
+          * 举例：
 ```
 dx_replace(1,"2","4","****")  column 1的value为“dataxTest”=>"da****est"
 dx_replace(1,"5","10","****")  column 1的value为“dataxTest”=>"datax****"
@@ -120,6 +129,45 @@ String code3 = "Column column = record.getColumn(1);\n" +
                 " String newValue= finalPad + oriValue;\n" +
                 " record.setColumn(1, new StringColumn(newValue));\n" +
                 " return record;";
+```
+
+7. dx_upper_case
+  * 参数：1个
+      * 第一个参数：字段编号，对应record中第几个字段。
+  * 返回：如果字段是字符串类型，转换为大写后返回；字段为空值或不是字符串类型时跳过（不参与本transform）。
+  * 举例：
+```
+dx_upper_case(1)  column 1的value为“DataX”=>"DATAX"
+```
+8. dx_lower_case
+  * 参数：1个
+      * 第一个参数：字段编号，对应record中第几个字段。
+  * 返回：如果字段是字符串类型，转换为小写后返回；字段为空值或不是字符串类型时跳过（不参与本transform）。
+  * 举例：
+```
+dx_lower_case(1)  column 1的value为“DataX”=>"datax"
+```
+9. dx_regex_replace
+  * 参数：3个
+      * 第一个参数：字段编号，对应record中第几个字段。
+      * 第二个参数：Java 正则表达式（不能为空串）。
+      * 第三个参数：替换字符串，支持 `$1`、`${name}` 等 Java 捕获组引用；可以为空串。
+  * 返回：用正则表达式替换字段中所有匹配内容，等价于 `Matcher.replaceAll`。字段为 null 时跳过；非字符串列按 `asString()` 转成字符串处理并写回 StringColumn；空字符串照常参与匹配。pattern 为空、正则语法非法或参数个数不对时在任务启动校验时抛 `TRANSFORMER_ILLEGAL_PARAMETER`。
+  * 举例：
+```
+dx_regex_replace(2,"(\\d{3})\\d{4}(\\d{4})","$1****$2")  column 2的value为“13812345678”=>"138****5678"
+```
+
+10. dx_concat
+  * 参数：2 个或以上
+      * 第一个参数：目标列编号，结果写入该列；目标列必须已存在于 record 中。
+      * 后续参数：拼接模板 token，按顺序拼接：`@N` 引用第 N 列；`@@` 表示字面量 `@`；其他内容按字面量拼接。至少需要 1 个 token。
+  * 返回：源列值为 null 时按空字符串参与拼接；非字符串列按 `asString()` 转成字符串；目标列和源列相同时先读取所有源值再写回。非法 token（如 `@abc`、`@-1`）或缺少 paras 时在任务启动校验时报 `TRANSFORMER_ILLEGAL_PARAMETER`。
+  * 举例：
+```
+dx_concat(2,"@0","-","@1")  column 0="DataX", column 1="2026" => column 2="DataX-2026"
+dx_concat(2,"prefix-","@0")  column 0="DataX" => column 2="prefix-DataX"
+dx_concat(1,"@@home-","@0")  column 0="DataX" => column 1="@home-DataX"
 ```
 
 ## Job定义

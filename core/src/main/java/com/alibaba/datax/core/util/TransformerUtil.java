@@ -94,6 +94,10 @@ public class TransformerUtil {
             TransformerExecution transformerExecution = new TransformerExecution(transformerInfo, transformerExecutionParas);
 
             transformerExecution.genFinalParas();
+            if (transformerInfo.getTransformer() instanceof ComplexTransformerProxy) {
+                ComplexTransformerProxy proxy = (ComplexTransformerProxy) transformerInfo.getTransformer();
+                proxy.getRealTransformer().validateParas(transformerExecution.getFinalParas());
+            }
             result.add(transformerExecution);
             i++;
             LOG.info(String.format(" %s of transformer init success. name=%s, isNative=%s parameter = %s"

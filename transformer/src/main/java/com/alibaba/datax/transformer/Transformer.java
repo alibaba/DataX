@@ -25,4 +25,11 @@ public abstract class Transformer {
      * @param paras  transformer函数参数
      */
     abstract public Record evaluate(Record record, Object... paras);
+
+    /**
+     * 参数校验，由框架在任务启动前调用；默认不校验。
+     * @param paras transformer函数参数
+     */
+    public void validateParas(Object... paras) {
+    }
 }
