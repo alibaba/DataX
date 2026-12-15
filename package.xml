@@ -109,6 +109,13 @@
             <outputDirectory>datax</outputDirectory>
         </fileSet>
         <fileSet>
+            <directory>polardboreader/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
             <directory>kingbaseesreader/target/datax/</directory>
             <includes>
                 <include>**/*.*</include>
@@ -435,6 +442,13 @@
         </fileSet>
 		<fileSet>
             <directory>postgresqlwriter/target/datax/</directory>
+            <includes>
+                <include>**/*.*</include>
+            </includes>
+            <outputDirectory>datax</outputDirectory>
+        </fileSet>
+        <fileSet>
+            <directory>polardbowriter/target/datax/</directory>
             <includes>
                 <include>**/*.*</include>
             </includes>

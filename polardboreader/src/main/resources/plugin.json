@@ -1,0 +1,7 @@
+{
+    "name": "polardboreader",
+    "defaultDriverVersion": "42.7.15.1",
+    "class": "com.alibaba.datax.plugin.reader.polardboreader.PolarDBOReader",
+    "description": "Read from PolarDB for PostgreSQL (Compatible with Oracle) over JDBC.",
+    "developer": "alibaba"
+}

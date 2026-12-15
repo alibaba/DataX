@@ -48,6 +48,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 |                    | OceanBase                       |     √      |     √      | [读](oceanbasev10reader/doc/oceanbasev10reader.md) 、[写](oceanbasev10writer/doc/oceanbasev10writer.md) |
 |                    | SQLServer                       |     √      |     √      |                               [读](sqlserverreader/doc/sqlserverreader.md) 、[写](sqlserverwriter/doc/sqlserverwriter.md)                               |
 |                    | PostgreSQL                      |     √      |     √      |                             [读](postgresqlreader/doc/postgresqlreader.md) 、[写](postgresqlwriter/doc/postgresqlwriter.md)                             |
+|                    | PolarDB PostgreSQL版（兼容Oracle） |     √      |     √      | [读](polardboreader/doc/polardboreader.md) 、[写](polardbowriter/doc/polardbowriter.md) |
 |                    | DRDS                            |     √      |     √      |                                         [读](drdsreader/doc/drdsreader.md) 、[写](drdswriter/doc/drdswriter.md)                                         |
 |                   | Kingbase                       |     √      |     √      | [读](kingbaseesreader/doc/kingbaseesreader.md) 、[写](kingbaseeswriter/doc/kingbaseeswriter.md) |
 |                   | YashanDB                       |     √      |     √      | [读](yashandbreader/doc/yashandbreader.md) 、[写](yashandbwriter/doc/yashandbwriter.md) |

@@ -98,7 +98,8 @@ public final class RdbmsRangeSplitWrap {
 
         if (dataBaseType.equals(DataBaseType.MySql) || dataBaseType.equals(DataBaseType.MariaDB)) {
             return aString.replace("'", "''").replace("\\", "\\\\");
-        } else if (dataBaseType.equals(DataBaseType.Oracle) || dataBaseType.equals(DataBaseType.SQLServer)) {
+        } else if (dataBaseType.equals(DataBaseType.Oracle) || dataBaseType.equals(DataBaseType.SQLServer)
+                || dataBaseType.equals(DataBaseType.PolarDBO)) {
             return aString.replace("'", "''");
         } else {
             //TODO other type supported
