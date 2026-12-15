@@ -472,7 +472,7 @@ jobs:
           # 且差集里不得含内置驱动（驱动必须随包，不能指望运行时下载）。
           # 拉取后的逐文件名全量对账在冒烟3（warmup 后）做。
           vendored_names="$(find . -path '*/src/main/libs/*.jar' -printf '%f\n' | sort -u)"
-          for p in reader/kingbaseesreader writer/oceanbasev10writer reader/rdbmsreader; do
+          for p in writer/oceanbasev10writer reader/rdbmsreader; do
             missing=$(comm -13 <(ls "$lite/plugin/$p/libs" | sort) \
                                <(ls "$full/datax/plugin/$p/libs" | sort))
             if printf '%s\n' "$missing" | grep -Fxq -f <(printf '%s\n' "$vendored_names"); then
@@ -481,7 +481,8 @@ jobs:
             fi
           done
 
-          # 冒烟3：warmup 带内置驱动的插件，拉取后 libs 必须与全量包逐文件名一致
+          # 冒烟3：warmup 内置驱动插件（rdbmsreader）与多版本驱动候选插件（kingbaseesreader，
+          # ext_libs 候选走 Maven 下载），拉取后 libs 必须与全量包逐文件名一致
           # （验证 vendored 随包 + 三方下载的拼接结果与全量包 BOM 保真）。
           run_out="$( cd "$lite" && python3 bin/datax.py --warmup kingbaseesreader,rdbmsreader 2>&1 || true )"
           if ! grep -q 'warmup 完成：成功 2，跳过 0，失败 0' <<< "$run_out"; then

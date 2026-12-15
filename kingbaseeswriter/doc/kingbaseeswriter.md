@@ -190,6 +190,16 @@ KingbaseesWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 	* 默认值：1000 <br />
 
+* **driverVersion**
+
+	* 描述：指定本次作业使用的 KingbaseES JDBC 驱动版本。KingbaseesWriter 发布包在插件 `ext_libs/` 目录下携带 V8 / V9 两个系列的最新驱动（文件名形如 `kingbase8-<版本>.jar.candidate`，当前为 `8.6.1`、`9.0.1`，Maven 坐标 `cn.com.kingbase:kingbase8`），配置该项后由 DriverLoader 在运行时加载对应版本，无需手工替换 jar。两代驱动与 V8R6 / V9 服务端（oracle / pg 兼容模式）交叉兼容（已实测）。写入占位符附带 `?::类型` 显式转型，两种兼容模式下数值/布尔列均可直接写入，无需在 jdbcUrl 附加 stringtype 参数。
+
+	* 必选：否 <br />
+
+	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `9.0.1`，即 V9 系列最新） <br />
+
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。建议写完整版本号（如 `8.6.1`、`9.0.1`），DriverLoader 按文件名包含匹配选用。驱动类为 `com.kingbase8.Driver`，URL 前缀 `jdbc:kingbase8://`。旧版本发布包内置的 `kingbase8-8.2.0.jar`（V8R2 时代驱动，随 libs 固定加载）已移除；如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+
 ### 3.3 类型转换
 
 目前 KingbaseesWriter支持大部分 KingbaseES类型，但也存在部分没有支持的情况，请注意检查你的类型。
@@ -198,12 +208,14 @@ KingbaseesWriter通过 DataX 框架获取 Reader 生成的协议数据，根据�
 
 | DataX 内部类型| KingbaseES 数据类型    |
 | -------- | -----  |
-| Long     |bigint, bigserial, integer, smallint, serial |
+| Long     |bigint, bigserial, integer, smallint, serial, smallserial |
 | Double   |double precision, money, numeric, real |
-| String   |varchar, char, text, bit|
+| String   |varchar, char, text, bit, enum（枚举按字符串写入）|
 | Date     |date, time, timestamp |
 | Boolean  |bool|
 | Bytes    |bytea|
+
+写入占位符说明：serial/bigserial/smallserial 按底层真实类型（int/int8/int2）转型；char 族统一转 varchar 避免 `?::char` 等价 character(1) 造成截断；混合大小写的类型名（如枚举 `"UserStatus"`）自动加引号，避免被折叠成小写导致 `type does not exist`（与 postgresqlwriter 的 #1733 / #1928 修复同口径，V8R6/V9 × oracle/pg 兼容模式均已实测）。
 
 
 ## FAQ
