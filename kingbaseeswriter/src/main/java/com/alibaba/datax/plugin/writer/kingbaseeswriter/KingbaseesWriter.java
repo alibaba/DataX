@@ -70,6 +70,10 @@ public class KingbaseesWriter extends Writer {
 				public String calcValueHolder(String columnType){
 					if("serial".equalsIgnoreCase(columnType)){
 						return "?::int";
+					}else if("bigserial".equalsIgnoreCase(columnType)){
+						// KingbaseES 元数据对 BIGSERIAL 列返回类型名 bigserial（而非 int8），
+						// 直接 ?::bigserial 会报 type "bigserial" does not exist（V8R6/V9 × oracle/pg 均实测）
+						return "?::int8";
 					}else if("bit".equalsIgnoreCase(columnType)){
 						return "?::bit varying";
 					}

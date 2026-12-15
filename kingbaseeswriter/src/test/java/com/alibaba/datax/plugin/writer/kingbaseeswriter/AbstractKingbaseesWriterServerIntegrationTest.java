@@ -33,8 +33,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 执行同一组用例（真实容器 + 插件自身 Job/Task + DriverLoader 多版本驱动选择）。
  *
  * <p>写入用例同时覆盖批量提交（batchSize=2）与 preSql（@table 占位符），
- * 并由 JDBC 查询核对五种列类型的落库值；驱动矩阵与 reader 保持一致
- * （默认 9.0.1，候选 8.6.1 / 9.0.1，两代驱动与两代服务端交叉兼容，已实测）。</p>
+ * 并由 JDBC 查询核对五种列类型的落库值；另含 serial/bigserial 列专项用例
+ * （KingbaseES 元数据返回类型名 serial/bigserial，需 ?::int / ?::int8 转型）；
+ * 驱动矩阵与 reader 保持一致（默认 9.0.1，候选 8.6.1 / 9.0.1，两代驱动与两代服务端交叉兼容，已实测）。</p>
  *
  * <p>KingbaseesWriter.calcValueHolder 对占位符附加 ?::columnType 显式转型，
  * setString 写入数值/布尔列无需 stringtype=unspecified；该策略在 oracle / pg 两种
@@ -45,6 +46,8 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
 
     protected static final String DEFAULT_DRIVER_VERSION = "9.0.1";
     protected static final String TABLE = "it_kingbasees_writer";
+    /** serial/bigserial 列专用表：KingbaseES 元数据返回类型名 serial/bigserial（而非 int4/int8）。 */
+    protected static final String SEQ_TABLE = "it_kingbasees_writer_seq";
     protected static final List<String> COLUMNS = Arrays.asList(
             "id", "name", "score", "enabled", "created_at");
     protected static final List<String> SHIPPED_DRIVER_VERSIONS = Arrays.asList(
@@ -105,6 +108,12 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
                     + "enabled BOOLEAN NOT NULL,"
                     + "created_at DATE NOT NULL"
                     + ")");
+            statement.execute("DROP TABLE IF EXISTS " + SEQ_TABLE);
+            statement.execute("CREATE TABLE " + SEQ_TABLE + " ("
+                    + "id SERIAL PRIMARY KEY,"
+                    + "big BIGSERIAL NOT NULL,"
+                    + "name VARCHAR(64) NOT NULL"
+                    + ")");
         }
     }
 
@@ -115,6 +124,7 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
         try (Connection connection = openConnection(container);
              Statement statement = connection.createStatement()) {
             statement.execute("DROP TABLE IF EXISTS " + TABLE);
+            statement.execute("DROP TABLE IF EXISTS " + SEQ_TABLE);
         }
     }
 
@@ -183,6 +193,38 @@ abstract class AbstractKingbaseesWriterServerIntegrationTest {
                     assertFalse(rs.getBoolean(1), "pg 兼容模式应 '' IS NULL = false");
                 }
             }
+        }
+    }
+
+    @Test
+    @DisplayName("serial/bigserial 列写入：元数据返回 serial/bigserial 类型名，?::int / ?::int8 转型正确落库")
+    public void writesSerialAndBigserialColumns() throws Exception {
+        Configuration conf = RdbmsConfigBuilder.writer()
+                .username(DataxContainers.KINGBASEES_USERNAME)
+                .password(DataxContainers.KINGBASEES_PASSWORD)
+                .jdbcUrl(DataxContainers.kingbaseESJdbcUrl(container()))
+                .table(SEQ_TABLE)
+                .columns("id", "big", "name")
+                .batchSize(2)
+                .build();
+        writeViaPlugin(conf, Arrays.asList(
+                TestRecords.row(10L, 20L, "seq-a"),
+                TestRecords.row(11L, 2147483648L, "seq-b")));
+
+        try (Connection connection = openConnection(container());
+             Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT id, big, name FROM " + SEQ_TABLE + " ORDER BY id")) {
+            assertTrue(rs.next());
+            assertEquals(10L, rs.getLong("id"));
+            assertEquals(20L, rs.getLong("big"));
+            assertEquals("seq-a", rs.getString("name"));
+            assertTrue(rs.next());
+            assertEquals(11L, rs.getLong("id"));
+            // 超出 int4 范围的值验证 bigserial 确实按 int8 写入
+            assertEquals(2147483648L, rs.getLong("big"));
+            assertEquals("seq-b", rs.getString("name"));
+            assertFalse(rs.next());
         }
     }
 

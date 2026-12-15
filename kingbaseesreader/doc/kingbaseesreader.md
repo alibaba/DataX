@@ -225,7 +225,7 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 
 	* 必选：否 <br />
 
-	* 默认值：1024 <br />
+	* 默认值：1000 <br />
 
 * **driverVersion**
 
