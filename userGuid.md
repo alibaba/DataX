@@ -19,7 +19,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 * 工具部署
   
-  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax.tar.gz`（完整版）或 `datax-lite.tar.gz`（轻量版，区别见下文）
+  * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax-v<版本>-<日期>.tar.gz`（完整版）或 `datax-lite-v<版本>-<日期>.tar.gz`（轻量版，区别见下文）
+
+    文件名带版本号与发布日期，解压出来的目录仍是 `datax/`（历史版本的 asset 仍叫 `datax.tar.gz`，结构相同）。
+    需要校验 sha256 时，直接在 Release 页面对应 asset 上查看/复制 GitHub 给出的 digest。
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
     
@@ -40,9 +43,9 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     DATAX-OPENSOURCE-3.0.2
     ```
 
-  * 轻量版工具包 `datax-lite.tar.gz`（可选）
+  * 轻量版工具包 `datax-lite-v<版本>-<日期>.tar.gz`（可选）
 
-    Releases 页面同时提供轻量版 `datax-lite.tar.gz`（~12 MB，完整版 ~850 MB）。
+    Releases 页面同时提供轻量版 `datax-lite-v<版本>-<日期>.tar.gz`（10 MB 量级，完整版 1 GB 量级）。
     它只打包 DataX 自身代码、启动器、Maven Wrapper 与无法从 Maven 仓库获取的
     内置驱动，**不打包引擎与插件的第三方依赖 jar**。
 
@@ -59,7 +62,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     （多版本驱动候选下载到 `ext_libs/`）。下载过的部分再次运行不再下载。
 
     适合：机器能访问 Maven 镜像（只用个别插件时收益最大）。
-    不适合：离线/内网无法访问 Maven 仓库——请直接用完整版 `datax.tar.gz`。
+    不适合：离线/内网无法访问 Maven 仓库——请直接用完整版 `datax-v<版本>-<日期>.tar.gz`。
 
     运行要求（在完整版要求之外）：
     - **首次运行任何作业（含 stream→stream 自检）都需要联网**下载引擎依赖（~12 MB），
@@ -148,13 +151,15 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     `log/`、`log_perf/` 不在构建产物里，第一次跑作业时由 logback 自动创建。
     从 Releases 下载的包还会多一个 `jars/` 目录，里面是各个插件共用的 jar，不用管它。
 
-    如需自行构建轻量版 `datax-lite.tar.gz`，在上面打包命令之后再运行：
+    如需自行构建轻量版（Release 上的 `datax-lite-v<版本>-<日期>.tar.gz`），在上面打包命令之后再运行：
 
     ```sh
     python3 scripts/build-lite.py
     ```
 
-    产物为 `target/datax-lite.tar.gz`。脚本以全量包实际装配出的 libs/lib 为准生成
+    产物为 `target/datax-lite.tar.gz`（本地构建默认不带版本号；发版时 workflow 传
+    `--tarball-name datax-lite-v<版本>-<日期>.tar.gz`，包内根目录始终是 `datax/`）。
+    脚本以全量包实际装配出的 libs/lib 为准生成
     依赖清单（`deps-pom.xml`），只把自研 jar、git 内置驱动（jars/ 单份 + 硬链接）与
     Maven Wrapper（bin/.mvn/ 下整体收敛）打进轻量包；引擎与插件的第三方依赖由运行时
     `bin/datax.py` 调 `bin/.mvn/mvnw` 拉取。

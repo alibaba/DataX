@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""构建轻量版 release（datax-lite.tar.gz）。
+"""构建轻量版 release（默认 datax-lite.tar.gz，release 上传时文件名带版本号）。
 
 背景：全量包 ~850 MB，其中 95% 以上是 Maven 三方 jar（去重后 ~718 MB），
 自研 jar 只有 ~2.6 MB。多数用户只用极个别插件，没必要下载全量包。
@@ -45,9 +45,11 @@ deps-pom.xml 的关键设计：
 
 用法（在完整构建之后，无需额外 dependency:list）：
     mvn -B -DskipTests package assembly:assembly
-    python3 scripts/build-lite.py [--version 3.0.3]
+    python3 scripts/build-lite.py [--version 3.0.3] [--tarball-name datax-lite-v3.0.3-20261215.tar.gz]
 
-产物：target/datax-lite.tar.gz（+ .sha256），包根为 datax/，与全量包一致。
+产物：target/<tarball-name>（默认 datax-lite.tar.gz），包根为 datax/，与全量包一致。
+release 上传时由 workflow 传入带版本号的文件名（datax-lite-v<版本>-<YYYYMMDD>.tar.gz），
+解压出来的目录仍是 datax/。不再产出 .sha256：GitHub Release 的 asset 自带 digest。
 """
 
 import argparse
@@ -394,21 +396,25 @@ def assemble_lite(vendored):
     return kept, dropped, linked
 
 
-def make_tarball():
-    tar_path = os.path.join(REPO_ROOT, 'target', 'datax-lite.tar.gz')
+def make_tarball(tarball_name):
+    """打包轻量树。文件名可带版本号，但归档根始终是 datax/。"""
+    if os.path.basename(tarball_name) != tarball_name or not tarball_name.endswith('.tar.gz'):
+        raise SystemExit('--tarball-name 应为纯文件名且以 .tar.gz 结尾：%s' % tarball_name)
+    tar_path = os.path.join(REPO_ROOT, 'target', tarball_name)
     if os.path.exists(tar_path):
         os.remove(tar_path)
     with tarfile.open(tar_path, 'w:gz') as tf:
         tf.add(LITE_TREE, arcname='datax')
-    digest = hashlib.sha256(open(tar_path, 'rb').read()).hexdigest()
-    with open(tar_path + '.sha256', 'w') as f:
-        f.write('%s  datax-lite.tar.gz\n' % digest)
-    return tar_path, digest
+    # 不写 .sha256：GitHub Release 页面每个 asset 自带 sha256 digest，可直接复制。
+    return tar_path
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--version', default=None, help='对外版本号（默认读根 pom <datax.version>）')
+    ap.add_argument('--tarball-name', default='datax-lite.tar.gz',
+                    help='产物文件名（放在 target/ 下），release 传带版本号的名字，'
+                         '如 datax-lite-v3.0.7-20261215.tar.gz；包内根目录始终是 datax/')
     args = ap.parse_args()
 
     if not os.path.isdir(FULL_TREE):
@@ -452,10 +458,10 @@ def main():
         manifests += 1
         total_items += len(bom) + len(candidates)
 
-    tar_path, digest = make_tarball()
+    tar_path = make_tarball(args.tarball_name)
     size = os.path.getsize(tar_path)
     print('轻量包：%s' % tar_path)
-    print('  大小：%.1f MB（sha256 %s）' % (size / 1e6, digest[:16]))
+    print('  大小：%.1f MB' % (size / 1e6))
     print('  随包文件：%d（含 %d 个插件 deps-pom + lib deps-pom），运行时下载 jar：%d（去重前）'
           % (kept + manifests + 1, manifests, dropped))
     print('  包内硬链接：%d 份重复 jar 收敛为单份实体' % linked)
