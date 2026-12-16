@@ -125,6 +125,25 @@ jobs:
           "-Dtest=TmpDirGuardTest,DecimalTypeSupportTest"
           -Dsurefire.failIfNoSpecifiedTests=false
 
+      # 引导层（bin/datax.bat）不需要 Python：core 的 assembly 产物
+      # core/target/datax 本身就是最小 DATAX_HOME（bin + conf + lib/datax-core jar）。
+      - name: Package core for launcher smoke
+        shell: cmd
+        run: call .\mvnw.cmd -B -pl core -am -DskipTests package
+
+      - name: datax.bat runs without Python
+        shell: cmd
+        run: |
+          call core\target\datax\bin\datax.bat --version > "%TEMP%\dx-version.txt"
+          if errorlevel 1 exit /b 1
+          type "%TEMP%\dx-version.txt"
+          findstr /b "DATAX-OPENSOURCE-" "%TEMP%\dx-version.txt" >nul || exit /b 1
+          call core\target\datax\bin\datax.bat --help >nul
+          if errorlevel 1 exit /b 1
+          rem -j 的值要拆成多个 JVM 参数，-p 的值要原样透传（含空格）
+          call core\target\datax\bin\datax.bat -j "-Xmx512m -Xms256m" -p "-Dx=a b" --version >nul
+          if errorlevel 1 exit /b 1
+
       - name: Launcher runs on Windows
         run: |
           python --version

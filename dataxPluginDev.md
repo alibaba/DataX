@@ -43,7 +43,7 @@
 
 框架为插件提供物理上的执行能力（线程）。
 
-`datax.py` 的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
+启动脚本（`bin/datax.sh` / `bin\datax.bat` / 保留的 `bin/datax.py`）的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
 （standalone）跑**：`JobContainer` 里把执行模式固定成 `STANDALONE`，调度器也只有
 `StandAloneScheduler` / `ProcessInnerScheduler` 两个实现，没有 local / distribute 的执行器。
 
@@ -51,6 +51,24 @@
 插件不需要关心部署形态。
 
 是不是很简单？
+
+### 启动入口（维护者看）
+
+三个入口参数完全相同，但实现分两份，**改启动逻辑要两边同步**：
+
+| 入口 | 实现 |
+|---|---|
+| `bin/datax.sh`（bash）/ `bin\datax.bat` | 薄包装：定位 DATAX_HOME、找 java、拼启动期 JVM 参数（含机械提取 `-j`/`-d`）、原样递参；其余全在 `com.alibaba.datax.core.boot.Bootstrap` |
+| `bin/datax.py`（保留） | 自包含的 Python 实现，行为与上面对齐 |
+
+`core/boot` 包的四条硬约束写在 `package-info.java` 里（只引 `java.*`、不引 Engine、
+JDK 8 API、类初始化无副作用）：轻量包的三方 jar 是运行期才下载的，引导层提前碰
+ slf4j 就会 `NoClassDefFoundError`。护栏测试：`BootIsolationTest`（classpath 只有 core
+产物跑离线路径）、`ShellScriptTest`（与 `datax.py` 对拍版本号/模板，并验证 `-j` 拆分与
+`-p` 保真）、`JsonTest`（模板输出与 `json.dumps` 逐字节对拍）。
+
+单进程：引导层不 fork 第二个 DataX JVM，依赖补齐后在同一 JVM 内用
+`URLClassLoader`（parent 为 platform/ext）加载未改动的 `Engine` 并调 `main`。
 
 ### 编程接口
 
@@ -172,7 +190,9 @@ public class SomeReader extends Reader {
 ```
 ${DATAX_HOME}
 |-- bin       
-|   `-- datax.py
+|   |-- datax.sh        （bash 启动入口，不需 Python）
+|   |-- datax.bat       （Windows 启动入口）
+|   `-- datax.py        （保留的 Python 入口，参数相同）
 |-- conf
 |   |-- core.json
 |   `-- logback.xml

@@ -1,2 +1,7 @@
 /mvnw text eol=lf
 /mvnw.cmd text eol=crlf
+# 启动脚本：sh 必须 LF（CRLF 会让 bash 报 $'\r': command not found），
+# bat 必须 CRLF（cmd 对 LF 的 goto/label 处理有坑）
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

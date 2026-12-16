@@ -332,7 +332,29 @@ jobs:
             echo "::error::冒烟作业存在读写失败"
             exit 1
           fi
-          echo "产物校验通过"
+
+          # bash / bat 入口：参数与 py 一致，但不依赖 Python。
+          # 权限也要盯：tar 里 datax.sh 丢了执行位，用户 ./bin/datax.sh 直接 Permission denied。
+          if [ ! -x "$work/datax/bin/datax.sh" ]; then
+            echo "::error::bin/datax.sh 缺失或不可执行"
+            exit 1
+          fi
+          if [ ! -f "$work/datax/bin/datax.bat" ]; then
+            echo "::error::发行包缺少 bin/datax.bat"
+            exit 1
+          fi
+          sh_version="$( cd "$work/datax" && ./bin/datax.sh --version 2>/dev/null || true )"
+          if [ "$sh_version" != "DATAX-OPENSOURCE-$expect" ]; then
+            echo "::error::datax.sh --version 不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${sh_version:-<空>}"
+            exit 1
+          fi
+          sh_run="$( cd "$work/datax" && ./bin/datax.sh job/job.json 2>&1 || true )"
+          printf '%s\n' "$sh_run" | tail -n 6
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$sh_run"; then
+            echo "::error::datax.sh 冒烟作业失败"
+            exit 1
+          fi
+          echo "产物校验通过（py + sh 两个入口）"
 
       # 轻量版 release：只带自研 jar + git 内置驱动 + bin/ 下的 mvnw 三件套 + lib/插件 deps-pom.xml，
       # Maven 三方依赖（含引擎 lib）运行时用 mvnw 拉取。设计与生成逻辑见 scripts/build-lite.py。
@@ -357,12 +379,16 @@ jobs:
           tar -xzf "target/$lite_asset" -C "$work"
           lite="$work/datax"
           # 结构护栏：wrapper（bin/.mvn/ 下三件套）与许可证必须随附
-          for f in bin/datax.py bin/.mvn/mvnw bin/.mvn/mvnw.cmd bin/.mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
+          for f in bin/datax.py bin/datax.sh bin/datax.bat bin/.mvn/mvnw bin/.mvn/mvnw.cmd bin/.mvn/wrapper/maven-wrapper.properties license.txt NOTICE; do
             if [ ! -e "$lite/$f" ]; then
               echo "::error::轻量包缺少 $f"
               exit 1
             fi
           done
+          if [ ! -x "$lite/bin/datax.sh" ]; then
+            echo "::error::轻量包 bin/datax.sh 不可执行"
+            exit 1
+          fi
           if [ ! -d "$lite/plugin" ]; then
             echo "::error::轻量包缺少 plugin/"
             exit 1
@@ -532,6 +558,55 @@ jobs:
             fi
           done
           echo "轻量包校验通过（lib 真实拉取 + 二次零下载 + 插件拉取 + warmup 对账 + 硬链接护栏）"
+
+          # bash 入口单独跑一遍：全新解包 + 全新本地仓库，证明 datax.sh 不靠 Python
+          # 也能完成「引擎 lib 下载 → 插件下载 → 作业跑通」，且二次零下载。
+          shwork="$(mktemp -d)"
+          tar -xzf "target/$lite_asset" -C "$shwork"
+          shlite="$shwork/datax"
+          if [ ! -x "$shlite/bin/datax.sh" ]; then
+            echo "::error::轻量包 bin/datax.sh 不可执行"
+            exit 1
+          fi
+          sh_version="$( cd "$shlite" && ./bin/datax.sh --version 2>/dev/null || true )"
+          if [ "$sh_version" != "DATAX-OPENSOURCE-${{ steps.ver.outputs.version }}" ]; then
+            echo "::error::datax.sh --version 不一致：${sh_version:-<空>}"
+            exit 1
+          fi
+          sh_repo="$(mktemp -d)"
+          run_out="$( cd "$shlite" && MAVEN_ARGS="-Dmaven.repo.local=$sh_repo" ./bin/datax.sh job/job.json 2>&1 || true )"
+          printf '%s\n' "$run_out" | tail -n 6
+          if ! grep -q '引擎 lib 首次运行' <<< "$run_out"; then
+            echo "::error::datax.sh 首次运行应触发引擎 lib 下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::datax.sh 轻量包 stream 冒烟失败"
+            exit 1
+          fi
+          run_out="$( cd "$shlite" && ./bin/datax.sh job/job.json 2>&1 || true )"
+          if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+            echo "::error::datax.sh 二次运行不应再下载"
+            exit 1
+          fi
+          if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
+            echo "::error::datax.sh 轻量包二次运行失败"
+            exit 1
+          fi
+          run_out="$( cd "$shlite" && ./bin/datax.sh --warmup kingbaseesreader,rdbmsreader 2>&1 || true )"
+          if ! grep -q 'warmup 完成：成功 2，跳过 0，失败 0' <<< "$run_out"; then
+            echo "::error::datax.sh --warmup 失败"
+            printf '%s\n' "$run_out" | tail -n 6
+            exit 1
+          fi
+          for p in reader/kingbaseesreader reader/rdbmsreader; do
+            if ! diff <(ls "$shlite/plugin/$p/libs" | sort) \
+                      <(ls "$full/datax/plugin/$p/libs" | sort); then
+              echo "::error::datax.sh warmup 后 $p libs 与全量包不一致"
+              exit 1
+            fi
+          done
+          echo "datax.sh 入口校验通过（首跑拉取 + 二次零下载 + warmup 对账）"
 
       - name: Upload assets
         env:

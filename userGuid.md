@@ -10,9 +10,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 - Linux 或 Windows
 - [JDK(1.8以上，推荐1.8) ](http://www.oracle.com/technetwork/cn/java/javase/downloads/index.html) 
-- [Python(2或3都可以) ](https://www.python.org/downloads/)
-  - Windows 上需自行把 `python` 加入 PATH；`bin/datax.py` 在 Python 2 和 3 下行为一致
-  - 尚未提供 `datax.sh` / `datax.bat` 包装脚本（见 [#2437](https://github.com/alibaba/DataX/issues/2437)）
+- 启动不需要 Python：Linux/macOS 用 `bin/datax.sh`（bash），Windows 用 `bin\datax.bat`
+  - 旧的 `bin/datax.py` 仍然保留（参数完全相同），需要本机 [Python](https://www.python.org/downloads/) 2 或 3；Windows 上需自行把 `python` 加入 PATH
 - 从源码编译无需预装 Maven：仓库自带 Maven Wrapper（固定 Maven 3.9.9）。首次运行需要访问阿里云 Maven 镜像下载 Maven，Linux 需要 `curl` 或 `wget` 以及 `unzip`，Windows 需要 PowerShell。
 
 # Quick Start
@@ -28,18 +27,18 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $ python datax.py {YOUR_JOB.json}
+    $ bin/datax.sh {YOUR_JOB.json}          # Windows: bin\datax.bat {YOUR_JOB.json}
     ```
     自检脚本（只做一次 stream 到 stream 的搬运，不连任何数据库，装好就能跑）：
 
     ``` shell
-    $ python {YOUR_DATAX_HOME}/bin/datax.py {YOUR_DATAX_HOME}/job/job.json
+    $ {YOUR_DATAX_HOME}/bin/datax.sh {YOUR_DATAX_HOME}/job/job.json
     ```
 
     查看当前是哪个版本：
 
     ``` shell
-    $ python {YOUR_DATAX_HOME}/bin/datax.py --version
+    $ {YOUR_DATAX_HOME}/bin/datax.sh --version
     DATAX-OPENSOURCE-3.0.2
     ```
 
@@ -53,10 +52,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $ python datax.py {YOUR_JOB.json}
+    $ bin/datax.sh {YOUR_JOB.json}          # Windows: bin\datax.bat {YOUR_JOB.json}
     ```
 
-    首次运行时，`bin/datax.py` 会在启动 JVM 前自动调用 `mvnw`：先把引擎依赖
+    首次运行时，`bin/datax.sh`（Windows `bin\datax.bat`）会在加载引擎前自动调用 `mvnw`：先把引擎依赖
     下载到 `lib/`（任何作业都需要，含自检作业），再按【插件粒度】把作业用到的
     插件依赖下载到 `plugin/<reader|writer>/<插件>/libs/`
     （多版本驱动候选下载到 `ext_libs/`）。下载过的部分再次运行不再下载。
@@ -93,8 +92,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
       不执行它，作业也会在首次运行时自动下载：
 
       ``` shell
-      $ python bin/datax.py --warmup mysqlreader,mysqlwriter   # 引擎依赖 + 指定插件（逗号分隔）
-      $ python bin/datax.py --warmup all                       # 引擎依赖 + 所有插件
+      $ bin/datax.sh --warmup mysqlreader,mysqlwriter   # 引擎依赖 + 指定插件（逗号分隔）
+      $ bin/datax.sh --warmup all                       # 引擎依赖 + 所有插件
       ```
 
       `--warmup` 先补齐引擎依赖，再逐个插件下载并汇总成功/跳过/失败；零第三方依赖的插件（如 streamreader）自动跳过。
@@ -162,18 +161,18 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     脚本以全量包实际装配出的 libs/lib 为准生成
     依赖清单（`deps-pom.xml`），只把自研 jar、git 内置驱动（jars/ 单份 + 硬链接）与
     Maven Wrapper（bin/.mvn/ 下整体收敛）打进轻量包；引擎与插件的第三方依赖由运行时
-    `bin/datax.py` 调 `bin/.mvn/mvnw` 拉取。
+    `bin/datax.sh`（或 `bin/datax.py`）调 `bin/.mvn/mvnw` 拉取。
 
 
 * 配置示例：从stream读取数据并打印到控制台
   
   * 第一步、创建作业的配置文件（json格式）
     
-    可以通过命令查看配置模板： python datax.py -r {YOUR_READER} -w {YOUR_WRITER}
+    可以通过命令查看配置模板： bin/datax.sh -r {YOUR_READER} -w {YOUR_WRITER}
     
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $  python datax.py -r streamreader -w streamwriter
+    $  bin/datax.sh -r streamreader -w streamwriter
     DataX (DATAX-OPENSOURCE-3.0.2), From Alibaba !
     Copyright (C) 2010-2027, Alibaba Group. All Rights Reserved.
     Please refer to the streamreader document:
@@ -183,7 +182,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
          https://github.com/alibaba/DataX/blob/master/streamwriter/doc/streamwriter.md 
      
     Please save the following configuration as a json file and  use
-         python {DATAX_HOME}/bin/datax.py {JSON_FILE_NAME}.json 
+         {DATAX_HOME}/bin/datax.sh {JSON_FILE_NAME}.json 
     to run the job.
     
     {
@@ -260,7 +259,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     
     ``` shell
     $ cd {YOUR_DATAX_DIR_BIN}
-    $ python datax.py ./stream2stream.json 
+    $ bin/datax.sh ./stream2stream.json 
     ```
     
     同步结束，显示日志如下：
@@ -284,7 +283,7 @@ DataX 的日志与错误提示默认是中文（`zh_CN`）。如果希望输出�
 **方式一：启动时加系统属性**（推荐，不用改 job.json）
 
 ``` shell
-$ python datax.py --jvm="-Ddatax.locale=en_US" ./your_job.json
+$ bin/datax.sh --jvm="-Ddatax.locale=en_US" ./your_job.json
 ```
 
 **方式二：在 job.json 里配置**

@@ -18,6 +18,8 @@
                 <exclude>*.pyc</exclude>
             </excludes>
             <directoryMode>775</directoryMode>
+            <!-- datax.sh 必须可执行（datax.py 也一样）：显式钉住，不依赖默认值 -->
+            <fileMode>755</fileMode>
             <outputDirectory>/bin</outputDirectory>
         </fileSet>
         <!-- for scripts -->

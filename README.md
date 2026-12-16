@@ -27,9 +27,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 ##### Download：[Releases](https://github.com/alibaba/DataX/releases) 页面下载最新发行包
 
 - `datax-v<版本>-<日期>.tar.gz`（完整版，1 GB 量级）：含全部插件的所有依赖，解压即用，适合离线/内网环境。
-- `datax-lite-v<版本>-<日期>.tar.gz`（轻量版，10 MB 量级）：只含 DataX 自身代码、启动器与无法从 Maven 仓库获取的内置驱动，用法与完整版相同——引擎与插件的第三方依赖在首次运行时自动下载（首次运行需联网，含自检作业；如需提前拉好，可选用 `python bin/datax.py --warmup all`）。适合能访问 Maven 镜像的环境。详见 [Quick Start](userGuid.md)。
+- `datax-lite-v<版本>-<日期>.tar.gz`（轻量版，10 MB 量级）：只含 DataX 自身代码、启动器与无法从 Maven 仓库获取的内置驱动，用法与完整版相同——引擎与插件的第三方依赖在首次运行时自动下载（首次运行需联网，含自检作业；如需提前拉好，可选用 `bin/datax.sh --warmup all`）。适合能访问 Maven 镜像的环境。详见 [Quick Start](userGuid.md)。
 
 两种包解压后的目录都是 `datax/`（文件名带版本号，解压目录不带）；校验用的 sha256 直接在 Release 页面 asset 上查看/复制。
+启动用 `bin/datax.sh`（Windows `bin\datax.bat`），**不需要 Python**；旧的 `bin/datax.py` 保留，参数完全相同。
 
 从源码构建时推荐使用 JDK 8，运行时支持 JDK 8~JDK 21。在仓库根目录运行 `./mvnw`（Windows 用 `.\mvnw.cmd`），无需预装 Maven。
 Wrapper 首次运行会下载固定版本 Maven 3.9.9，校验后缓存在 `~/.m2/wrapper/dists/`。
