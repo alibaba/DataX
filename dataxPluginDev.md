@@ -54,21 +54,14 @@
 
 ### 启动入口（维护者看）
 
-三个入口参数完全相同，但实现分两份，**改启动逻辑要两边同步**：
+`bin/datax.sh` / `bin\datax.bat` / `bin/datax.py` 都是薄包装，只做四件事：定位 DATAX_HOME、
+找 java、拼启动期 JVM 参数（含机械提取 `-j`/`-d`）、原样递参；它们先跑一次
+`Bootstrap --prepare-engine` 补齐引擎 lib（classpath 启动时定死），再用 `lib/*` 起正式 JVM。
 
-| 入口 | 实现 |
-|---|---|
-| `bin/datax.sh`（bash）/ `bin\datax.bat` | 薄包装：定位 DATAX_HOME、找 java、拼启动期 JVM 参数（含机械提取 `-j`/`-d`）、原样递参；其余全在 `com.alibaba.datax.core.boot.Bootstrap` |
-| `bin/datax.py`（保留） | 自包含的 Python 实现，行为与上面对齐 |
-
-`core/boot` 包的四条硬约束写在 `package-info.java` 里（只引 `java.*`、不引 Engine、
-JDK 8 API、类初始化无副作用）：轻量包的三方 jar 是运行期才下载的，引导层提前碰
- slf4j 就会 `NoClassDefFoundError`。护栏测试：`BootIsolationTest`（classpath 只有 core
-产物跑离线路径）、`ShellScriptTest`（与 `datax.py` 对拍版本号/模板，并验证 `-j` 拆分与
-`-p` 保真）、`JsonTest`（模板输出与 `json.dumps` 逐字节对拍）。
-
-单进程：引导层不 fork 第二个 DataX JVM，依赖补齐后在同一 JVM 内用
-`URLClassLoader`（parent 为 platform/ext）加载未改动的 `Engine` 并调 `main`。
+实现只有一份：`com.alibaba.datax.core.boot`。约束写在 `package-info.java`：prepare 与离线路径
+只引 `java.*`（那时三方 jar 还没下载），**作业路径**可用 fastjson2（引擎 lib 已就位）；
+不引 Engine、JDK 8 API、类初始化不碰日志。护栏测试：`BootIsolationTest`、`PrepareEngineTest`、
+`ShellScriptTest`（sh 与 py 同一套断言）。
 
 ### 编程接口
 

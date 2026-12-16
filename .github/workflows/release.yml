@@ -67,10 +67,12 @@ jobs:
     steps:
       - name: Resolve tag
         id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            tag="${{ inputs.tag }}"
+            tag="$INPUT_TAG"
           else
             tag="${GITHUB_REF_NAME}"
           fi
@@ -88,6 +90,8 @@ jobs:
       # 版本号必须在 checkout 之后解析：要读被构建的那个 ref 里的 pom.xml。
       - name: Resolve version
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
@@ -112,7 +116,7 @@ jobs:
             exit 1
           fi
 
-          version="${{ inputs.version }}"
+          version="$INPUT_VERSION"
           if [ -z "$version" ]; then
             version="${tag_version:-$pom_version}"
           fi
@@ -127,8 +131,8 @@ jobs:
           if [ -n "$tag_version" ] && [ "$tag_version" != "$pom_version" ]; then
             echo "::notice::pom 的 <datax.version>($pom_version) 与 tag 版本($tag_version) 不同，构建将以 tag 为准"
           fi
-          if [ -n "${{ inputs.version }}" ] && [ -n "$tag_version" ] && [ "${{ inputs.version }}" != "$tag_version" ]; then
-            echo "::warning::手动指定的版本(${{ inputs.version }}) 与 tag 中的版本($tag_version) 不一致，将以手动指定为准"
+          if [ -n "$INPUT_VERSION" ] && [ -n "$tag_version" ] && [ "$INPUT_VERSION" != "$tag_version" ]; then
+            echo "::warning::手动指定的版本($INPUT_VERSION) 与 tag 中的版本($tag_version) 不一致，将以手动指定为准"
           fi
 
           # 发布产物文件名：新风格 tag 带版本号 + 日期（版本以最终解析结果为准，
@@ -343,6 +347,15 @@ jobs:
             echo "::error::发行包缺少 bin/datax.bat"
             exit 1
           fi
+          # 行尾护栏：sh 带 CR 会让 bash 报 $'\r'，bat 缺 CRLF 在 cmd 下有坑
+          if grep -q $'\r' "$work/datax/bin/datax.sh"; then
+            echo "::error::bin/datax.sh 含 CR（应为 LF）"
+            exit 1
+          fi
+          if ! grep -q $'\r' "$work/datax/bin/datax.bat"; then
+            echo "::error::bin/datax.bat 缺 CRLF"
+            exit 1
+          fi
           sh_version="$( cd "$work/datax" && ./bin/datax.sh --version 2>/dev/null || true )"
           if [ "$sh_version" != "DATAX-OPENSOURCE-$expect" ]; then
             echo "::error::datax.sh --version 不一致：期望 DATAX-OPENSOURCE-$expect，实际 ${sh_version:-<空>}"
@@ -459,8 +472,8 @@ jobs:
           engine_repo="$(mktemp -d)"
           run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$engine_repo" python3 bin/datax.py job/job.json 2>&1 || true )"
           printf '%s\n' "$run_out" | tail -n 6
-          if ! grep -q '引擎 lib 首次运行' <<< "$run_out"; then
-            echo "::error::首次运行应触发引擎 lib 下载"
+          if ! grep -q '引擎依赖下载中' <<< "$run_out"; then
+            echo "::error::首次运行应触发引擎依赖下载"
             exit 1
           fi
           if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
@@ -469,7 +482,7 @@ jobs:
           fi
           # 第二次运行：.deps-ok 标记生效，不再下载；stream 插件本身零下载
           run_out="$( cd "$lite" && python3 bin/datax.py job/job.json 2>&1 || true )"
-          if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+          if grep -q '依赖下载中' <<< "$run_out"; then
             echo "::error::lib 已就绪，stream 作业不应再触发任何下载"
             exit 1
           fi
@@ -503,7 +516,7 @@ jobs:
           fetch_repo="$(mktemp -d)"
           run_out="$( cd "$lite" && MAVEN_ARGS="-Dmaven.repo.local=$fetch_repo" python3 bin/datax.py "$work/txt2stream.json" 2>&1 || true )"
           printf '%s\n' "$run_out" | tail -n 8
-          if ! grep -q '插件 reader/txtfilereader 首次运行' <<< "$run_out"; then
+          if ! grep -q 'reader/txtfilereader 依赖下载中' <<< "$run_out"; then
             echo "::error::txtfilereader 应触发依赖下载"
             exit 1
           fi
@@ -535,7 +548,7 @@ jobs:
           for p in writer/oceanbasev10writer reader/rdbmsreader; do
             missing=$(comm -13 <(ls "$lite/plugin/$p/libs" | sort) \
                                <(ls "$full/datax/plugin/$p/libs" | sort))
-            if printf '%s\n' "$missing" | grep -Fxq -f <(printf '%s\n' "$vendored_names"); then
+            if [ -n "$vendored_names" ] && printf '%s\n' "$missing" | grep -Fxq -f <(printf '%s\n' "$vendored_names"); then
               echo "::error::轻量包 $p 缺少随包内置驱动（不应依赖运行时下载）"
               exit 1
             fi
@@ -545,7 +558,7 @@ jobs:
           # ext_libs 候选走 Maven 下载），拉取后 libs 必须与全量包逐文件名一致
           # （验证 vendored 随包 + 三方下载的拼接结果与全量包 BOM 保真）。
           run_out="$( cd "$lite" && python3 bin/datax.py --warmup kingbaseesreader,rdbmsreader 2>&1 || true )"
-          if ! grep -q 'warmup 完成：成功 2，跳过 0，失败 0' <<< "$run_out"; then
+          if ! grep -q 'warmup 完成：成功 2 / 跳过 0 / 失败 0' <<< "$run_out"; then
             echo "::error::warmup kingbaseesreader,rdbmsreader 失败"
             printf '%s\n' "$run_out" | tail -n 6
             exit 1
@@ -576,8 +589,8 @@ jobs:
           sh_repo="$(mktemp -d)"
           run_out="$( cd "$shlite" && MAVEN_ARGS="-Dmaven.repo.local=$sh_repo" ./bin/datax.sh job/job.json 2>&1 || true )"
           printf '%s\n' "$run_out" | tail -n 6
-          if ! grep -q '引擎 lib 首次运行' <<< "$run_out"; then
-            echo "::error::datax.sh 首次运行应触发引擎 lib 下载"
+          if ! grep -q '引擎依赖下载中' <<< "$run_out"; then
+            echo "::error::datax.sh 首次运行应触发引擎依赖下载"
             exit 1
           fi
           if ! grep -Eq '读写失败总数[[:space:]]*:[[:space:]]*0' <<< "$run_out"; then
@@ -585,7 +598,7 @@ jobs:
             exit 1
           fi
           run_out="$( cd "$shlite" && ./bin/datax.sh job/job.json 2>&1 || true )"
-          if grep -q '正在通过 mvnw 下载依赖' <<< "$run_out"; then
+          if grep -q '依赖下载中' <<< "$run_out"; then
             echo "::error::datax.sh 二次运行不应再下载"
             exit 1
           fi
@@ -594,7 +607,7 @@ jobs:
             exit 1
           fi
           run_out="$( cd "$shlite" && ./bin/datax.sh --warmup kingbaseesreader,rdbmsreader 2>&1 || true )"
-          if ! grep -q 'warmup 完成：成功 2，跳过 0，失败 0' <<< "$run_out"; then
+          if ! grep -q 'warmup 完成：成功 2 / 跳过 0 / 失败 0' <<< "$run_out"; then
             echo "::error::datax.sh --warmup 失败"
             printf '%s\n' "$run_out" | tail -n 6
             exit 1

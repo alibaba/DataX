@@ -4,15 +4,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
-/**
- * 信号收尾，对齐 datax.py 的 register_signal / suicide：收到 2/3/15 打印提示并退 143。
- *
- * <p>单进程后没有子进程可杀，Engine 就是本进程，所以直接 halt(143)。
- * 用反射调 sun.misc.Signal（jdk.unsupported，JDK 8~21 都在），避免编译期依赖内部 API；
- * 拿不到就沿用 JVM 默认行为（SIGINT 130 / SIGTERM 143），不影响作业。
- *
- * <p>Windows 不注册，与 py 一致。
- */
+/** 收到 2/3/15 时退 143（与 py 旧行为一致）；反射调 sun.misc.Signal，拿不到就用 JVM 默认。 */
 final class Signals {
 
     private Signals() {
@@ -51,7 +43,7 @@ final class Signals {
                     });
             signalClass.getMethod("handle", signalClass, handlerClass).invoke(null, signal, handler);
         } catch (Throwable unavailable) {
-            // 没有 sun.misc.Signal（或被安全管理器挡住）：保持 JVM 默认行为
+            // 没有 sun.misc.Signal：保持 JVM 默认行为
         }
     }
 }

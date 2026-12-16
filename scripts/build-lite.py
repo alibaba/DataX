@@ -14,8 +14,8 @@
   * license.txt / NOTICE
   * lib/deps-pom.xml 与每个插件的 deps-pom.xml（构建期生成，见下）
 
-Maven 三方依赖（含引擎 lib/ 的三方 jar）不随包发。运行时 bin/datax.py
-在启动 JVM 前先按 lib/deps-pom.xml 补齐引擎依赖（首次运行需联网），
+Maven 三方依赖（含引擎 lib/ 的三方 jar）不随包发。启动脚本在起 JVM 前先按
+lib/deps-pom.xml 补齐引擎依赖（首次运行需联网），
 再按【插件粒度】调 mvnw 拉取该插件的 libs/ 与 ext_libs/（多版本驱动候选）。
 
 包内 jar 布局与全量包一致：所有随包 jar（自研 + 内置驱动）单份实体存
@@ -251,7 +251,7 @@ def generate_deps_pom(target_dir, artifact_name, bom, candidates, version, repos
 <!-- 构建期由 scripts/build-lite.py 生成，请勿手改。
      轻量版 release 运行时依赖清单：以全量包实际产物为准反查 GAV，
      版本与文件名与全量包完全一致。只含三方坐标，自研 jar 随包发。
-     拉取命令（bin/datax.py 自动调用）：
+     拉取命令（启动脚本自动调用）：
        mvnw -B -f <本目录>/deps-pom.xml generate-resources -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -295,7 +295,7 @@ def engine_bom(vendored, idx):
     """全量包 lib/ 里的三方 jar -> artifactItems（引擎运行时下载清单）。
 
     lib/ 的自研三件套（datax-common/core/transformer）随包发：
-    datax.py --version 与版权横幅离线也要能工作（读 datax-core jar）。
+    --version 与版权横幅离线也要能工作（读 datax-core jar）。
     """
     items = []
     libdir = os.path.join(FULL_TREE, 'lib')
@@ -314,7 +314,7 @@ def keep_jar(relpath, filename, vendored):
 
     lib/ 只留自研三件套，三方 jar 走 lib/deps-pom.xml 运行时下载
     （实测缺 lib 三方时 Engine.<clinit> 即 NoClassDefFoundError，
-    所以 datax.py 在启动 JVM 前必须先补齐 lib，见 ensureDeps）。
+    所以启动脚本在起 JVM 前必须先补齐 lib）。
     """
     if filename.endswith(OWN_JAR_SUFFIX):
         return True
@@ -434,7 +434,7 @@ def main():
     # 再把 deps-pom.xml 生成进轻量树——全量树保持原样，不被污染。
     kept, dropped, linked = assemble_lite(vendored)
 
-    # 引擎 lib/ 三方依赖：启动 JVM 前由 datax.py 拉取（首次运行需联网）
+    # 引擎 lib/ 三方依赖：起 JVM 前由启动脚本拉取（首次运行需联网）
     lib_bom = engine_bom(vendored, idx)
     if lib_bom:
         generate_deps_pom(os.path.join(LITE_TREE, 'lib'), 'datax-engine',

@@ -14,26 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * 依赖补齐：跳过 / 标记命中 / 清单变更重拉 / 失败返回 false。
- * 用假 mvnw（只记次数）验证调用链，不联网。
- */
+/** 依赖补齐：跳过 / 标记命中 / 清单变更重拉 / 失败返回 false。用假 mvnw，不联网。 */
 class DepsTest {
 
     private Path fakeMvnw(Path home, int exitCode) throws Exception {
-        Path wrapper = Files.createDirectories(home.resolve("bin").resolve(".mvn"));
-        Path mvnw = wrapper.resolve("mvnw");
-        Path counter = home.resolve("mvnw-calls.txt");
-        Files.write(mvnw, ("#!/usr/bin/env bash\n"
-                + "echo call >> \"" + counter + "\"\n"
-                + "exit " + exitCode + "\n").getBytes(StandardCharsets.UTF_8));
-        mvnw.toFile().setExecutable(true);
-        return counter;
+        return BootHomes.fakeMvnw(home, exitCode);
     }
 
     private int calls(Path counter) throws Exception {
-        return Files.exists(counter)
-                ? Files.readAllLines(counter, StandardCharsets.UTF_8).size() : 0;
+        return BootHomes.mvnwCalls(counter);
     }
 
     @Test
@@ -95,6 +84,6 @@ class DepsTest {
         } finally {
             System.setErr(original);
         }
-        assertTrue(captured.toString("UTF-8").contains("轻量版缺少 Maven Wrapper"));
+        assertTrue(captured.toString("UTF-8").contains("缺少 Maven Wrapper"));
     }
 }

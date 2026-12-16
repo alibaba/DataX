@@ -97,22 +97,35 @@ final class BootHomes {
         return Paths.get(System.getProperty("java.home"), "bin", "java").toString();
     }
 
-    /** 跑子进程；PATH 里保证有当前 JDK 的 java（脚本用 PATH 找 java）。 */
+    /** 跑子进程；输出落临时文件，否则子进程不关 stdout 时 waitFor 的超时形同虚设。 */
     static Result run(Path workDir, List<String> command, long timeoutSeconds) throws Exception {
-        ProcessBuilder builder = new ProcessBuilder(command)
-                .directory(workDir.toFile())
-                .redirectErrorStream(true);
-        String javaBin = Paths.get(System.getProperty("java.home"), "bin").toString();
-        builder.environment().put("PATH", javaBin + File.pathSeparator
-                + builder.environment().getOrDefault("PATH", ""));
-        builder.environment().remove("JAVA_HOME");
-        Process process = builder.start();
-        String output = readAll(process.getInputStream());
-        if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            throw new IllegalStateException("子进程超时：" + command);
+        return run(workDir, null, command, timeoutSeconds);
+    }
+
+    static Result run(Path workDir, Path pathPrefix, List<String> command, long timeoutSeconds)
+            throws Exception {
+        Path out = Files.createTempFile("datax-boot-", ".log");
+        try {
+            ProcessBuilder builder = new ProcessBuilder(command)
+                    .directory(workDir.toFile())
+                    .redirectErrorStream(true)
+                    .redirectOutput(out.toFile());
+            String javaBin = Paths.get(System.getProperty("java.home"), "bin").toString();
+            String path = (pathPrefix == null ? "" : pathPrefix + File.pathSeparator)
+                    + javaBin + File.pathSeparator + builder.environment().getOrDefault("PATH", "");
+            builder.environment().put("PATH", path);
+            builder.environment().remove("JAVA_HOME");
+            Process process = builder.start();
+            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new IllegalStateException("子进程超时：" + command + "\n"
+                        + new String(Files.readAllBytes(out), StandardCharsets.UTF_8));
+            }
+            return new Result(process.exitValue(),
+                    new String(Files.readAllBytes(out), StandardCharsets.UTF_8));
+        } finally {
+            Files.deleteIfExists(out);
         }
-        return new Result(process.exitValue(), output);
     }
 
     static Result runJava(Path workDir, String classpath, String dataxHome, String... args)
@@ -169,5 +182,71 @@ final class BootHomes {
 
     static boolean isWindows() {
         return System.getProperty("os.name", "").toLowerCase().contains("win");
+    }
+
+    /** 假 mvnw：只记调用次数，按 exitCode 退出。 */
+    static Path fakeMvnw(Path home, int exitCode) throws IOException {
+        Path wrapper = Files.createDirectories(home.resolve("bin").resolve(".mvn"));
+        Path mvnw = wrapper.resolve("mvnw");
+        Path counter = home.resolve("mvnw-calls.txt");
+        Files.write(mvnw, ("#!/usr/bin/env bash\n"
+                + "echo call >> \"" + counter + "\"\n"
+                + "exit " + exitCode + "\n").getBytes(StandardCharsets.UTF_8));
+        mvnw.toFile().setExecutable(true);
+        return counter;
+    }
+
+    static int mvnwCalls(Path counter) throws IOException {
+        return Files.exists(counter) ? Files.readAllLines(counter, StandardCharsets.UTF_8).size() : 0;
+    }
+
+    /** 假 java：把每次调用的参数逐行打出，调用之间用 === 分隔。 */
+    static Path stubJava(Path dir) throws IOException {
+        Path bin = Files.createDirectories(dir.resolve("stub-bin"));
+        Path java = bin.resolve("java");
+        Files.write(java, ("#!/usr/bin/env bash\n"
+                + "echo '==='\n"
+                + "for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n")
+                .getBytes(StandardCharsets.UTF_8));
+        java.toFile().setExecutable(true);
+        return bin;
+    }
+
+    /** 跑启动脚本（datax.sh / datax.py），PATH 里可选前置假 java。 */
+    static Result runLauncher(Path home, Path pathPrefix, String launcher, String... args)
+            throws Exception {
+        List<String> command = new ArrayList<>();
+        command.add(launcher.endsWith(".py") ? pythonCommand() : "bash");
+        command.add(home.resolve("bin").resolve(launcher).toString());
+        command.addAll(Arrays.asList(args));
+        return run(home, pathPrefix, command, 120);
+    }
+
+    /** prepare 步失败（exit 3）的假 java：验证脚本透传退出码且不再起正式 JVM。 */
+    static Path failingPrepareJava(Path dir) throws IOException {
+        Path bin = Files.createDirectories(dir.resolve("stub-fail-bin"));
+        Path java = bin.resolve("java");
+        Files.write(java, ("#!/usr/bin/env bash\n"
+                + "echo '==='\n"
+                + "for a in \"$@\"; do\n"
+                + "  if [ \"$a\" = \"--prepare-engine\" ]; then exit 3; fi\n"
+                + "done\n").getBytes(StandardCharsets.UTF_8));
+        java.toFile().setExecutable(true);
+        return bin;
+    }
+
+    /** 假 java 的输出按调用拆分（第一次是 prepare，最后一次是正式 JVM）。 */
+    static List<List<String>> invocations(String stubOutput) {
+        List<List<String>> result = new ArrayList<>();
+        List<String> current = null;
+        for (String line : stubOutput.split("\\R")) {
+            if ("===".equals(line)) {
+                current = new ArrayList<>();
+                result.add(current);
+            } else if (current != null) {
+                current.add(line);
+            }
+        }
+        return result;
     }
 }

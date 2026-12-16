@@ -1,23 +1,12 @@
 #!/usr/bin/env bash
-# DataX 启动脚本（bash）：参数与 bin/datax.py 完全一致，不需要 Python。
+# DataX 启动脚本（bash），参数与 bin/datax.py、bin\datax.bat 相同。
 #
-# 分工：本脚本只做「JVM 启动前必须知道的事」——
-#   1. 定位 DATAX_HOME（脚本自身路径的上一级）
-#   2. 找 java（JAVA_HOME 优先，其次 PATH）
-#   3. 引导 classpath：只放 datax-core jar。多了会让 parent-first 把 core 类交回
-#      app loader，轻量包运行时下载的三方 jar 就看不见（Engine 会 NoClassDefFoundError）
-#   4. 静态 JVM 参数（堆、HeapDump、UTF-8、logback、datax.home…）
-#   5. 机械提取 -j/--jvm 的值与 -d/--debug（这两类是启动期参数，进程内改不了）
-#   6. 原样把参数递给 Java，退出码由 Java/Engine 决定
-# 其余逻辑（解析校验、版本横幅、-r/-w 模板、依赖补齐、--warmup、拉起 Engine）
-# 全在 com.alibaba.datax.core.boot.Bootstrap，与 datax.py 行为对齐。
-#
-# 注意：脚本对 -j/-d 只取值、不做语义判断；合法性由 Java 侧裁决。
-# 因此这里刻意不支持长选项缩写（--jv），Java 侧同样不支持，避免两边不一致。
+# 只做 JVM 启动前的事：定位 DATAX_HOME、找 java、拼启动期参数、机械提取 -j/-d；
+# 其余逻辑在 com.alibaba.datax.core.boot.Bootstrap。
+# 先跑一次 --prepare-engine 补齐引擎 lib（classpath 启动时定死），再用 lib/* 起正式 JVM。
 
 set -eu
 
-# ---- 1. DATAX_HOME（解析软链，支持相对路径与含空格路径）----
 SOURCE="$0"
 while [ -h "$SOURCE" ]; do
     DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
@@ -29,18 +18,16 @@ while [ -h "$SOURCE" ]; do
 done
 DATAX_HOME="$(cd -P "$(dirname "$SOURCE")/.." && pwd)"
 
-# ---- 2. java ----
 if [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ]; then
     JAVACMD="$JAVA_HOME/bin/java"
 else
     JAVACMD="$(command -v java || true)"
 fi
 if [ -z "${JAVACMD:-}" ]; then
-    echo "[Error] 找不到 java：请设置 JAVA_HOME 或把 java 加入 PATH（DataX 需要 JDK/JRE 8 及以上）。" >&2
+    echo "[DataX] 错误：找不到 java，请设置 JAVA_HOME 或把 java 加入 PATH。" >&2
     exit 255
 fi
 
-# ---- 3. 引导 classpath：只 core jar ----
 CORE_JAR=""
 for candidate in "$DATAX_HOME"/lib/datax-core-*.jar; do
     if [ -f "$candidate" ]; then
@@ -49,16 +36,14 @@ for candidate in "$DATAX_HOME"/lib/datax-core-*.jar; do
     fi
 done
 if [ -z "$CORE_JAR" ]; then
-    echo "[Error] 缺少引擎 jar：$DATAX_HOME/lib/datax-core-*.jar（发行包不完整？）" >&2
+    echo "[DataX] 错误：缺少引擎 jar：$DATAX_HOME/lib/datax-core-*.jar" >&2
     exit 255
 fi
 
-# ---- 5. 机械提取 -j / -d ----
 JVM_EXTRA=""
 DEBUG_OPTS=""
 DEBUG_FLAGS="-Xdebug -Xrunjdwp:transport=dt_socket,server=y,address=9999"
-# expect：上一个 token 是取值选项且值在下一个 token 时为 jvm/other，
-# 下一个 token 就只当值看，不再当选项扫（否则 -j "-Xdebug" 会被误认为 -d）。
+# expect：取值选项的值在下一个 token 时，下一个 token 只当值看（否则 -j "-Xdebug" 会被当成 -d）
 expect=""
 for arg in "$@"; do
     if [ -n "$expect" ]; then
@@ -71,12 +56,12 @@ for arg in "$@"; do
     case "$arg" in
         --) break ;;
         --jvm=*) JVM_EXTRA="${arg#--jvm=}" ;;
+        --*=*) ;;                       # 内联值，不吃下一个 token
         --jvm) expect="jvm" ;;
         --debug) DEBUG_OPTS="$DEBUG_FLAGS" ;;
-        --warmup|--loglevel|--jobid) expect="other" ;;
-        --*) ;;
+        --help|--version) ;;
+        --*) expect="other" ;;          # 其余长选项都取值：新增选项不必改脚本
         -*)
-            # 短选项（含合写 -dV / 粘连 -j-Xmx2g）：逐字符扫到第一个取值选项为止
             rest="${arg#-}"
             while [ -n "$rest" ]; do
                 c="${rest%"${rest#?}"}"
@@ -98,11 +83,11 @@ for arg in "$@"; do
     esac
 done
 
-# ---- 4/6. 启动期参数 + 原样递参 ----
-# 默认堆参数在前、用户 -j 在后：JVM 取最后一个 -Xmx/-Xms，与 datax.py 的顺序一致。
-# JVM_EXTRA/DEBUG_OPTS 故意不加引号：它们要按空白拆成多个 JVM 参数。
-# "$@" 加引号：-p 里的空格与单引号原样传给 Java（issue #1851）。
-EGD_OPTS="-Djava.security.egd=file:///dev/urandom"
+"$JAVACMD" -Dfile.encoding=UTF-8 "-Ddatax.home=$DATAX_HOME" \
+    -classpath "$CORE_JAR" com.alibaba.datax.core.boot.Bootstrap --prepare-engine "$@"
+
+# JVM_EXTRA/DEBUG_OPTS 不加引号：要按空白拆成多个 JVM 参数。"$@" 加引号：-p 的空格引号原样传。
+set -f   # 关掉 pathname expansion：-j 值里的裸 * 不该被展开成文件名
 # shellcheck disable=SC2086
 exec "$JAVACMD" \
     -server \
@@ -113,9 +98,9 @@ exec "$JAVACMD" \
     $DEBUG_OPTS \
     -Dfile.encoding=UTF-8 \
     -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener \
-    $EGD_OPTS \
+    -Djava.security.egd=file:///dev/urandom \
     "-Ddatax.home=$DATAX_HOME" \
     "-Dlogback.configurationFile=$DATAX_HOME/conf/logback.xml" \
-    -classpath "$CORE_JAR" \
+    -classpath "$DATAX_HOME/lib/*:." \
     com.alibaba.datax.core.boot.Bootstrap \
     "$@"

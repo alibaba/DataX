@@ -11,11 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * 关键护栏：classpath 上<b>只有 core 的编译产物</b>（没有任何三方 jar）时，
- * 引导层的离线路径必须全部可用。任何一处三方泄漏都会在这里变成
- * NoClassDefFoundError —— 轻量包首次运行就是这个场景。
- */
+/** 护栏：classpath 只有 core 产物时，离线路径必须可用（三方泄漏会在这里暴露）。 */
 class BootIsolationTest {
 
     private void assertNoLeakage(BootHomes.Result result) {
@@ -61,7 +57,7 @@ class BootIsolationTest {
                 home.toString(), "--warmup", "all");
         assertEquals(0, result.exitCode, result.output);
         assertNoLeakage(result);
-        assertTrue(result.output.contains("没有需要下载依赖的插件"), result.output);
+        assertTrue(result.output.contains("没有需要下载的插件依赖"), result.output);
     }
 
     @Test

@@ -3,7 +3,7 @@ package com.alibaba.datax.core.boot;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,33 +12,37 @@ import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
-/**
- * 轻量版依赖补齐，对齐 datax.py 的 ensureDeps / ensureEngineDeps / ensureOnePluginDeps。
- *
- * <p>目录下有构建期生成的 deps-pom.xml 才需要下载；全量包与零三方依赖的插件没有该文件，
- * 直接跳过。.deps-ok 存 deps-pom.xml 的 sha256，清单变了自动重拉；下载只增不删。
- *
- * <p>与 py 的实现差异（行为等价）：锁用 {@link FileChannel#lock()} 一套替掉
- * fcntl + msvcrt 两套；mvnw 用 {@link ProcessBuilder}（不是 Runtime.exec(String)，
- * 后者按空格切分会把含空格的路径打散）。
- *
- * <p>注意 FileLock 是 <b>JVM 级</b>：同一 JVM 内对同一文件重复加锁会抛
- * OverlappingFileLockException。当前 warmup 与作业路径都是串行、每个目录只锁一次。
- */
+/** 轻量版依赖补齐：deps-pom.xml 的 sha256 存进 .deps-ok，清单变了自动重拉。 */
 final class Deps {
 
-    private static final Charset UTF8 = Charset.forName("UTF-8");
+    private static final java.nio.charset.Charset UTF8 = StandardCharsets.UTF_8;
+    private static final int FAILURE_TAIL_LINES = 30;
 
     private Deps() {
     }
 
     static boolean ensureEngine(Path home) {
-        return ensure(home, home.resolve("lib"), "引擎 lib");
+        return ensure(home, home.resolve("lib"), "引擎依赖");
     }
 
     static boolean ensurePlugin(Path home, String type, String name) {
-        return ensure(home, JobConfig.pluginDir(home, type, name), "插件 " + type + "/" + name);
+        return ensure(home, Platform.pluginDir(home, type, name), type + "/" + name + " 依赖");
+    }
+
+    /** 引擎依赖是否已就绪（只查标记，不下载）。正式 JVM 的 classpath 在启动时定死。 */
+    static boolean engineReady(Path home) {
+        Path lib = home.resolve("lib");
+        Path pom = lib.resolve("deps-pom.xml");
+        if (!Files.isRegularFile(pom)) {
+            return true;
+        }
+        try {
+            return markerReady(lib.resolve(".deps-ok"), sha256(pom));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     static boolean ensure(Path home, Path dir, String label) {
@@ -50,69 +54,49 @@ final class Deps {
         try {
             expected = sha256(depsPom);
         } catch (Exception e) {
-            System.err.println("[Error] 读取依赖清单失败：" + depsPom + "（" + e.getMessage() + "）");
+            fail(label + "清单读取失败：" + depsPom);
             return false;
         }
         Path marker = dir.resolve(".deps-ok");
         if (markerReady(marker, expected)) {
             return true;
         }
-        Path lockFile = dir.resolve(".deps.lock");
         FileChannel channel = null;
         FileLock lock = null;
         try {
-            channel = FileChannel.open(lockFile, StandardOpenOption.CREATE,
+            channel = FileChannel.open(dir.resolve(".deps.lock"), StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE, StandardOpenOption.APPEND);
+            // FileLock 是 JVM 级：同一 JVM 内重复锁同一文件会抛异常，这里每目录只锁一次
             lock = channel.lock();
             if (markerReady(marker, expected)) {
                 return true;
             }
-            System.out.println("[DataX] " + label + " 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...");
-            // inheritIO 的子进程直接写终端，而 System.out 有缓冲：先 flush 保证提示在前
-            System.out.flush();
             Path mvnw = home.resolve("bin").resolve(".mvn")
                     .resolve(Platform.isWindows() ? "mvnw.cmd" : "mvnw");
             if (!Files.isRegularFile(mvnw)) {
-                System.err.println("[Error] 轻量版缺少 Maven Wrapper：" + mvnw);
+                fail("轻量包缺少 Maven Wrapper：" + mvnw);
                 return false;
             }
-            List<String> command = new ArrayList<String>();
-            if (Platform.isWindows()) {
-                // CreateProcess 不能直接执行 .cmd，必须经 cmd /c（与 py 一致）
-                command.add("cmd");
-                command.add("/c");
-            }
-            command.add(mvnw.toString());
-            command.add("-B");
-            command.add("-f");
-            command.add(depsPom.toString());
-            command.add("generate-resources");
-            int exit;
-            try {
-                exit = new ProcessBuilder(command)
-                        .directory(home.toFile())
-                        .inheritIO()
-                        .start()
-                        .waitFor();
-            } catch (IOException e) {
-                System.err.println("[Error] " + label + " 依赖下载失败：" + e.getMessage());
-                return false;
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                System.err.println("[Error] " + label + " 依赖下载被中断。");
-                return false;
-            }
+            System.out.println("[DataX] " + label + "下载中…");
+            System.out.flush();
+            long start = System.nanoTime();
+            Path log = logFile(home, dir);
+            int exit = runMvnw(home, mvnw, depsPom, log);
             if (exit != 0) {
-                System.err.println("[Error] " + label + " 依赖下载失败（exit " + exit
-                        + "）。请检查网络与 Maven 镜像；离线环境请改用完整版 release。");
+                fail(label + "下载失败（exit " + exit + "），日志：" + log);
+                printTail(log);
                 return false;
             }
             writeMarker(marker, expected);
-            System.out.println("[DataX] " + label + " 依赖就绪。");
+            System.out.println("[DataX] " + label + "就绪 (" + elapsed(start) + ")");
             System.out.flush();
             return true;
         } catch (IOException e) {
-            System.err.println("[Error] " + label + " 依赖补齐失败：" + e.getMessage());
+            fail(label + "补齐失败：" + e.getMessage());
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            fail(label + "下载被中断");
             return false;
         } finally {
             closeQuietly(lock);
@@ -120,8 +104,77 @@ final class Deps {
         }
     }
 
+    private static int runMvnw(Path home, Path mvnw, Path depsPom, Path log)
+            throws IOException, InterruptedException {
+        List<String> command = new ArrayList<String>();
+        if (Platform.isWindows()) {
+            // CreateProcess 不能直接执行 .cmd；call 让首 token 不是引号，
+            // 否则 cmd /c 会剥引号，含空格的安装路径必挂
+            command.add("cmd");
+            command.add("/c");
+            command.add("call");
+        }
+        command.add(mvnw.toString());
+        command.add("-B");
+        command.add("-f");
+        command.add(depsPom.toString());
+        command.add("generate-resources");
+        ProcessBuilder builder = new ProcessBuilder(command).directory(home.toFile());
+        if (verbose()) {
+            builder.inheritIO();
+        } else {
+            Files.createDirectories(log.getParent());
+            builder.redirectErrorStream(true).redirectOutput(log.toFile());
+        }
+        Process process = builder.start();
+        try {
+            return process.waitFor();
+        } catch (InterruptedException e) {
+            process.destroyForcibly();
+            throw e;
+        }
+    }
+
+    /** Maven 输出默认落日志文件，DATAX_DEPS_VERBOSE=1 时直出终端。 */
+    private static boolean verbose() {
+        String value = System.getenv("DATAX_DEPS_VERBOSE");
+        return "1".equals(value) || "true".equalsIgnoreCase(value);
+    }
+
+    private static Path logFile(Path home, Path dir) {
+        String name = home.relativize(dir).toString().replace('\\', '-').replace('/', '-');
+        if ("lib".equals(name)) {
+            name = "engine";
+        } else if (name.startsWith("plugin-")) {
+            name = name.substring("plugin-".length());
+        }
+        return home.resolve("log").resolve("deps").resolve(name + ".log");
+    }
+
+    private static void printTail(Path log) {
+        try {
+            List<String> lines = Files.readAllLines(log, UTF8);
+            int from = Math.max(0, lines.size() - FAILURE_TAIL_LINES);
+            for (String line : lines.subList(from, lines.size())) {
+                System.err.println("  " + line);
+            }
+        } catch (Exception ignored) {
+            // 日志读不到就不打，错误信息里已经给了路径
+        }
+    }
+
+    private static String elapsed(long startNanos) {
+        return String.format(Locale.ROOT, "%.1fs", (System.nanoTime() - startNanos) / 1e9);
+    }
+
+    private static void fail(String message) {
+        System.err.println("[DataX] 错误：" + message);
+        System.err.flush();
+    }
+
     private static void writeMarker(Path marker, String expected) throws IOException {
-        Path tmp = marker.resolveSibling(".deps-ok.tmp." + pid());
+        // 同目录写入已被 FileLock 串行化，固定临时名即可
+        Path tmp = marker.resolveSibling(".deps-ok.tmp");
         Files.write(tmp, (expected + "\n").getBytes(UTF8));
         try {
             Files.move(tmp, marker, StandardCopyOption.REPLACE_EXISTING,
@@ -129,13 +182,6 @@ final class Deps {
         } catch (AtomicMoveNotSupportedException e) {
             Files.move(tmp, marker, StandardCopyOption.REPLACE_EXISTING);
         }
-    }
-
-    /** JDK 8 没有 ProcessHandle，用 RuntimeMXBean 的 name（pid@host）做临时文件名。 */
-    private static String pid() {
-        String name = java.lang.management.ManagementFactory.getRuntimeMXBean().getName();
-        int at = name.indexOf('@');
-        return at > 0 ? name.substring(0, at) : name;
     }
 
     private static boolean markerReady(Path marker, String expected) {

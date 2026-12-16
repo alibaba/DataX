@@ -1,30 +1,34 @@
 @echo off
-rem DataX 启动脚本（Windows cmd）：参数与 bin/datax.sh、bin\datax.py 完全一致，不需要 Python。
+rem DataX 启动脚本（Windows cmd），参数与 bin/datax.sh、bin\datax.py 相同。
 rem
-rem 分工与 datax.sh 相同：只做 JVM 启动前必须知道的事——
-rem   定位 DATAX_HOME、找 java、引导 classpath（只 datax-core jar）、静态 JVM 参数、
-rem   机械提取 -j/--jvm 与 -d/--debug、原样递参；其余逻辑在
-rem   com.alibaba.datax.core.boot.Bootstrap。
+rem 只做 JVM 启动前的事：定位 DATAX_HOME、找 java、拼启动期参数、机械提取 -j/-d；
+rem 其余逻辑在 com.alibaba.datax.core.boot.Bootstrap。
+rem 先跑一次 --prepare-engine 补齐引擎 lib（classpath 启动时定死），再用 lib\* 起正式 JVM。
 rem
-rem 三个 cmd 细节（改这个文件前先读）：
-rem   1. 不开 EnableDelayedExpansion：开了会把参数里的 '!' 吃掉。解析用 goto 循环，
-rem      每行执行时才展开 %VAR%，所以不需要延迟展开。
-rem   2. shift 不影响 %*，解析完仍能把原始参数整体递给 java。
-rem   3. if 条件后面跟多条命令必须用括号块，写成 "if X==Y a & b" 时 b 会无条件执行。
+rem cmd 三个坑：不开延迟展开（否则吃掉参数里的 !）；shift 不影响 %*；
+rem if 后跟多条命令必须用括号块，否则第二条无条件执行。
 
-setlocal
+setlocal disabledelayedexpansion
 set "DATAX_HOME=%~dp0.."
 for %%i in ("%DATAX_HOME%") do set "DATAX_HOME=%%~fi"
 
 set "JAVACMD=java"
 if defined JAVA_HOME if exist "%JAVA_HOME%\bin\java.exe" set "JAVACMD=%JAVA_HOME%\bin\java.exe"
+if not "%JAVACMD%"=="java" goto java_ok
+where java >nul 2>nul
+if errorlevel 1 (
+    echo [DataX] java not found. Set JAVA_HOME or add java to PATH. 1>&2
+    exit /b 255
+)
+:java_ok
 
 set "CORE_JAR="
 for %%f in ("%DATAX_HOME%\lib\datax-core-*.jar") do if not defined CORE_JAR set "CORE_JAR=%%~ff"
-if not defined CORE_JAR (
-    echo [Error] 缺少引擎 jar：%DATAX_HOME%\lib\datax-core-*.jar（发行包不完整？） 1>&2
-    exit /b 255
-)
+if defined CORE_JAR goto core_ok
+rem 不用括号块：路径里的 ')'（Program Files (x86)）会提前闭合块
+echo [DataX] engine jar not found: %DATAX_HOME%\lib\datax-core-*.jar 1>&2
+exit /b 255
+:core_ok
 
 set "JVM_EXTRA="
 set "DEBUG_OPTS="
@@ -32,10 +36,10 @@ set "DEBUG_FLAGS=-Xdebug -Xrunjdwp:transport=dt_socket,server=y,address=9999"
 set "EXPECT="
 
 :parse
-if "%~1"=="" goto run
+if "%~1"=="" goto prepare
 set "ARG=%~1"
 if defined EXPECT goto consume
-rem 先按前缀分流：ARG 里可能带内部引号（如 -p"-Dk=v"），整串比较容易被引号打断
+rem 先按前缀分流：ARG 可能带内部引号（如 -p"-Dk=v"），整串比较容易被引号打断
 if "%ARG:~0,2%"=="--" goto longopt
 if "%ARG:~0,1%"=="-" goto short
 shift
@@ -48,42 +52,23 @@ shift
 goto parse
 
 :longopt
-if "%ARG%"=="--" goto run
-if "%ARG%"=="--jvm" (
-    set "EXPECT=jvm"
-    shift
-    goto parse
-)
+if "%ARG%"=="--" goto prepare
+rem 默认：长选项取值，下一个 token 是它的值；旗标与内联值例外
+set "EXPECT=other"
+if "%ARG%"=="--jvm" set "EXPECT=jvm"
 if "%ARG%"=="--debug" (
+    set "EXPECT="
     set "DEBUG_OPTS=%DEBUG_FLAGS%"
-    shift
-    goto parse
 )
-if "%ARG%"=="--warmup" (
-    set "EXPECT=other"
-    shift
-    goto parse
-)
-if "%ARG%"=="--loglevel" (
-    set "EXPECT=other"
-    shift
-    goto parse
-)
-if "%ARG%"=="--jobid" (
-    set "EXPECT=other"
-    shift
-    goto parse
-)
-if "%ARG:~0,7%"=="--jvm=" (
-    set "JVM_EXTRA=%ARG:~7%"
-    shift
-    goto parse
-)
+if "%ARG%"=="--help" set "EXPECT="
+if "%ARG%"=="--version" set "EXPECT="
+set "NOEQ=%ARG:*=%"
+if not "%NOEQ%"=="%ARG%" set "EXPECT="
+if "%ARG:~0,7%"=="--jvm=" set "JVM_EXTRA=%ARG:~7%"
 shift
 goto parse
 
 :short
-rem 短选项：逐字符扫（含合写 -dV、粘连 -j-Xmx2g），遇到取值选项就停
 set "REST=%ARG:~1%"
 :shortloop
 if not defined REST goto shortdone
@@ -116,10 +101,11 @@ goto shortdone
 shift
 goto parse
 
-:run
-rem 默认堆参数在前、用户 -j 在后（JVM 取最后一个），与 datax.py 顺序一致。
-rem JVM_EXTRA/DEBUG_OPTS 不加引号：要按空白拆成多个 JVM 参数。
-rem %* 原样透传：-p 里的空格与引号交给 Java 解析，cmd 不二次解释。
+:prepare
+"%JAVACMD%" -Dfile.encoding=UTF-8 "-Ddatax.home=%DATAX_HOME%" -classpath "%CORE_JAR%" com.alibaba.datax.core.boot.Bootstrap --prepare-engine %*
+if errorlevel 1 exit /b %ERRORLEVEL%
+
+rem JVM_EXTRA/DEBUG_OPTS 不加引号：要按空白拆成多个 JVM 参数。%* 原样透传。
 rem Windows 不加 -Djava.security.egd（/dev/urandom 不存在）。
-"%JAVACMD%" -server -Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError "-XX:HeapDumpPath=%DATAX_HOME%\log" %JVM_EXTRA% %DEBUG_OPTS% -Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener "-Ddatax.home=%DATAX_HOME%" "-Dlogback.configurationFile=%DATAX_HOME%\conf\logback.xml" -classpath "%CORE_JAR%" com.alibaba.datax.core.boot.Bootstrap %*
+"%JAVACMD%" -server -Xms1g -Xmx1g -XX:+HeapDumpOnOutOfMemoryError "-XX:HeapDumpPath=%DATAX_HOME%\log" %JVM_EXTRA% %DEBUG_OPTS% -Dfile.encoding=UTF-8 -Dlogback.statusListenerClass=ch.qos.logback.core.status.NopStatusListener "-Ddatax.home=%DATAX_HOME%" "-Dlogback.configurationFile=%DATAX_HOME%\conf\logback.xml" -classpath "%DATAX_HOME%\lib\*" com.alibaba.datax.core.boot.Bootstrap %*
 exit /b %ERRORLEVEL%

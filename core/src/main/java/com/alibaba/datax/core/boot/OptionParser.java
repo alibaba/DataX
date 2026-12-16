@@ -8,21 +8,13 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * 参数解析，对齐 datax.py 的 optparse 定义（选项名、默认值、语义一致）。
+ * 参数解析：支持 -p"-Dk=v" 粘连、--params=...、短选项合写 -dV、-- 终止。
  *
- * <p>支持的写法：{@code -p "-Dk=v"}、{@code -p"-Dk=v"}（粘连）、{@code --params=...}、
- * {@code --params ...}、短选项合写 {@code -dV}、{@code --} 之后全按位置参数。
- *
- * <p><b>不支持长选项缩写</b>（optparse 允许 {@code --vers}）。这是刻意的：启动脚本要
- * 机械提取 {@code -j}/{@code -d} 的值来拼启动期 JVM 参数，若这里接受缩写而脚本只认全名，
- * 会出现「Java 认为参数合法、但堆参数没上命令行」的静默不一致。缩写一律报错。
- *
- * <p>解析失败抛 {@link BootException}（退出码 2，与 optparse 的 parser.error 一致），
- * 不在内部 System.exit，便于单测。
+ * <p>不支持长选项缩写：脚本只认全名，接受缩写会让 -j 的堆参数静默丢失。
  */
 final class OptionParser {
 
-    /** optparse 的 _negative_number_matcher：这类 token 当位置参数，不当选项。 */
+    /** 这类 token 当位置参数，不当选项。 */
     private static final Pattern NEGATIVE_NUMBER =
             Pattern.compile("^-\\d+$|^-\\d*\\.\\d+$");
 
@@ -35,20 +27,23 @@ final class OptionParser {
         final boolean takesValue;
         final String metavar;
         final String help;
+        final java.util.function.BiConsumer<Options, String> setter;
 
-        Spec(String longName, Character shortName, boolean takesValue,
-             String metavar, String help) {
+        Spec(String longName, Character shortName, boolean takesValue, String metavar,
+             String help, java.util.function.BiConsumer<Options, String> setter) {
             this.longName = longName;
             this.shortName = shortName;
             this.takesValue = takesValue;
             this.metavar = metavar;
             this.help = help;
+            this.setter = setter;
         }
     }
 
     private static void register(String longName, Character shortName, boolean takesValue,
-                                 String metavar, String help) {
-        Spec spec = new Spec(longName, shortName, takesValue, metavar, help);
+                                 String metavar, String help,
+                                 java.util.function.BiConsumer<Options, String> setter) {
+        Spec spec = new Spec(longName, shortName, takesValue, metavar, help, setter);
         LONG.put(longName, spec);
         if (shortName != null) {
             SHORT.put(shortName, spec);
@@ -56,27 +51,38 @@ final class OptionParser {
     }
 
     static {
-        register("help", 'h', false, null, "show this help message and exit");
-        register("jvm", 'j', true, "<jvm parameters>", "Set jvm parameters if necessary.");
+        register("help", 'h', false, null, "show this help message and exit",
+                (o, v) -> o.help = true);
+        register("jvm", 'j', true, "<jvm parameters>", "Set jvm parameters if necessary.",
+                (o, v) -> o.jvmParameters = v);
         register("jobid", null, true, "<job unique id>",
-                "Set job unique id when running by Distribute/Local Mode.");
+                "Set job unique id when running by Distribute/Local Mode.",
+                (o, v) -> o.jobid = v);
         register("mode", 'm', true, "<job runtime mode>",
-                "Set job runtime mode such as: standalone, local, distribute. Default mode is standalone.");
+                "Set job runtime mode such as: standalone, local, distribute. Default mode is standalone.",
+                (o, v) -> o.mode = v);
         register("params", 'p', true, "<parameter used in job config>",
                 "Set job parameter, eg: -p\"-DtableName=your-table-name\"; "
-                        + "multiple: -p\"-DtableName=t -DcolumnName=c\". Use ${tableName} in your job.");
+                        + "multiple: -p\"-DtableName=t -DcolumnName=c\". Use ${tableName} in your job.",
+                (o, v) -> o.params = v);
         register("reader", 'r', true, "<reader name>",
-                "View job config[reader] template, eg: mysqlreader,streamreader");
+                "View job config[reader] template, eg: mysqlreader,streamreader",
+                (o, v) -> o.reader = v);
         register("writer", 'w', true, "<writer name>",
-                "View job config[writer] template, eg: mysqlwriter,streamwriter");
+                "View job config[writer] template, eg: mysqlwriter,streamwriter",
+                (o, v) -> o.writer = v);
         register("warmup", null, true, "<plugins|all>",
                 "Pre-download plugin dependencies without running a job (lite package). "
-                        + "Use 'all' or comma-separated plugin names.");
-        register("debug", 'd', false, null, "Set to remote debug mode.");
+                        + "Use 'all' or comma-separated plugin names.",
+                (o, v) -> o.warmup = v);
+        register("debug", 'd', false, null, "Set to remote debug mode.",
+                (o, v) -> o.remoteDebug = true);
         register("loglevel", null, true, "<log level>",
-                "Set log level such as: debug, info, all etc.");
+                "Set log level such as: debug, info, all etc.",
+                (o, v) -> o.loglevel = v);
         register("version", 'V', false, null,
-                "Print the DataX version and exit, e.g. DATAX-OPENSOURCE-3.0.1");
+                "Print the DataX version and exit, e.g. DATAX-OPENSOURCE-3.0.1",
+                (o, v) -> o.version = true);
     }
 
     private OptionParser() {
@@ -167,37 +173,14 @@ final class OptionParser {
     }
 
     private static void apply(Options options, Spec spec, String value) {
-        String name = spec.longName;
-        if ("help".equals(name)) {
-            options.help = true;
-        } else if ("version".equals(name)) {
-            options.version = true;
-        } else if ("debug".equals(name)) {
-            options.remoteDebug = true;
-        } else if ("jvm".equals(name)) {
-            options.jvmParameters = value;
-        } else if ("jobid".equals(name)) {
-            options.jobid = value;
-        } else if ("mode".equals(name)) {
-            options.mode = value;
-        } else if ("params".equals(name)) {
-            options.params = value;
-        } else if ("reader".equals(name)) {
-            options.reader = value;
-        } else if ("writer".equals(name)) {
-            options.writer = value;
-        } else if ("warmup".equals(name)) {
-            options.warmup = value;
-        } else if ("loglevel".equals(name)) {
-            options.loglevel = value;
-        }
+        spec.setter.accept(options, value);
     }
 
     static String usage() {
         return "Usage: datax.sh [options] job-url-or-path";
     }
 
-    /** 帮助文本：分组与选项说明沿用 py 的口径（程序名换成 datax.sh）。 */
+    /** 帮助文本：分组与选项说明沿用 py 的口径。 */
     static String help() {
         StringBuilder sb = new StringBuilder();
         sb.append(usage()).append("\n\nOptions:\n");

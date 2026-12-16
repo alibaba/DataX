@@ -3,55 +3,16 @@ package com.alibaba.datax.core.boot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/**
- * datax.sh 的两件事：
- * 1. 与 datax.py 行为对齐（版本号、模板 JSON）；
- * 2. 只做机械取值——用假 java 把收到的参数逐个打出来，验证 -j 拆成多个 JVM 参数、
- *    -d 追加调试参数、-p 的空格与单引号原样透传（issue #1851）。
- */
+/** datax.sh：与 datax.py 输出一致，缺 jar 时报错，prepare 先于正式 JVM。 */
 class ShellScriptTest {
-
-    private Path stubJava(Path dir) throws Exception {
-        Path bin = Files.createDirectories(dir.resolve("stub-bin"));
-        Path java = bin.resolve("java");
-        Files.write(java, ("#!/usr/bin/env bash\n"
-                + "for a in \"$@\"; do printf '%s\\n' \"$a\"; done\n")
-                .getBytes(StandardCharsets.UTF_8));
-        java.toFile().setExecutable(true);
-        return bin;
-    }
-
-    private BootHomes.Result runScript(Path home, Path pathPrefix, String... args) throws Exception {
-        List<String> command = new ArrayList<>();
-        command.add("bash");
-        command.add(home.resolve("bin").resolve("datax.sh").toString());
-        command.addAll(Arrays.asList(args));
-        ProcessBuilder builder = new ProcessBuilder(command)
-                .directory(home.toFile())
-                .redirectErrorStream(true);
-        builder.environment().remove("JAVA_HOME");
-        String javaBin = System.getProperty("java.home") + File.separator + "bin";
-        String path = (pathPrefix == null ? "" : pathPrefix + File.pathSeparator)
-                + javaBin + File.pathSeparator + builder.environment().getOrDefault("PATH", "");
-        builder.environment().put("PATH", path);
-        Process process = builder.start();
-        String output = BootHomes.readAll(process.getInputStream());
-        assertTrue(process.waitFor(120, java.util.concurrent.TimeUnit.SECONDS), "datax.sh 超时");
-        return new BootHomes.Result(process.exitValue(), output);
-    }
 
     @Test
     void versionMatchesPython(@TempDir Path home) throws Exception {
@@ -60,9 +21,8 @@ class ShellScriptTest {
         assumeTrue(python != null, "本机没有 python，跳过对拍");
         BootHomes.minimalHome(home);
         BootHomes.coreJar(home);
-        BootHomes.Result sh = runScript(home, null, "--version");
-        BootHomes.Result py = BootHomes.run(home, Arrays.asList(
-                python, home.resolve("bin").resolve("datax.py").toString(), "--version"), 120);
+        BootHomes.Result sh = BootHomes.runLauncher(home, null, "datax.sh", "--version");
+        BootHomes.Result py = BootHomes.runLauncher(home, null, "datax.py", "--version");
         assertEquals(0, sh.exitCode, sh.output);
         assertEquals(py.output.trim(), sh.output.trim());
     }
@@ -76,68 +36,138 @@ class ShellScriptTest {
         BootHomes.coreJar(home);
         BootHomes.installTemplate(home, "reader", "streamreader");
         BootHomes.installTemplate(home, "writer", "streamwriter");
-        BootHomes.Result sh = runScript(home, null, "-r", "streamreader", "-w", "streamwriter");
-        BootHomes.Result py = BootHomes.run(home, Arrays.asList(python,
-                home.resolve("bin").resolve("datax.py").toString(),
-                "-r", "streamreader", "-w", "streamwriter"), 120);
+        BootHomes.Result sh = BootHomes.runLauncher(home, null, "datax.sh",
+                "-r", "streamreader", "-w", "streamwriter");
+        BootHomes.Result py = BootHomes.runLauncher(home, null, "datax.py",
+                "-r", "streamreader", "-w", "streamwriter");
         assertEquals(0, sh.exitCode, sh.output);
-        assertEquals(jsonPart(py.output), jsonPart(sh.output), "模板 JSON 与 datax.py 不一致");
-    }
-
-    private String jsonPart(String output) {
-        // 不能拿第一个 '{'：指引行里的 {DATAX_HOME} 也是花括号。取独占一行的那个。
-        int start = output.indexOf("\n{\n");
-        return start < 0 ? "" : output.substring(start + 1).trim();
+        assertEquals(py.output, sh.output, "两个入口调同一份 Java，输出应逐字节一致");
     }
 
     @Test
-    void jvmParametersAreSplitAndParamsArePassedVerbatim(@TempDir Path home) throws Exception {
+    void prepareRunsBeforeMainJvm(@TempDir Path home) throws Exception {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
         BootHomes.minimalHome(home);
         BootHomes.coreJar(home);
-        Path stub = stubJava(home);
-        String sql = "-Dsql=select * from t where name = 'a b'";
-        BootHomes.Result result = runScript(home, stub,
-                "-j", "-Xmx2g -Xms512m", "-p", sql, "job.json");
+        Path stub = BootHomes.stubJava(home);
+        BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh", "job.json");
         assertEquals(0, result.exitCode, result.output);
-        List<String> lines = Arrays.asList(result.output.split("\\R"));
-        assertTrue(lines.contains("-Xmx2g"), result.output);
-        assertTrue(lines.contains("-Xms512m"), result.output);
-        assertTrue(lines.contains(sql), "-p 的值必须原样成一个参数:\n" + result.output);
-        assertTrue(lines.contains("job.json"), result.output);
-        assertTrue(lines.contains("-Ddatax.home=" + home), result.output);
-        assertTrue(lines.contains("com.alibaba.datax.core.boot.Bootstrap"), result.output);
-        // 默认堆参数在用户 -j 之前，JVM 取最后一个
-        assertTrue(lines.indexOf("-Xmx1g") < lines.indexOf("-Xmx2g"), result.output);
-        // 引导 classpath 只有 core jar
-        int classpath = lines.indexOf("-classpath");
-        assertTrue(classpath >= 0 && lines.get(classpath + 1).endsWith("datax-core-0.0.1-SNAPSHOT.jar"),
-                result.output);
+        List<List<String>> calls = BootHomes.invocations(result.output);
+        assertEquals(2, calls.size(), "应当先 prepare 再起正式 JVM:\n" + result.output);
+        assertTrue(calls.get(0).contains("--prepare-engine"), result.output);
+        assertTrue(calls.get(0).contains("job.json"), result.output);
+        int prepareCp = calls.get(0).indexOf("-classpath");
+        assertTrue(calls.get(0).get(prepareCp + 1).endsWith("datax-core-0.0.1-SNAPSHOT.jar"),
+                "prepare 的 classpath 只能有 core jar:\n" + result.output);
+        List<String> main = calls.get(1);
+        int classpath = main.indexOf("-classpath");
+        assertTrue(main.get(classpath + 1).contains("lib/*"),
+                "正式 JVM 要用完整的 lib/*:\n" + result.output);
     }
 
     @Test
-    void debugFlagAddsJdwpAsSingleArgument(@TempDir Path home) throws Exception {
+    void missingCoreJarIsReported(@TempDir Path home) throws Exception {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
         BootHomes.minimalHome(home);
-        BootHomes.coreJar(home);
-        Path stub = stubJava(home);
-        BootHomes.Result result = runScript(home, stub, "--debug", "job.json");
-        List<String> lines = Arrays.asList(result.output.split("\\R"));
-        assertTrue(lines.contains("-Xrunjdwp:transport=dt_socket,server=y,address=9999"), result.output);
-        assertTrue(lines.contains("-Xdebug"), result.output);
+        BootHomes.Result result = BootHomes.runLauncher(home, null, "datax.sh", "--version");
+        assertEquals(ExitCode.FAIL, result.exitCode, result.output);
+        assertTrue(result.output.contains("缺少引擎 jar"), result.output);
     }
 
     @Test
-    void combinedShortClusterIsHandled(@TempDir Path home) throws Exception {
+    void shellPassesArgumentsVerbatim(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
+        assertPassthrough(home, "datax.sh");
+    }
+
+    @Test
+    void pythonPassesArgumentsVerbatim(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "假 java 是 shell 脚本");
+        assumeTrue(BootHomes.pythonCommand() != null, "本机没有 python，跳过");
+        assertPassthrough(home, "datax.py");
+    }
+
+    /** -p 原样透传（#1851）、-j 拆参、-d 追加 jdwp；两个入口同一套断言。 */
+    private void assertPassthrough(Path home, String launcher) throws Exception {
+        BootHomes.minimalHome(home);
+        BootHomes.coreJar(home);
+        Path stub = BootHomes.stubJava(home);
+        String sql = "-Dsql=select * from t where name = 'a b'";
+        BootHomes.Result result = BootHomes.runLauncher(home, stub, launcher,
+                "-j", "-Xmx2g -Xms512m", "-p", sql, "--debug", "my job.json");
+        assertEquals(0, result.exitCode, result.output);
+        List<List<String>> calls = BootHomes.invocations(result.output);
+        assertEquals(2, calls.size(), result.output);
+        List<String> main = calls.get(1);
+        assertTrue(main.contains(sql), "-p 的值必须原样成一个参数:\n" + result.output);
+        assertTrue(main.contains("my job.json"), "含空格的作业路径要成一个参数:\n" + result.output);
+        assertTrue(main.contains("-Xmx2g") && main.contains("-Xms512m"), result.output);
+        assertTrue(main.indexOf("-Xmx1g") < main.indexOf("-Xmx2g"), "默认堆参数要在前:\n" + result.output);
+        assertTrue(main.contains("-Xrunjdwp:transport=dt_socket,server=y,address=9999"), result.output);
+        assertTrue(main.contains("-Ddatax.home=" + home), result.output);
+        assertTrue(calls.get(0).contains(sql), "prepare 也要拿到原样参数:\n" + result.output);
+    }
+
+    @Test
+    void longOptionWithSeparatedValueIsNotScannedAsFlags(@TempDir Path home) throws Exception {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
         BootHomes.minimalHome(home);
         BootHomes.coreJar(home);
-        Path stub = stubJava(home);
-        BootHomes.Result result = runScript(home, stub, "-dj", "-Xmx3g", "job.json");
-        List<String> lines = Arrays.asList(result.output.split("\\R"));
-        assertTrue(lines.contains("-Xmx3g"), result.output);
-        assertTrue(lines.contains("-Xdebug"), result.output);
-        assertTrue(lines.contains("-dj"), "原始参数仍要原样递给 Java:\n" + result.output);
+        Path stub = BootHomes.stubJava(home);
+        // 回归：--params 的值以 - 开头时，不能被当成 -d/-j（会误开 jdwp 让作业挂住）
+        for (String flag : new String[]{"--params", "--mode", "--reader", "--writer"}) {
+            BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh",
+                    flag, "-Dx=d", "job.json");
+            List<String> main = BootHomes.invocations(result.output).get(1);
+            assertTrue(!main.contains("-Xdebug"), flag + " 的值被当成了 -d:\n" + result.output);
+            assertTrue(main.contains("-Dx=d"), result.output);
+        }
+    }
+
+    @Test
+    void shortDebugFlagAndAttachedJvmValue(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
+        BootHomes.minimalHome(home);
+        BootHomes.coreJar(home);
+        Path stub = BootHomes.stubJava(home);
+        BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh",
+                "-dj-Xmx3g", "job.json");
+        List<String> main = BootHomes.invocations(result.output).get(1);
+        assertTrue(main.contains("-Xdebug"), result.output);
+        assertTrue(main.contains("-Xmx3g"), result.output);
+
+        BootHomes.Result inline = BootHomes.runLauncher(home, stub, "datax.sh",
+                "--jvm=-Xmx4g", "--", "job.json");
+        assertTrue(BootHomes.invocations(inline.output).get(1).contains("-Xmx4g"), inline.output);
+    }
+
+    @Test
+    void jvmValueWithGlobIsNotExpanded(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
+        BootHomes.minimalHome(home);
+        BootHomes.coreJar(home);
+        Path stub = BootHomes.stubJava(home);
+        BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh",
+                "-j", "-Xmx2g *", "job.json");
+        List<String> main = BootHomes.invocations(result.output).get(1);
+        assertTrue(main.contains("*"), "-j 值里的裸 * 不该被展开成文件名:\n" + result.output);
+    }
+
+    @Test
+    void prepareFailureStopsLauncherAndPropagatesExitCode(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "假 java 是 shell 脚本");
+        BootHomes.minimalHome(home);
+        BootHomes.coreJar(home);
+        Path stub = BootHomes.failingPrepareJava(home);
+        for (String launcher : new String[]{"datax.sh", "datax.py"}) {
+            if (launcher.endsWith(".py") && BootHomes.pythonCommand() == null) {
+                continue;
+            }
+            BootHomes.Result result = BootHomes.runLauncher(home, stub, launcher, "job.json");
+            assertEquals(3, result.exitCode, launcher + " 应透传 prepare 的退出码:\n" + result.output);
+            assertEquals(1, BootHomes.invocations(result.output).size(),
+                    launcher + " prepare 失败后不该再起正式 JVM:\n" + result.output);
+        }
     }
 
     @Test
@@ -145,19 +175,28 @@ class ShellScriptTest {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
         BootHomes.minimalHome(home);
         BootHomes.coreJar(home);
-        Path stub = stubJava(home);
-        BootHomes.Result result = runScript(home, stub, "-j", "-Xmx2g", "-p", "-Dx=d", "job.json");
-        List<String> lines = Arrays.asList(result.output.split("\\R"));
-        assertFalse(lines.contains("-Xdebug"), "-p 的值不该被当成 -d:\n" + result.output);
-        assertTrue(lines.contains("-Dx=d"), result.output);
+        Path stub = BootHomes.stubJava(home);
+        BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh",
+                "-j", "-Xmx2g", "-p", "-Dx=d", "job.json");
+        List<String> main = BootHomes.invocations(result.output).get(1);
+        assertTrue(!main.contains("-Xdebug"), "-p 的值不该被当成 -d:\n" + result.output);
+        assertTrue(main.contains("-Dx=d"), result.output);
     }
 
     @Test
-    void missingCoreJarIsReported(@TempDir Path home) throws Exception {
+    void spaceInPathAndSymlinkInvocation(@TempDir Path dir) throws Exception {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
-        BootHomes.minimalHome(home);
-        BootHomes.Result result = runScript(home, null, "--version");
-        assertEquals(ExitCode.FAIL, result.exitCode, result.output);
-        assertTrue(result.output.contains("缺少引擎 jar"), result.output);
+        Path home = BootHomes.minimalHome(dir.resolve("with space"));
+        BootHomes.coreJar(home);
+        BootHomes.Result result = BootHomes.runLauncher(home, null, "datax.sh", "--version");
+        assertEquals(0, result.exitCode, result.output);
+        assertTrue(result.output.trim().startsWith("DATAX-OPENSOURCE-"), result.output);
+
+        Path link = dir.resolve("datax-link");
+        java.nio.file.Files.createSymbolicLink(link, home.resolve("bin").resolve("datax.sh"));
+        BootHomes.Result viaLink = BootHomes.run(dir,
+                Arrays.asList("bash", link.toString(), "--version"), 120);
+        assertEquals(0, viaLink.exitCode, viaLink.output);
+        assertEquals(result.output.trim(), viaLink.output.trim());
     }
 }

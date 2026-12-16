@@ -13,9 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/**
- * warmup 的枚举/跳过/汇总。文案是 release.yml 的护栏依赖项，必须与 datax.py 一致。
- */
+/** warmup 的枚举/跳过/汇总；文案是 release.yml 护栏的依赖项。 */
 class WarmupTest {
 
     private String capture(Path home, String spec, boolean[] result) throws Exception {
@@ -39,7 +37,7 @@ class WarmupTest {
         boolean[] result = new boolean[1];
         String output = capture(home, "all", result);
         assertTrue(result[0]);
-        assertTrue(output.contains("[DataX] 没有需要下载依赖的插件。"), output);
+        assertTrue(output.contains("[DataX] 没有需要下载的插件依赖"), output);
     }
 
     @Test
@@ -49,16 +47,16 @@ class WarmupTest {
         boolean[] result = new boolean[1];
         String output = capture(home, "streamreader,streamwriter", result);
         assertTrue(result[0]);
-        assertTrue(output.contains("[DataX] 插件 reader/streamreader 无第三方依赖，跳过。"), output);
-        assertTrue(output.contains("[DataX] warmup 完成：成功 0，跳过 2，失败 0。"), output);
+        assertTrue(output.contains("[DataX] reader/streamreader 无第三方依赖，跳过"), output);
+        assertTrue(output.contains("[DataX] warmup 完成：成功 0 / 跳过 2 / 失败 0"), output);
     }
 
     @Test
-    void unknownPluginWarns(@TempDir Path home) throws Exception {
+    void unknownPluginFails(@TempDir Path home) throws Exception {
         boolean[] result = new boolean[1];
         String output = capture(home, "nosuchplugin", result);
-        assertTrue(result[0]);
-        assertTrue(output.contains("[Warn] 找不到插件：nosuchplugin"), output);
+        assertFalse(result[0], "插件名拼错不该静默成功");
+        assertTrue(output.contains("[DataX] 找不到插件：nosuchplugin"), output);
     }
 
     @Test
@@ -70,8 +68,8 @@ class WarmupTest {
         String output = capture(home, "all", result);
         // 没有 wrapper：aaa 下载失败，bbb 不在目标里（无清单）
         assertFalse(result[0]);
-        assertTrue(output.contains("[DataX] warmup 完成：成功 0，跳过 0，失败 1。"), output);
-        assertTrue(output.contains("[Error] 以下插件依赖下载失败：reader/aaa"), output);
+        assertTrue(output.contains("[DataX] warmup 完成：成功 0 / 跳过 0 / 失败 1"), output);
+        assertTrue(output.contains("[DataX] 错误：以下插件依赖下载失败：reader/aaa"), output);
         assertFalse(output.contains("reader/bbb"), output);
     }
 
@@ -82,7 +80,7 @@ class WarmupTest {
         boolean[] result = new boolean[1];
         String output = capture(home, "all", result);
         assertFalse(result[0]);
-        assertTrue(output.contains("轻量版缺少 Maven Wrapper"), output);
+        assertTrue(output.contains("缺少 Maven Wrapper"), output);
         assertEquals(-1, output.indexOf("warmup 完成"), "引擎失败就不该继续汇总");
     }
 }

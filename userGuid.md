@@ -27,7 +27,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $ bin/datax.sh {YOUR_JOB.json}          # Windows: bin\datax.bat {YOUR_JOB.json}
+    $ ./datax.sh {YOUR_JOB.json}            # Windows: datax.bat {YOUR_JOB.json}
     ```
     自检脚本（只做一次 stream 到 stream 的搬运，不连任何数据库，装好就能跑）：
 
@@ -52,10 +52,10 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $ bin/datax.sh {YOUR_JOB.json}          # Windows: bin\datax.bat {YOUR_JOB.json}
+    $ ./datax.sh {YOUR_JOB.json}            # Windows: datax.bat {YOUR_JOB.json}
     ```
 
-    首次运行时，`bin/datax.sh`（Windows `bin\datax.bat`）会在加载引擎前自动调用 `mvnw`：先把引擎依赖
+    首次运行时，`bin/datax.sh`（Windows `bin\datax.bat`）会在启动 JVM 前自动调用 `mvnw`：先把引擎依赖
     下载到 `lib/`（任何作业都需要，含自检作业），再按【插件粒度】把作业用到的
     插件依赖下载到 `plugin/<reader|writer>/<插件>/libs/`
     （多版本驱动候选下载到 `ext_libs/`）。下载过的部分再次运行不再下载。
@@ -75,11 +75,14 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     首次运行会看到类似提示（属正常现象，不是报错）：
 
     ``` shell
-    [DataX] 引擎 lib 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...
-    [DataX] 引擎 lib 依赖就绪。
-    [DataX] 插件 reader/mysqlreader 首次运行（或依赖清单已更新），正在通过 mvnw 下载依赖...
-    [DataX] 插件 reader/mysqlreader 依赖就绪。
+    [DataX] 引擎依赖下载中…
+    [DataX] 引擎依赖就绪 (2.4s)
+    [DataX] reader/mysqlreader 依赖下载中…
+    [DataX] reader/mysqlreader 依赖就绪 (1.8s)
     ```
+
+    Maven 的下载明细默认写到 `log/deps/*.log`，不刷屏；下载失败时会把日志末尾打出来并给出路径。
+    想看实时明细，设 `DATAX_DEPS_VERBOSE=1`。
 
     说明：
     - `--version` 与 `-r/-w` 模板生成不需要联网（只读随包的自研 jar 与 json）。
@@ -168,11 +171,11 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
   
   * 第一步、创建作业的配置文件（json格式）
     
-    可以通过命令查看配置模板： bin/datax.sh -r {YOUR_READER} -w {YOUR_WRITER}
+    可以通过命令查看配置模板： {DATAX_HOME}/bin/datax.sh -r {YOUR_READER} -w {YOUR_WRITER}
     
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin
-    $  bin/datax.sh -r streamreader -w streamwriter
+    $ ./datax.sh -r streamreader -w streamwriter
     DataX (DATAX-OPENSOURCE-3.0.2), From Alibaba !
     Copyright (C) 2010-2027, Alibaba Group. All Rights Reserved.
     Please refer to the streamreader document:
@@ -190,21 +193,21 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
             "content": [
                 {
                     "reader": {
-                        "name": "streamreader", 
-                        "parameter": {
-                            "column": [], 
-                            "sliceRecordCount": ""
-                        }
-                    }, 
+                      "name": "streamreader",
+                      "parameter": {
+                        "column": [],
+                        "sliceRecordCount": ""
+                      }
+                    },
                     "writer": {
-                        "name": "streamwriter", 
-                        "parameter": {
-                            "encoding": "", 
-                            "print": true
-                        }
+                      "name": "streamwriter",
+                      "parameter": {
+                        "encoding": "",
+                        "print": true
+                      }
                     }
                 }
-            ], 
+            ],
             "setting": {
                 "speed": {
                     "channel": ""
@@ -259,7 +262,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     
     ``` shell
     $ cd {YOUR_DATAX_DIR_BIN}
-    $ bin/datax.sh ./stream2stream.json 
+    $ ./datax.sh ./stream2stream.json 
     ```
     
     同步结束，显示日志如下：
