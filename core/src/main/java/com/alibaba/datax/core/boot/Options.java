@@ -1,6 +1,6 @@
 package com.alibaba.datax.core.boot;
 
-/** 解析结果，默认值与 datax.py 一致。 */
+/** 命令行解析结果；未显式指定时用这里的默认值（jobid=-1、mode=standalone、loglevel=info）。 */
 final class Options {
 
     String jvmParameters;

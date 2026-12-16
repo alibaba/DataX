@@ -4,7 +4,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /**
- * bin/datax.sh 与 bin/datax.bat 的入口，参数与 bin/datax.py 相同。
+ * bin/datax.sh 与 bin/datax.bat 的 Java 侧入口：解析参数后分派到版本/帮助/模板/warmup/作业。
  *
  * <p>脚本先跑一次 {@code --prepare-engine}（补齐引擎 lib，离线路径直接跳过），
  * 再用完整的 lib/* 启动本类跑作业。

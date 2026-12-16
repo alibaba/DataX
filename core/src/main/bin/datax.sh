@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DataX 启动脚本（bash），参数与 bin/datax.py、bin\datax.bat 相同。
+# DataX 启动脚本（bash）。
 #
 # 只做 JVM 启动前的事：定位 DATAX_HOME、找 java、拼启动期参数、机械提取 -j/-d；
 # 其余逻辑在 com.alibaba.datax.core.boot.Bootstrap。

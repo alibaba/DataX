@@ -180,7 +180,7 @@ final class OptionParser {
         return "Usage: datax.sh [options] job-url-or-path";
     }
 
-    /** 帮助文本：分组与选项说明沿用 py 的口径。 */
+    /** 帮助文本：通用选项在前，其余按 Product Env / Develop-Debug 分组。 */
     static String help() {
         StringBuilder sb = new StringBuilder();
         sb.append(usage()).append("\n\nOptions:\n");
@@ -199,7 +199,7 @@ final class OptionParser {
         for (String name : Arrays.asList("debug", "loglevel")) {
             appendOption(sb, LONG.get(name));
         }
-        sb.append("\n  Windows 用 bin\\datax.bat，参数完全相同；bin/datax.py 仍然保留（需要本机 Python）。\n");
+        sb.append("\n  Windows 用 bin\\datax.bat；也可用 bin/datax.py（需本机 Python 2/3）。三个入口的参数相同。\n");
         return sb.toString();
     }
 

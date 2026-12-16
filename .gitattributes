@@ -4,4 +4,5 @@
 # bat 必须 CRLF（cmd 对 LF 的 goto/label 处理有坑）
 *.sh text eol=lf
 *.bat text eol=crlf
-*.cmd text eol=crlf*.py text eol=lf
+*.cmd text eol=crlf
+*.py text eol=lf

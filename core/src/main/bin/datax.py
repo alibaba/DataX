@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding:utf-8 -*-
-"""DataX 启动入口（Python 版），参数与 bin/datax.sh、bin\\datax.bat 相同。
+"""DataX 启动入口（Python 版，需本机 Python 2/3）。
 
 只做 JVM 启动前的事：定位 DATAX_HOME、找 java、拼启动期参数、机械提取 -j/-d；
 其余逻辑在 com.alibaba.datax.core.boot.Bootstrap，三个入口共用同一份实现。

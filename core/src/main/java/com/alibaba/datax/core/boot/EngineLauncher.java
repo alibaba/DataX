@@ -5,7 +5,7 @@ import java.net.InetAddress;
 import java.nio.file.Path;
 
 /**
- * 拉起 Engine：同一 JVM，反射调用，Engine 不改。
+ * 拉起 Engine：同一 JVM 内反射调用 Engine.main，不另起进程。
  *
  * <p>引擎 lib 由脚本的 prepare 步在 JVM 启动前补齐，所以这里直接用系统 classpath。
  */

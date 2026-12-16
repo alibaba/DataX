@@ -10,8 +10,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
 
 - Linux 或 Windows
 - [JDK(1.8以上，推荐1.8) ](http://www.oracle.com/technetwork/cn/java/javase/downloads/index.html) 
-- 启动不需要 Python：Linux/macOS 用 `bin/datax.sh`（bash），Windows 用 `bin\datax.bat`
-  - 旧的 `bin/datax.py` 仍然保留（参数完全相同），需要本机 [Python](https://www.python.org/downloads/) 2 或 3；Windows 上需自行把 `python` 加入 PATH
+- 启动脚本：Linux/macOS 用 `bin/datax.sh`（bash），Windows 用 `bin\datax.bat`
+  - 也可用 `bin/datax.py`（参数与上面相同），需本机 [Python](https://www.python.org/downloads/) 2 或 3；Windows 上需自行把 `python` 加入 PATH
 - 从源码编译无需预装 Maven：仓库自带 Maven Wrapper（固定 Maven 3.9.9）。首次运行需要访问阿里云 Maven 镜像下载 Maven，Linux 需要 `curl` 或 `wget` 以及 `unzip`，Windows 需要 PowerShell。
 
 # Quick Start
@@ -20,7 +20,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
   
   * 方法一、直接下载DataX工具包：[Releases](https://github.com/alibaba/DataX/releases) 页面的 `datax-v<版本>-<日期>.tar.gz`（完整版）或 `datax-lite-v<版本>-<日期>.tar.gz`（轻量版，区别见下文）
 
-    文件名带版本号与发布日期，解压出来的目录仍是 `datax/`（历史版本的 asset 仍叫 `datax.tar.gz`，结构相同）。
+    文件名带版本号与发布日期，解压出来的目录是 `datax/`。老 Release 的资产名为 `datax.tar.gz`，包内结构相同。
     需要校验 sha256 时，直接在 Release 页面对应 asset 上查看/复制 GitHub 给出的 digest。
     
     下载后解压至本地某个目录，进入bin目录，即可运行同步作业：
@@ -48,7 +48,7 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     它只打包 DataX 自身代码、启动器、Maven Wrapper 与无法从 Maven 仓库获取的
     内置驱动，**不打包引擎与插件的第三方依赖 jar**。
 
-    **用法与完整版完全相同，解压后直接跑作业即可，不需要任何额外步骤：**
+    **解压后直接跑作业即可，不需要任何额外步骤：**
 
     ``` shell
     $ cd  {YOUR_DATAX_HOME}/bin

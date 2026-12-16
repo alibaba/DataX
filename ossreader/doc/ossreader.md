@@ -170,7 +170,7 @@ OSSReader实现了从OSS读取数据并转为DataX协议的功能，OSS本身是
 
 * **signerVersion**
 
-	* 描述：请求签名版本。可选值：1、2、4（也兼容 V1/V2/V4 写法，不区分大小写）。不配置时默认为 1，即 V1 签名，与旧版本行为一致。当 bucket 要求 V4 签名时（旧版本 SDK 只支持 V1/V2，此时读取会报 SignatureDoesNotMatch），需要配置为 4，并同时配置 regionId。 <br />
+	* 描述：请求签名版本。可选值：1、2、4（也兼容 V1/V2/V4 写法，不区分大小写）。不配置时默认为 1，即 V1 签名。当 bucket 要求 V4 签名时，需要配置为 4 并同时配置 regionId，否则读取会报 SignatureDoesNotMatch。 <br />
 
 	* 必选：否 <br />
 
@@ -459,5 +459,5 @@ OSS本身不提供数据类型，该类型是DataX OSSReader定义：
 
 **Q：读取 OSS 报 SignatureDoesNotMatch，但 accessId/accessKey 确认无误？**
 
-A：先核对 accessKey 是否抄错（多出空格、混淆了其他账号的 AK）。若 AK 无误，常见原因是 bucket 要求 V4 签名，而旧版本 OSSReader 依赖的 SDK 只支持 V1/V2 签名。升级到支持 V4 签名的版本后，配置 `"signerVersion": "4"` 与 `"regionId": "<bucket 所在地域>"`（如 cn-hangzhou）即可，见 3.3 节样例。注意 regionId 必须与 bucket 实际地域一致，配错地域同样会报 SignatureDoesNotMatch。
+A：先核对 accessKey 是否抄错（多出空格、混淆了其他账号的 AK）。若 AK 无误，常见原因是 bucket 要求 V4 签名，而所用版本依赖的 SDK 只支持 V1/V2 签名。使用支持 V4 签名的 DataX 版本，配置 `"signerVersion": "4"` 与 `"regionId": "<bucket 所在地域>"`（如 cn-hangzhou）即可，见 3.3 节样例。注意 regionId 必须与 bucket 实际地域一致，配错地域同样会报 SignatureDoesNotMatch。
 

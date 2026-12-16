@@ -1,5 +1,5 @@
 @echo off
-rem DataX 启动脚本（Windows cmd），参数与 bin/datax.sh、bin\datax.py 相同。
+rem DataX 启动脚本（Windows cmd）。
 rem
 rem 只做 JVM 启动前的事：定位 DATAX_HOME、找 java、拼启动期参数、机械提取 -j/-d；
 rem 其余逻辑在 com.alibaba.datax.core.boot.Bootstrap。

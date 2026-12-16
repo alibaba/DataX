@@ -9,7 +9,7 @@
   * 自研 jar（*-0.0.1-SNAPSHOT.jar，含各插件 jar、plugin-*-util 与 lib/ 引擎三件套）
   * git 内置驱动（*/src/main/libs/ 下的 system scope jar，Maven 仓库拉不到）
   * bin/conf/job/script、plugin.json、plugin_job_template.json
-  * bin/.mvn/（wrapper 三件套整体收敛：mvnw、mvnw.cmd 与 wrapper/maven-wrapper.properties；
+  * bin/.mvn/（wrapper 三件套：mvnw、mvnw.cmd 与 wrapper/maven-wrapper.properties；
     lite 副本的查找路径改写为 $scriptDir/wrapper/，已钉 aliyun 分发地址 + sha256）
   * license.txt / NOTICE
   * lib/deps-pom.xml 与每个插件的 deps-pom.xml（构建期生成，见下）
@@ -38,10 +38,10 @@ deps-pom.xml 的关键设计：
      与全量包 libs 逐文件名一致。lib/ 的三方 jar 同样按此生成 lib/deps-pom.xml。
   4. 多版本驱动候选（*.candidate）同样以全量包实际 ext_libs 为准反查 GAV
      （模块 pom 里用了 ${mysql.driver.version} 等占位符，直接搬运会解析失败），
-     仍按插件粒度一次性拉取，DriverLoader 运行时选用逻辑不变。
+     按插件粒度一次性拉取；DriverLoader 运行时按 driverVersion 从候选里选用。
   5. git 内置驱动不进下载清单：Maven 仓库没有这些坐标，运行时解析必然失败；
      它们随包单份携带（jars/ 池 + 硬链接），插件 libs/ 解压即就位，
-     rdbmsreader 等 Class.forName 驱动类的行为与全量包完全一致。
+     rdbmsreader 等模块 Class.forName 直接就能加载到驱动类，不需要联网。
 
 用法（在完整构建之后，无需额外 dependency:list）：
     mvn -B -DskipTests package assembly:assembly
@@ -49,7 +49,7 @@ deps-pom.xml 的关键设计：
 
 产物：target/<tarball-name>（默认 datax-lite.tar.gz），包根为 datax/，与全量包一致。
 release 上传时由 workflow 传入带版本号的文件名（datax-lite-v<版本>-<YYYYMMDD>.tar.gz），
-解压出来的目录仍是 datax/。不再产出 .sha256：GitHub Release 的 asset 自带 digest。
+解压出来的目录是 datax/。不产出 .sha256：GitHub Release 的 asset 自带 digest。
 """
 
 import argparse
@@ -91,7 +91,7 @@ def build_repo_index():
     """本地 Maven 仓库 filename -> (g, a, v, classifier) 索引。
 
     构建期所有三方 jar 都已解析进本地仓库，按文件名可唯一反查坐标
-    （实测 3413 个三方 jar 全部唯一命中，零歧义）。
+    命中不唯一时直接失败，不做猜测。
     """
     idx = collections.defaultdict(list)
     for dp, _, fns in os.walk(M2_REPO):
@@ -172,7 +172,7 @@ def plugin_candidates(plugin_dir, idx):
     以实际装配出的文件为准反查 GAV（同 libs 的 BOM 思路）：模块 pom 里
     候选版本用了 ${mysql.driver.version} 等属性占位符，直接搬运会解析失败；
     从产物反查则免解析属性，且 destFileName 与全量包逐文件名一致。
-    DriverLoader 运行时按 driverVersion 选用这些候选的逻辑不变。
+    DriverLoader 运行时按 driverVersion 从这些候选里选用。
     """
     items = []
     ext = os.path.join(plugin_dir, 'ext_libs')
@@ -250,7 +250,7 @@ def generate_deps_pom(target_dir, artifact_name, bom, candidates, version, repos
     pom = '''<?xml version="1.0" encoding="UTF-8"?>
 <!-- 构建期由 scripts/build-lite.py 生成，请勿手改。
      轻量版 release 运行时依赖清单：以全量包实际产物为准反查 GAV，
-     版本与文件名与全量包完全一致。只含三方坐标，自研 jar 随包发。
+     GAV 与文件名按全量包实际产物钉死。只含三方坐标，自研 jar 随包发。
      拉取命令（启动脚本自动调用）：
        mvnw -B -f <本目录>/deps-pom.xml generate-resources -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -378,8 +378,8 @@ def assemble_lite(vendored):
     # maven-wrapper.properties（sh 的 $scriptDir=dirname $0，cmd 的 %~dp0），
     # 故把脚本也放进 bin/.mvn/ 并改写查找路径为 $scriptDir/wrapper/（仅 lite
     # 副本，替换前校验命中次数，上游 wrapper 升级改了写法则直接失败）；
-    # -f 显式指定 deps-pom，不依赖 cwd 推断项目。包根/bin 根不再有零散 wrapper 文件。
-    # 源码仓根目录的 mvnw/.mvn 仍供构建使用，不受影响。
+    # -f 显式指定 deps-pom，不依赖 cwd 推断项目。wrapper 文件只放在 bin/.mvn/ 下。
+    # 源码仓根目录的 mvnw/.mvn 供构建使用，这里只改写 lite 副本。
     wrapper_dir = os.path.join(LITE_TREE, 'bin', '.mvn')
     shutil.copytree(os.path.join(REPO_ROOT, '.mvn'), wrapper_dir)
     for fn, old, hits in (('mvnw', '$scriptDir/.mvn/wrapper/', 2),

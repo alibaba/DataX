@@ -14,7 +14,7 @@ final class JvmParams {
     private JvmParams() {
     }
 
-    /** value 保留到下一个 JVM 参数之前，空格与单引号原样不动（issue #1851）。 */
+    /** value 保留到下一个 JVM 参数之前：空格与单引号原样不动，否则 -p"-Dk=a b" 会被切碎。 */
     static List<String> split(String params) {
         List<String> result = new ArrayList<String>();
         if (params == null) {

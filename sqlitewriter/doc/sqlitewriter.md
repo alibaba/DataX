@@ -102,7 +102,7 @@ SQLite 同一时刻只允许一个写事务。DataX 的 reader/writer task 是 1
 A: 有其他进程长时间持有写事务。确认没有其他程序（如 GUI 工具未提交的事务）占用；或调大 jdbcUrl 的 busy_timeout 与 writeRetryTimes。
 
 **Q: 写出的日期外部工具显示为长数字？**
-A: 本插件默认以 TEXT 落库。若看到 epoch 毫秒，说明数据经由其他工具/旧版本驱动写入，或 jdbcUrl 显式配置了 `date_class=INTEGER`。
+A: 本插件默认以 TEXT 落库。若看到 epoch 毫秒，说明数据经由其他工具或其他版本驱动写入，或 jdbcUrl 显式配置了 `date_class=INTEGER`。
 
 **Q: 如何幂等重跑？**
 A: 目标表建 PRIMARY KEY/UNIQUE 后用 `writeMode: "replace"`；或 preSql 里 `DELETE FROM @table`（注意 preSql 在每次作业执行时都会运行）。

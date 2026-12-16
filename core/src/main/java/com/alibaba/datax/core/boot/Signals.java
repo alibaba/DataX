@@ -4,7 +4,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 
-/** 收到 2/3/15 时退 143（与 py 旧行为一致）；反射调 sun.misc.Signal，拿不到就用 JVM 默认。 */
+/** 收到 INT/QUIT/TERM（2/3/15）时退 143；反射调 sun.misc.Signal，拿不到就用 JVM 默认处理。 */
 final class Signals {
 
     private Signals() {

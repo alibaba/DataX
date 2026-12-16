@@ -43,7 +43,7 @@
 
 框架为插件提供物理上的执行能力（线程）。
 
-启动脚本（`bin/datax.sh` / `bin\datax.bat` / 保留的 `bin/datax.py`）的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
+启动脚本（`bin/datax.sh` / `bin\datax.bat` / `bin/datax.py`）的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
 （standalone）跑**：`JobContainer` 里把执行模式固定成 `STANDALONE`，调度器也只有
 `StandAloneScheduler` / `ProcessInnerScheduler` 两个实现，没有 local / distribute 的执行器。
 
@@ -51,17 +51,6 @@
 插件不需要关心部署形态。
 
 是不是很简单？
-
-### 启动入口（维护者看）
-
-`bin/datax.sh` / `bin\datax.bat` / `bin/datax.py` 都是薄包装，只做四件事：定位 DATAX_HOME、
-找 java、拼启动期 JVM 参数（含机械提取 `-j`/`-d`）、原样递参；它们先跑一次
-`Bootstrap --prepare-engine` 补齐引擎 lib（classpath 启动时定死），再用 `lib/*` 起正式 JVM。
-
-实现只有一份：`com.alibaba.datax.core.boot`。约束写在 `package-info.java`：prepare 与离线路径
-只引 `java.*`（那时三方 jar 还没下载），**作业路径**可用 fastjson2（引擎 lib 已就位）；
-不引 Engine、JDK 8 API、类初始化不碰日志。护栏测试：`BootIsolationTest`、`PrepareEngineTest`、
-`ShellScriptTest`（sh 与 py 同一套断言）。
 
 ### 编程接口
 
@@ -183,9 +172,9 @@ public class SomeReader extends Reader {
 ```
 ${DATAX_HOME}
 |-- bin       
-|   |-- datax.sh        （bash 启动入口，不需 Python）
+|   |-- datax.sh        （Linux/macOS 启动入口，bash）
 |   |-- datax.bat       （Windows 启动入口）
-|   `-- datax.py        （保留的 Python 入口，参数相同）
+|   `-- datax.py        （Python 启动入口，需本机 Python 2/3）
 |-- conf
 |   |-- core.json
 |   `-- logback.xml

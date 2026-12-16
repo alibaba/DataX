@@ -136,7 +136,7 @@ OTS是构建在阿里云飞天分布式系统之上的 NoSQL数据库服务，�
 
     * 描述：version定义了使用的ots SDK版本。<br />
         * true，新版本插件，使用com.alicloud.openservices.tablestore的依赖（推荐）
-        * false，旧版本插件，使用com.aliyun.openservices.ots的依赖，**不支持多版本数据的读取**
+        * false：使用 com.aliyun.openservices.ots 依赖，**不支持多版本数据的读取**
 
     * 必选：否 <br />
 

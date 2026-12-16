@@ -5,8 +5,8 @@
     <id></id>
     <!--
         只产出目录：发布用的 tar.gz 由 .github/workflows/release.yml 在
-        去重之后自己打。此前同时声明 tar.gz + dir 时，assembly 会先压一个
-        2.3 GiB 的 tar.gz，而发布流程又把它删掉重压一次，纯属浪费时间和磁盘。
+        jar 去重之后打。这里若再声明 tar.gz，assembly 会在去重前压出
+        2 GiB 以上的包，随后又被发布流程删掉重压，浪费时间和磁盘。
     -->
     <formats>
         <format>dir</format>

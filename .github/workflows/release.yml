@@ -3,10 +3,10 @@ name: Release
 # 发版流程：推一个版本 tag，在 GitHub 托管 runner 上构建，
 # 把产物作为 asset 上传到同名的 GitHub Release。
 #
-# tag 命名有两种，历史版本不改名：
+# tag 命名有两种，都要支持：
 #   1. 历史（2023 年及更早，以及 3.0.1）：datax_vYYYYMM，tag 内不含版本号
 #        例：datax_v202309、datax_v202612
-#   2. 新风格（自下一个版本起）：v<版本>-<YYYYMMDD>
+#   2. v<版本>-<YYYYMMDD>（推荐）
 #        例：v3.0.2-20261208
 #
 # 版本号以 tag 为准：新风格的 tag 自带版本号，workflow 用它覆盖 -Ddatax.version
@@ -17,10 +17,10 @@ name: Release
 # asset 命名：新风格 tag 的产物带版本号与日期，便于直接看出下载的是哪个版本
 #   datax-v3.0.7-20261215.tar.gz        （完整版）
 #   datax-lite-v3.0.7-20261215.tar.gz   （轻量版）
-# 包内结构不变：解压出来的根目录仍是 datax/，文档里的 {DATAX_HOME} 用法不受影响。
+# 包内结构：解压出来的根目录是 datax/，对应文档里的 {DATAX_HOME}。
 # 历史风格 tag（datax_vYYYYMM）没有日期，且对应 Release 上已有无版本号的同名
 # asset，补发时沿用旧名 datax.tar.gz / datax-lite.tar.gz，覆盖而不是新增一份。
-# 不再发布 .sha256 文件：GitHub Release 页面每个 asset 自带 sha256 digest，
+# 只发布 tar.gz，不发布 .sha256：GitHub Release 页面每个 asset 自带 sha256 digest，
 # 可直接查看/复制。已发过的 Release 上残留的 *.sha256，可用 workflow_dispatch
 # 的 prune_sha256_assets 选项顺带清掉（默认关，只删 checksum，不动 tar.gz）。
 on:
@@ -166,7 +166,7 @@ jobs:
       # process-test-classes 阶段产出 test-jar，mysqlreader/mysqlwriter/
       # postgresqlreader/postgresqlwriter/ftpreader/ftpwriter 的 test 依赖
       # 要解析它。-Dmaven.test.skip=true 会连测试编译和 test-jar 一起跳过，
-      # 这些模块即使不跑测试也会依赖解析失败（3.0.3 首次发版即因此失败）。
+      # 这些模块即使不跑测试也会依赖解析失败。
       # 根 pom 是 <packaging>pom</packaging>，只在子模块里声明了
       # maven-assembly-plugin，所以 `package` 不会给聚合 POM 产出 tar.gz，
       # 必须显式再跑一次 assembly:assembly —— 这与 README / userGuid.md
@@ -219,8 +219,8 @@ jobs:
           du -sh --apparent-size .
           du -sh .
 
-      # assembly 只产出 target/datax/datax/ 目录（package.xml 已去掉 tar.gz 格式，
-      # 避免先压一遍 2.3 GiB 再被删掉重压）。发布用的 tar.gz 在这里打：
+      # assembly 只产出 target/datax/datax/ 目录（package.xml 只声明 dir 格式）。
+      # 发布用的 tar.gz 在这里打：
       # 必须在去重之后，否则体积 2.23 GiB 会超过 GitHub Release 单文件 2 GiB 上限。
       - name: Package tarball
         run: |
@@ -231,8 +231,8 @@ jobs:
           # 注意工作目录：assembly 把发行目录放在 target/datax/datax，
           # 必须在 target/datax 下归档 datax，压缩包根才是 datax/。
           # 若在 target 下直接 `tar ... datax`，得到的是 datax/datax/... 双层嵌套，
-          # 与历史发布包结构不一致（用户按文档 cd {DATAX_HOME}/bin 会找不到目录）。
-          # 文件名带版本号，但归档的目录名仍是 datax，解压产物不变。
+          # 否则用户按文档 cd {DATAX_HOME}/bin 会找不到目录。
+          # 文件名带版本号，归档的目录名固定为 datax。
           cd target/datax
           # 不加 -h / --hard-dereference：那会把硬链接展开成完整副本，
           # 包体从 0.62 GiB 涨回 2.85 GiB。
@@ -260,7 +260,7 @@ jobs:
             echo "::error::压缩包出现 datax/datax/ 双层嵌套"
             exit 1
           fi
-          # 不产出 .sha256：GitHub Release 的 asset 自带 sha256 digest，可直接复制。
+          # sha256 由 GitHub Release 的 asset digest 提供，可直接复制。
 
       # 上传前先验证产物本身：结构、横幅版本号、能否真正跑通一个作业。
       # 这一步就是为了拦住「包能打出来但用户用不了」的情况。
@@ -280,8 +280,7 @@ jobs:
 
           # 插件完整性：pom 里声明、且自带 assembly 描述符的模块，
           # 必须在 package.xml 里有对应条目，否则会被静默漏掉。
-          # 历史上 iotdbreader / iotdbwriter / adbmysqlwriter / paimonwriter
-          # 就是这样漏掉的：能构建、有 plugin.json，但发行包里没有。
+          # 漏收的模块照样能构建、也有 plugin.json，只是发行包里没有，构建阶段发现不了。
           python3 - <<'PYEOF'
           import os, re, sys
           mods = re.findall(r'<module>([^<]+)</module>', open('pom.xml').read())
@@ -337,7 +336,7 @@ jobs:
             exit 1
           fi
 
-          # bash / bat 入口：参数与 py 一致，但不依赖 Python。
+          # bash / bat 入口：校验可执行位、行尾、--version 与冒烟作业。
           # 权限也要盯：tar 里 datax.sh 丢了执行位，用户 ./bin/datax.sh 直接 Permission denied。
           if [ ! -x "$work/datax/bin/datax.sh" ]; then
             echo "::error::bin/datax.sh 缺失或不可执行"
@@ -572,8 +571,8 @@ jobs:
           done
           echo "轻量包校验通过（lib 真实拉取 + 二次零下载 + 插件拉取 + warmup 对账 + 硬链接护栏）"
 
-          # bash 入口单独跑一遍：全新解包 + 全新本地仓库，证明 datax.sh 不靠 Python
-          # 也能完成「引擎 lib 下载 → 插件下载 → 作业跑通」，且二次零下载。
+          # bash 入口单独跑一遍：全新解包 + 全新本地仓库，验证 datax.sh 能独立完成
+          # 「引擎 lib 下载 → 插件下载 → 作业跑通」，且二次零下载。
           shwork="$(mktemp -d)"
           tar -xzf "target/$lite_asset" -C "$shwork"
           shlite="$shwork/datax"
@@ -628,8 +627,7 @@ jobs:
           set -euo pipefail
           tag="${{ steps.meta.outputs.tag }}"
           version="${{ steps.ver.outputs.version }}"
-          # 只发两个 tar.gz：sha256 由 GitHub Release 的 asset digest 提供，
-          # 不再上传 .sha256 文件。
+          # 只发两个 tar.gz：sha256 由 GitHub Release 的 asset digest 提供。
           assets="target/${{ steps.ver.outputs.full_asset }} target/${{ steps.ver.outputs.lite_asset }}"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $tag 已存在，追加/覆盖 asset"
@@ -666,5 +664,5 @@ jobs:
             echo "| ${{ steps.ver.outputs.full_asset }} | $(du -h "target/${{ steps.ver.outputs.full_asset }}" | cut -f1) |"
             echo "| ${{ steps.ver.outputs.lite_asset }} | $(du -h "target/${{ steps.ver.outputs.lite_asset }}" | cut -f1) |"
             echo ""
-            echo "解压后的根目录仍为 \`datax/\`；sha256 见 Release 页面 asset 自带的 digest（不再发布 .sha256 文件）。"
+            echo "解压后的根目录是 \`datax/\`；sha256 见 Release 页面 asset 自带的 digest。"
           } >> "$GITHUB_STEP_SUMMARY"

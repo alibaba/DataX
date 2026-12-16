@@ -16,13 +16,13 @@ concurrency:
 jobs:
   # 单 job 完成：86 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
   #
-  # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
+  # 为什么单 job 跑全量，而不拆 job / 用 -pl / 用 -Dtest 过滤：
   # - ./mvnw test 不带 -pl 即覆盖全部 86 个模块，编译错误无处可藏；
   # - ./mvnw test 天然包含 compile 与 test-compile，无需单独的编译 job；
   # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
   #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
   #   静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）在模块间天然隔离；
-  # - 单次运行只占 1 个并发槽，排队概率最低（此前 11 个 job 要占 11 个）；
+  # - 单次运行只占 1 个并发槽，排队概率最低；
   # - job 名字固定为 Tests，可直接作为分支保护唯一的 required check。
   tests:
     name: Tests
@@ -58,7 +58,7 @@ jobs:
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
-          # 按源码逐类核对：阈值会随新增 IT 失真（曾写死 15，实际已 70+）
+          # 按源码逐类核对：写死数量阈值会随 IT 增减而失真
           missing=0
           while IFS= read -r f; do
             grep -q 'abstract class' "$f" && continue
@@ -103,9 +103,8 @@ jobs:
   # 为什么单独一个 job：
   # - 主 job 跑在 Linux 上，覆盖不到 Windows 特有的反斜杠路径问题；
   # - 这里不跑全量 test：仓库里的集成测试依赖 Docker，windows runner 上没有，
-  #   且部分用例在 Windows 下语义不同，全量跑会产生与本次验证无关的噪音。
-  # 覆盖范围：全量编译（含 hdfswriter/oss/ftp 等本次改动的模块）、
-  # 路径相关单测、启动脚本能跑、日志名不含反斜杠。
+  #   且部分用例在 Windows 下语义不同，全量跑会产生与 Windows 路径验证无关的噪音。
+  # 覆盖范围：全量编译、路径相关单测、启动脚本能跑、日志名不含反斜杠。
   windows-smoke:
     name: Windows smoke (JDK 8)
     runs-on: windows-latest
@@ -134,8 +133,8 @@ jobs:
           "-Dtest=TmpDirGuardTest,DecimalTypeSupportTest,JvmParamsTest,OptionParserTest,BootIsolationTest,TemplateTest,JobConfigTest"
           -Dsurefire.failIfNoSpecifiedTests=false
 
-      # 引导层（bin/datax.bat）不需要 Python：core 的 assembly 产物
-      # core/target/datax 本身就是最小 DATAX_HOME（bin + conf + lib/datax-core jar）。
+      # core 的 assembly 产物 core/target/datax 本身就是最小 DATAX_HOME
+      # （bin + conf + lib/datax-core jar），可直接用来跑启动脚本。
       - name: Package core for launcher smoke
         shell: cmd
         run: call .\mvnw.cmd -B -pl core -am -DskipTests package
@@ -169,5 +168,5 @@ jobs:
           python --version
           python core/target/datax/bin/datax.py --help
 
-      # Windows 反斜杠回归（-Dlog.file.name 不能残留 '\'）由上面的
-      # JvmParamsTest/BootIsolationTest 在 Windows 上直接覆盖，不再单独跑一次 maven。
+      # Windows 反斜杠约束（-Dlog.file.name 不含 '\'）由上面的
+      # JvmParamsTest/BootIsolationTest 覆盖。
