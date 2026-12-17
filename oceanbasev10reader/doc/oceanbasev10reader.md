@@ -146,6 +146,27 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
     }
 }
 ```
+### 3.1.1 使用服务名连接
+
+通过 ODP 使用服务名连接时，使用短 JDBC URL，并将 `username` 配置为 `用户@SERVICE:服务名`。例如，Reader 的 `parameter` 可以配置为：
+
+```json
+{
+    "username": "etl@SERVICE:orders_service",
+    "password": "<数据库用户密码>",
+    "column": ["id", "payload"],
+    "splitPk": "id",
+    "connection": [{
+        "jdbcUrl": ["jdbc:oceanbase://192.0.2.10:2883/app_db"],
+        "table": ["orders"]
+    }]
+}
+```
+
+服务名由 ODP 路由到实际租户，用户名中无需追加租户名或集群名。该方式沿用现有读取、`splitPk` 和 `querySql` 配置，适用于 MySQL 和 Oracle 兼容模式；Oracle 模式的 URL 中填写相应 Schema。
+
+使用前应完成 [OceanBase 服务名及 OCP/ODP 路由配置](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000001429425)，并确认同一 ODP 入口可以通过该服务名登录。
+
 ### 3.2 参数说明
 
 - **jdbcUrl**
@@ -153,7 +174,7 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
     - ||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/db
       - 此格式下username仅填写用户名本身，无需三段式写法
     - jdbc:mysql://ip:port/db
-      - 此格式下username需要三段式写法
+      - 此格式下 username 可填写 `user@tenant#cluster`，或服务名格式 `user@SERVICE:service_name`
   - 必选：是
   - 默认值：无
 - **table**
@@ -189,7 +210,7 @@ OceanbaseV10Reader插件实现了从Oceanbase V1.0读取数据。在底层实现
   - 必选：否
   - 默认值：5
 - **username**
-  - 描述：访问oceanbase的用户名
+  - 描述：访问 OceanBase 的用户名，支持 `user@tenant#cluster` 和 `user@SERVICE:service_name` 等连接格式。服务名连接使用短 JDBC URL。
   - 必选：是
   - 默认值：无
 - ** password**

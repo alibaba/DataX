@@ -161,6 +161,28 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
     }
 }
 ```
+### 3.1.1 使用服务名连接
+
+通过 ODP 使用服务名连接时，使用短 JDBC URL，并将 `username` 配置为 `用户@SERVICE:服务名`。例如，Writer 的 `parameter` 可以配置为：
+
+```json
+{
+    "username": "etl@SERVICE:orders_service",
+    "password": "<数据库用户密码>",
+    "column": ["id", "payload"],
+    "connection": [{
+        "jdbcUrl": "jdbc:oceanbase://192.0.2.10:2883/app_db",
+        "table": ["orders"]
+    }]
+}
+```
+
+服务名无需与租户同名，用户名中无需追加租户名或集群名。普通 JDBC 写入沿用服务名连接；开启 `usePartCalculator` 或 `directPath` 时，插件通过当前连接查询实际租户名，供分区计算和旁路导入使用。MySQL 模式下，账号需要能够查询 `oceanbase.DBA_OB_TENANTS`；Oracle 模式通过会话函数 `SYS_CONTEXT('USERENV', 'DB_NAME')` 获取实际租户名，无需为租户名解析额外授予 `SYS.DBA_OB_TENANTS` 的查询权限。
+
+旁路导入仍需配置可达的 `rpcPort`。导入期间发生主备切换时，请重新启动作业，使租户元数据重新解析。
+
+使用前应完成 [OceanBase 服务名及 OCP/ODP 路由配置](https://www.oceanbase.com/docs/common-oceanbase-database-cn-1000000001429425)，并确认同一 ODP 入口可以通过该服务名登录。
+
 ### 3.2 参数说明
 
 - **jdbcUrl**
@@ -168,7 +190,7 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
     - ||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||jdbc:mysql://obproxyIp:obproxyPort/db
       - 此格式下username仅填写用户名本身，无需三段式写法
     - jdbc:mysql://ip:port/db
-      - 此格式下username需要三段式写法
+      - 此格式下 username 可填写 `user@tenant#cluster`，或服务名格式 `user@SERVICE:service_name`
   - 必选：是
   - 默认值：无
 - **table**
@@ -198,7 +220,7 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
   - 必选：否
   - 默认值：0.9
 - **username**
-  - 描述：访问oceanbase的用户名。注意当jdbcUrl配置为||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||这样的格式时，此处不配置ob的集群名和租户名。否则需要配置为三段式形式。
+  - 描述：访问 OceanBase 的用户名。使用短 JDBC URL 时，支持 `user@tenant#cluster` 或 `user@SERVICE:service_name`。当 jdbcUrl 配置为 `||_dsc_ob10_dsc_||集群名:租户名||_dsc_ob10_dsc_||` 格式时，此处仅配置数据库用户名。
   - 必选：是
   - 默认值：无
 - **** password****
@@ -211,6 +233,10 @@ Oceanbasev10Writer 通过 DataX 框架获取 Reader 生成的协议数据，生�
   - 默认值：1
 - directPath
   - 描述：开启旁路导入
+  - 必选：否
+  - 默认值：false
+- usePartCalculator
+  - 描述：开启分区计算，按目标表分区组织写入批次。使用服务名时，插件先查询当前连接对应的实际租户名。
   - 必选：否
   - 默认值：false
 - rpcPort
@@ -310,14 +336,14 @@ obproxy在启动时， 可以指定使用内存上限，默认是800M，在某�
 在使用ob 1.0 writer往单表里写入数据时，遇到以下错误：
 
 ```
-2019-01-03 19:37:27.197 [0-insertTask-73] WARN  InsertTask - Insert fatal error SqlState =HY000, errorCode = 5066, java.sql.SQLException: Session interrupted, server ip:port[11.145.28.93:2881]
+2019-01-03 19:37:27.197 [0-insertTask-73] WARN  InsertTask - Insert fatal error SqlState =HY000, errorCode = 5066, java.sql.SQLException: Session interrupted, server ip:port[192.0.2.20:2881]
 ```
 关键字：fatal，Session interrupted，server ip:port
 在任务执行的log中，还可以发现如下log：
 
 ```
 2019-08-09 11:56:56.758 [2-insertTask-82] ERROR StdoutPluginCollector - 
-java.sql.SQLException: Session interrupted, server ip:port[11.232.58.16:2881]
+java.sql.SQLException: Session interrupted, server ip:port[192.0.2.21:2881]
 	at com.alipay.oceanbase.obproxy.connection.ObGroupConnection.checkAndThrowException(ObGroupConnection.java:431) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]
 	at com.alipay.oceanbase.obproxy.statement.ObStatement.doExecute(ObStatement.java:598) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]
 	at com.alipay.oceanbase.obproxy.statement.ObStatement.execute(ObStatement.java:456) ~[oceanbase-connector-java-2.0.8.20180730.jar:na]

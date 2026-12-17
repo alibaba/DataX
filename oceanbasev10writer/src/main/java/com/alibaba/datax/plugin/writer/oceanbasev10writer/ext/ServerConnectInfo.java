@@ -2,12 +2,18 @@ package com.alibaba.datax.plugin.writer.oceanbasev10writer.ext;
 
 import static org.apache.commons.lang3.StringUtils.EMPTY;
 
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.alibaba.datax.common.util.Configuration;
 
 public class ServerConnectInfo {
+
+    private static final String SERVICE_PREFIX = "@SERVICE:";
 
     public String clusterName;
     public String tenantName;
@@ -22,6 +28,8 @@ public class ServerConnectInfo {
     public boolean publicCloud;
     public int rpcPort;
     public Configuration config;
+
+    private String serviceName;
 
     public ServerConnectInfo(final String jdbcUrl, final String username, final String password, Configuration config) {
         this.jdbcUrl = jdbcUrl;
@@ -43,18 +51,29 @@ public class ServerConnectInfo {
             this.databaseName = dbName;
             this.publicCloud = host.endsWith("aliyuncs.com");
         } else {
-            throw new RuntimeException("Invalid argument:" + jdbcUrl);
+            throw new RuntimeException("Invalid JDBC URL format");
         }
     }
 
     protected void parseFullUserName(final String fullUserName) {
         int tenantIndex = fullUserName.indexOf("@");
         int clusterIndex = fullUserName.indexOf("#");
+        if (tenantIndex >= 0 && fullUserName.startsWith(SERVICE_PREFIX, tenantIndex)) {
+            this.serviceName = fullUserName.substring(tenantIndex + SERVICE_PREFIX.length());
+            if (tenantIndex == 0 || serviceName.isEmpty() || clusterIndex >= 0) {
+                throw new IllegalArgumentException(
+                        "Invalid service name username; expected user@SERVICE:service_name without cluster routing");
+            }
+            this.userName = fullUserName.substring(0, tenantIndex);
+            this.tenantName = EMPTY;
+            this.clusterName = EMPTY;
+            return;
+        }
         // 适用于jdbcUrl以||_dsc_ob10_dsc_开头的场景
         if (fullUserName.contains(":") && tenantIndex < 0) {
             String[] names = fullUserName.split(":");
             if (names.length != 3) {
-                throw new RuntimeException("invalid argument: " + fullUserName);
+                throw new RuntimeException("Invalid username format; expected cluster:tenant:user");
             } else {
                 this.clusterName = names[0];
                 this.tenantName = names[1];
@@ -78,23 +97,10 @@ public class ServerConnectInfo {
         }
     }
 
-    @Override
-    public String toString() {
-        return "ServerConnectInfo{" +
-                "clusterName='" + clusterName + '\'' +
-                ", tenantName='" + tenantName + '\'' +
-                ", userName='" + userName + '\'' +
-                ", password='" + password + '\'' +
-                ", databaseName='" + databaseName + '\'' +
-                ", ipPort='" + ipPort + '\'' +
-                ", jdbcUrl='" + jdbcUrl + '\'' +
-                ", host='" + host + '\'' +
-                ", publicCloud=" + publicCloud +
-                ", rpcPort=" + rpcPort +
-                '}';
-    }
-
     public String getFullUserName() {
+        if (isServiceNameConnection()) {
+            return userName + SERVICE_PREFIX + serviceName;
+        }
         StringBuilder builder = new StringBuilder();
         builder.append(userName);
         if (!EMPTY.equals(tenantName)) {
@@ -108,6 +114,36 @@ public class ServerConnectInfo {
             return this.userName;
         }
         return builder.toString();
+    }
+
+    public boolean isServiceNameConnection() {
+        return serviceName != null;
+    }
+
+    /**
+     * 通过当前连接获取实际租户名，供分区计算和旁路导入使用。
+     * 后续 JDBC 连接仍使用服务名。
+     */
+    public void resolveTenantName(final Connection conn, final boolean isOracleCompatibleMode) throws SQLException {
+        if (!isServiceNameConnection()) {
+            return;
+        }
+        String sql;
+        if (isOracleCompatibleMode) {
+            sql = "SELECT SYS_CONTEXT('USERENV', 'DB_NAME') AS TENANT_NAME FROM DUAL";
+        } else {
+            sql = "SELECT TENANT_NAME FROM oceanbase.DBA_OB_TENANTS";
+        }
+        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            if (!rs.next()) {
+                throw new SQLException("No tenant returned for the service name connection");
+            }
+            String tenantName = rs.getString(1);
+            if (tenantName == null || tenantName.trim().isEmpty() || rs.next()) {
+                throw new SQLException("Expected exactly one tenant for the service name connection");
+            }
+            this.tenantName = tenantName;
+        }
     }
 
     public void setRpcPort(int rpcPort) {
