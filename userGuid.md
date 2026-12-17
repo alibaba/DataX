@@ -35,6 +35,8 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     $ {YOUR_DATAX_HOME}/bin/datax.sh {YOUR_DATAX_HOME}/job/job.json
     ```
 
+    全部命令行选项见 [命令行参数](#命令行参数)，也可以直接 `bin/datax.sh --help`。
+
     查看当前是哪个版本：
 
     ``` shell
@@ -278,6 +280,83 @@ DataX本身作为数据同步框架，将不同数据源的同步抽象为从源
     读出记录总数                    :                  50
     读写失败总数                    :                   0
     ```
+
+# 命令行参数
+
+下面的选项对三个入口都适用：Linux/macOS 用 `bin/datax.sh`，Windows 用 `bin\datax.bat`，也可用 `bin/datax.py`（需本机 Python 2/3）。
+随时可以自查：
+
+``` shell
+$ {YOUR_DATAX_HOME}/bin/datax.sh --help
+```
+
+基本形式（job 可以是本地路径，也可以是 `http://` / `https://` URL）：
+
+``` shell
+$ bin/datax.sh [选项] {JOB.json | http://host/JOB.json}
+```
+
+## 选项一览
+
+| 选项 | 短写 | 取值 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `--jvm` | `-j` | JVM 参数串 | `-Xms1g -Xmx1g` | 追加/覆盖 JVM 参数，如堆大小、GC、`-D` 系统属性。用户值排在默认值之后，同名参数以用户值为准 |
+| `--params` | `-p` | `-D<key>=<value>` 串 | 无 | 给 job 里的 `${key}` 传值，见下文「变量替换」。只支持 `-D`，其它内容会告警并忽略 |
+| `--mode` | `-m` | `standalone` / `local` / `distribute` | `standalone` | 开源版只实现单进程执行，三个取值实际都按 standalone 跑 |
+| `--jobid` | 无 | 作业唯一 id | `-1` | 作业标识，会出现在日志与统计里 |
+| `--warmup` | 无 | `all` 或逗号分隔的插件名 | 无 | 只预下载依赖、不跑作业（轻量版用）。详见 Quick Start 的轻量版说明 |
+| `--reader` | `-r` | reader 插件名 | 无 | 与 `-w` 同时给出时，打印该组合的 job 配置模板后退出 |
+| `--writer` | `-w` | writer 插件名 | 无 | 同上 |
+| `--loglevel` | 无 | `debug` / `info` / `warn` / `error` / `all` 等 | `info` | 控制台与日志文件的级别 |
+| `--debug` | `-d` | 无 | 关闭 | 开启远程调试：JVM 监听 `9999` 端口，**等待调试器接入后才开始执行**（终端会显示 `Listening for transport dt_socket at address: 9999`） |
+| `--version` | `-V` | 无 | — | 只打印一行版本号（如 `DATAX-OPENSOURCE-3.0.7`）后退出，便于脚本取值 |
+| `--help` | `-h` | 无 | — | 打印帮助后退出 |
+
+## 变量替换：`-p` 配合 job 里的 `${key}`
+
+job 配置里用 `${key}` 占位，运行时用 `-p` 传值，同一份 job 就能跑不同表/不同条件：
+
+``` json
+"querySql": ["select * from ${tableName} where dt = '${dt}'"]
+```
+
+``` shell
+$ bin/datax.sh -p"-DtableName=orders -Ddt=2026-12-16" ./job.json
+```
+
+- 值里的空格、单引号原样保留，适合整条 SQL 作为参数：`-p"-Dsql=select * from t where name = 'a b'"`。
+- 多个参数写在同一个 `-p` 里，用空格分隔。
+- 未提供值的 `${key}` 保持原样，不会被替换成空串。
+- 替换在 JSON 解析之前完成，因此 `"channel": ${n}` 这类写法也可以（`-p"-Dn=4"`）。
+- `-p` 只接受 `-D<key>=<value>`；写成 `-p"-Xmx4g"` 会提示「JVM 参数请用 -j」并忽略。
+
+## 常用组合
+
+``` shell
+# 调堆（默认 1g，用户值覆盖默认值）
+$ bin/datax.sh -j "-Xms4g -Xmx4g" ./job.json
+
+# 打开 debug 日志
+$ bin/datax.sh --loglevel debug ./job.json
+
+# 生成 job 模板
+$ bin/datax.sh -r streamreader -w streamwriter
+
+# 远程调试：先在 IDE 里连上 9999 端口，作业才会开始执行
+$ bin/datax.sh -d ./job.json
+
+# 作业放在 HTTP 服务上
+$ bin/datax.sh https://config.internal/jobs/orders.json
+```
+
+## 写法与退出码
+
+- 取值选项支持三种写法：`-p "-Dk=v"`、`-p"-Dk=v"`（粘连）、`--params="-Dk=v"`。
+- 布尔短选项可以合写，如 `-dV`；`--` 之后的内容一律当作位置参数。
+- 长选项不支持缩写（`--vers` 会报错），避免与脚本的参数提取产生歧义。
+- 退出码：`0` 成功；`2` 参数用法错误；`255` 启动阶段失败（如依赖下载失败、缺少引擎 jar）；
+  作业本身的失败沿用 DataX 引擎的退出码（常见为 `1`）；被 `Ctrl-C` 等信号终止为 `143`。
+- 轻量版首次运行会下载依赖，Maven 明细写在 `log/deps/*.log`；想看实时输出设 `DATAX_DEPS_VERBOSE=1`。
 
 # 日志语言 / Log language
 
