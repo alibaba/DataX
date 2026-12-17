@@ -53,17 +53,11 @@ goto parse
 
 :longopt
 if "%ARG%"=="--" goto prepare
-rem 默认：长选项取值，下一个 token 是它的值；旗标与内联值例外
-set "EXPECT=other"
+rem 取值长选项在此列出（与 OptionParser 一致，ScriptOptionListTest 会核对）；
+rem 内联 --opt=value 不吃下一个 token，无需在这里判断
 if "%ARG%"=="--jvm" set "EXPECT=jvm"
-if "%ARG%"=="--debug" (
-    set "EXPECT="
-    set "DEBUG_OPTS=%DEBUG_FLAGS%"
-)
-if "%ARG%"=="--help" set "EXPECT="
-if "%ARG%"=="--version" set "EXPECT="
-set "NOEQ=%ARG:*=%"
-if not "%NOEQ%"=="%ARG%" set "EXPECT="
+if "%ARG%"=="--debug" set "DEBUG_OPTS=%DEBUG_FLAGS%"
+for %%o in (jobid mode params reader writer warmup loglevel) do if "%ARG%"=="--%%o" set "EXPECT=other"
 if "%ARG:~0,7%"=="--jvm=" set "JVM_EXTRA=%JVM_EXTRA% %ARG:~7%"
 shift
 goto parse
@@ -83,7 +77,10 @@ if "%C%"=="p" goto shortother
 if "%C%"=="m" goto shortother
 if "%C%"=="r" goto shortother
 if "%C%"=="w" goto shortother
-goto shortloop
+if "%C%"=="V" goto shortloop
+if "%C%"=="h" goto shortloop
+rem 未知短字母：停止扫描，避免把 -Dx=d 这类值当成选项
+goto shortdone
 
 :shortjvm
 if defined REST (

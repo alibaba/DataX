@@ -75,6 +75,8 @@ def jvmExtras(argv):
                     if not rest:
                         expect = 'other'
                     break
+                elif char not in 'Vh':
+                    break         # 未知短字母：停止扫描，-Dx=d 这类值不是选项
     return extra, debug
 
 

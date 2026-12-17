@@ -114,13 +114,27 @@ class ShellScriptTest {
         BootHomes.minimalHome(home);
         BootHomes.coreJar(home);
         Path stub = BootHomes.stubJava(home);
-        // 回归：--params 的值以 - 开头时，不能被当成 -d/-j（会误开 jdwp 让作业挂住）
-        for (String flag : new String[]{"--params", "--mode", "--reader", "--writer"}) {
-            BootHomes.Result result = BootHomes.runLauncher(home, stub, "datax.sh",
-                    flag, "-Dx=d", "job.json");
-            List<String> main = BootHomes.invocations(result.output).get(1);
-            assertTrue(!main.contains("-Xdebug"), flag + " 的值被当成了 -d:\n" + result.output);
-            assertTrue(main.contains("-Dx=d"), result.output);
+        // 所有取值长选项：分离值以 - 开头时不能被当成 -d/-j（会误开 jdwp 让作业挂住）。
+        // 选项清单从 help 派生，新增选项自动纳入。
+        java.util.regex.Matcher matcher =
+                java.util.regex.Pattern.compile("--([a-z]+)=").matcher(OptionParser.help());
+        List<String> flags = new java.util.ArrayList<>();
+        while (matcher.find()) {
+            flags.add("--" + matcher.group(1));
+        }
+        assertTrue(flags.size() >= 8, "取值长选项清单异常: " + flags);
+        for (String launcher : new String[]{"datax.sh", "datax.py"}) {
+            if (launcher.endsWith(".py") && BootHomes.pythonCommand() == null) {
+                continue;
+            }
+            for (String flag : flags) {
+                BootHomes.Result result = BootHomes.runLauncher(home, stub, launcher,
+                        flag, "-Dx=d", "job.json");
+                List<String> main = BootHomes.invocations(result.output).get(1);
+                assertTrue(!main.contains("-Xdebug"),
+                        launcher + " " + flag + " 的值被当成了 -d:\n" + result.output);
+                assertTrue(main.contains("-Dx=d"), result.output);
+            }
         }
     }
 

@@ -76,7 +76,8 @@ for arg in "$@"; do
                         if [ -z "$rest" ]; then expect="other"; fi
                         break
                         ;;
-                    *) ;;
+                    V|h) ;;
+                    *) break ;;   # 未知短字母：停止扫描，-Dx=d 这类值不是选项
                 esac
             done
             ;;
