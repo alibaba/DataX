@@ -300,8 +300,8 @@ $ bin/datax.sh [选项] {JOB.json | http://host/JOB.json}
 
 | 选项 | 短写 | 取值 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `--jvm` | `-j` | JVM 参数串 | `-Xms1g -Xmx1g` | 追加/覆盖 JVM 参数，如堆大小、GC、`-D` 系统属性。用户值排在默认值之后，同名参数以用户值为准 |
-| `--params` | `-p` | `-D<key>=<value>` 串 | 无 | 给 job 里的 `${key}` 传值，见下文「变量替换」。只支持 `-D`，其它内容会告警并忽略 |
+| `--jvm` | `-j` | JVM 参数串 | `-Xms1g -Xmx1g` | 追加/覆盖 JVM 参数，如堆大小、GC、`-D` 系统属性。可重复给，按出现顺序拼接；用户值排在默认值之后，同名参数以最后一个为准 |
+| `--params` | `-p` | `-D<key>=<value>` 串 | 无 | 给 job 里的 `${key}` 传值，见下文「变量替换」。可重复给，按出现顺序拼接。只支持 `-D`，其它内容会告警并忽略 |
 | `--mode` | `-m` | `standalone` / `local` / `distribute` | `standalone` | 开源版只实现单进程执行，三个取值实际都按 standalone 跑 |
 | `--jobid` | 无 | 作业唯一 id | `-1` | 作业标识，会出现在日志与统计里 |
 | `--warmup` | 无 | `all` 或逗号分隔的插件名 | 无 | 只预下载依赖、不跑作业（轻量版用）。详见 Quick Start 的轻量版说明 |
@@ -325,7 +325,12 @@ $ bin/datax.sh -p"-DtableName=orders -Ddt=2026-12-16" ./job.json
 ```
 
 - 值里的空格、单引号原样保留，适合整条 SQL 作为参数：`-p"-Dsql=select * from t where name = 'a b'"`。
-- 多个参数写在同一个 `-p` 里，用空格分隔。
+- 多个参数写在同一个 `-p` 里用空格分隔，也可以重复给 `-p`，两种写法等价：
+
+  ``` shell
+  $ bin/datax.sh -p"-DtableName=orders -Ddt=2026-12-16" ./job.json
+  $ bin/datax.sh -p"-DtableName=orders" -p"-Ddt=2026-12-16" ./job.json
+  ```
 - 未提供值的 `${key}` 保持原样，不会被替换成空串。
 - 替换在 JSON 解析之前完成，因此 `"channel": ${n}` 这类写法也可以（`-p"-Dn=4"`）。
 - `-p` 只接受 `-D<key>=<value>`；写成 `-p"-Xmx4g"` 会提示「JVM 参数请用 -j」并忽略。
@@ -351,7 +356,7 @@ $ bin/datax.sh https://config.internal/jobs/orders.json
 
 ## 写法与退出码
 
-- 取值选项支持三种写法：`-p "-Dk=v"`、`-p"-Dk=v"`（粘连）、`--params="-Dk=v"`。
+- 取值选项支持三种写法：`-p "-Dk=v"`、`-p"-Dk=v"`（粘连）、`--params="-Dk=v"`，可以混用。
 - 布尔短选项可以合写，如 `-dV`；`--` 之后的内容一律当作位置参数。
 - 长选项不支持缩写（`--vers` 会报错），避免与脚本的参数提取产生歧义。
 - 退出码：`0` 成功；`2` 参数用法错误；`255` 启动阶段失败（如依赖下载失败、缺少引擎 jar）；

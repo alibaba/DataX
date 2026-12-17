@@ -40,6 +40,14 @@ class OptionParserTest {
     }
 
     @Test
+    void repeatedParamsAndJvmAccumulate() throws Exception {
+        Options options = OptionParser.parse(new String[]{
+                "-p-Da=1", "-p-Db=2", "--params=-Dc=3", "-j-Xmx2g", "--jvm=-Xms1g", "j.json"});
+        assertEquals("-Da=1 -Db=2 -Dc=3", options.params);
+        assertEquals("-Xmx2g -Xms1g", options.jvmParameters);
+    }
+
+    @Test
     void combinedShortFlags() throws Exception {
         Options options = OptionParser.parse(new String[]{"-dV", "job.json"});
         assertTrue(options.remoteDebug);

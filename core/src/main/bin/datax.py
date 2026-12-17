@@ -42,14 +42,14 @@ def jvmExtras(argv):
     for arg in argv:
         if expect:
             if expect == 'jvm':
-                extra = arg.split()
+                extra.extend(arg.split())
             expect = None
             continue
         if arg == '--':
             break
         if arg.startswith('--'):
             if arg.startswith('--jvm='):
-                extra = arg[len('--jvm='):].split()
+                extra.extend(arg[len('--jvm='):].split())
             elif '=' in arg:
                 pass                      # 内联值，不吃下一个 token
             elif arg == '--jvm':
@@ -67,7 +67,7 @@ def jvmExtras(argv):
                     debug = DEBUG_FLAGS
                 elif char == 'j':
                     if rest:
-                        extra = rest.split()
+                        extra.extend(rest.split())
                     else:
                         expect = 'jvm'
                     break

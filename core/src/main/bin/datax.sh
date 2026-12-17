@@ -48,14 +48,14 @@ expect=""
 for arg in "$@"; do
     if [ -n "$expect" ]; then
         if [ "$expect" = "jvm" ]; then
-            JVM_EXTRA="$arg"
+            JVM_EXTRA="$JVM_EXTRA $arg"
         fi
         expect=""
         continue
     fi
     case "$arg" in
         --) break ;;
-        --jvm=*) JVM_EXTRA="${arg#--jvm=}" ;;
+        --jvm=*) JVM_EXTRA="$JVM_EXTRA ${arg#--jvm=}" ;;
         --*=*) ;;                       # 内联值，不吃下一个 token
         --jvm) expect="jvm" ;;
         --debug) DEBUG_OPTS="$DEBUG_FLAGS" ;;
@@ -69,7 +69,7 @@ for arg in "$@"; do
                 case "$c" in
                     d) DEBUG_OPTS="$DEBUG_FLAGS" ;;
                     j)
-                        if [ -n "$rest" ]; then JVM_EXTRA="$rest"; else expect="jvm"; fi
+                        if [ -n "$rest" ]; then JVM_EXTRA="$JVM_EXTRA $rest"; else expect="jvm"; fi
                         break
                         ;;
                     p|m|r|w)

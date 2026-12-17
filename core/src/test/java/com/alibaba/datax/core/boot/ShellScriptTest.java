@@ -142,6 +142,24 @@ class ShellScriptTest {
     }
 
     @Test
+    void repeatedJvmFlagsAllReachCommandLine(@TempDir Path home) throws Exception {
+        assumeTrue(!BootHomes.isWindows(), "假 java 是 shell 脚本");
+        BootHomes.minimalHome(home);
+        BootHomes.coreJar(home);
+        Path stub = BootHomes.stubJava(home);
+        for (String launcher : new String[]{"datax.sh", "datax.py"}) {
+            if (launcher.endsWith(".py") && BootHomes.pythonCommand() == null) {
+                continue;
+            }
+            BootHomes.Result result = BootHomes.runLauncher(home, stub, launcher,
+                    "-j", "-Xmx2g", "--jvm=-Xms1g", "-j-Xss512k", "job.json");
+            List<String> main = BootHomes.invocations(result.output).get(1);
+            assertTrue(main.contains("-Xmx2g") && main.contains("-Xms1g") && main.contains("-Xss512k"),
+                    launcher + " 重复 -j 应全部上命令行:\n" + result.output);
+        }
+    }
+
+    @Test
     void jvmValueWithGlobIsNotExpanded(@TempDir Path home) throws Exception {
         assumeTrue(!BootHomes.isWindows(), "bash 脚本用例");
         BootHomes.minimalHome(home);

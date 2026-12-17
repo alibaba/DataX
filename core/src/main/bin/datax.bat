@@ -46,7 +46,7 @@ shift
 goto parse
 
 :consume
-if "%EXPECT%"=="jvm" set "JVM_EXTRA=%ARG%"
+if "%EXPECT%"=="jvm" set "JVM_EXTRA=%JVM_EXTRA% %ARG%"
 set "EXPECT="
 shift
 goto parse
@@ -64,7 +64,7 @@ if "%ARG%"=="--help" set "EXPECT="
 if "%ARG%"=="--version" set "EXPECT="
 set "NOEQ=%ARG:*=%"
 if not "%NOEQ%"=="%ARG%" set "EXPECT="
-if "%ARG:~0,7%"=="--jvm=" set "JVM_EXTRA=%ARG:~7%"
+if "%ARG:~0,7%"=="--jvm=" set "JVM_EXTRA=%JVM_EXTRA% %ARG:~7%"
 shift
 goto parse
 
@@ -87,7 +87,7 @@ goto shortloop
 
 :shortjvm
 if defined REST (
-    set "JVM_EXTRA=%REST%"
+    set "JVM_EXTRA=%JVM_EXTRA% %REST%"
     goto shortdone
 )
 set "EXPECT=jvm"

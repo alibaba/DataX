@@ -54,7 +54,7 @@ final class OptionParser {
         register("help", 'h', false, null, "show this help message and exit",
                 (o, v) -> o.help = true);
         register("jvm", 'j', true, "<jvm parameters>", "Set jvm parameters if necessary.",
-                (o, v) -> o.jvmParameters = v);
+                (o, v) -> o.jvmParameters = append(o.jvmParameters, v));
         register("jobid", null, true, "<job unique id>",
                 "Set job unique id when running by Distribute/Local Mode.",
                 (o, v) -> o.jobid = v);
@@ -64,7 +64,7 @@ final class OptionParser {
         register("params", 'p', true, "<parameter used in job config>",
                 "Set job parameter, eg: -p\"-DtableName=your-table-name\"; "
                         + "multiple: -p\"-DtableName=t -DcolumnName=c\". Use ${tableName} in your job.",
-                (o, v) -> o.params = v);
+                (o, v) -> o.params = append(o.params, v));
         register("reader", 'r', true, "<reader name>",
                 "View job config[reader] template, eg: mysqlreader,streamreader",
                 (o, v) -> o.reader = v);
@@ -174,6 +174,11 @@ final class OptionParser {
 
     private static void apply(Options options, Spec spec, String value) {
         spec.setter.accept(options, value);
+    }
+
+    /** -p / -j 可以重复给，按出现顺序拼接。 */
+    private static String append(String current, String value) {
+        return current == null ? value : current + " " + value;
     }
 
     static String usage() {
