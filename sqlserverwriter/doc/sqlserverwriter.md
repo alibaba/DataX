@@ -273,7 +273,7 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
 
 * **writeRetryTimes**
 
-	* 描述：批量写入遇到**可恢复的连接异常**（如连接被断开、读超时）时，关闭失效连接、重新建连并对当前批次整批重试的次数。默认 `3`（开启）；设为 `0` 关闭，回退到旧版本行为（回滚后逐条写入）。仅在尚未发起 commit 时整批重试（事务未提交，关闭连接后由服务端回滚），不会造成部分提交或重复写入；commit 阶段异常、事务结局未知时为避免重复写入会直接失败。数据类错误（如唯一约束冲突）不触发重连，仍走原有逐条写入回退；重试耗尽仍失败时任务报错，不会静默丢数据。<br />
+	* 描述：批量写入遇到**可恢复的连接异常**（如连接被断开、读超时）时，关闭失效连接、重新建连并对当前批次整批重试的次数。默认 `3`（开启）；设为 `0` 关闭整批重试（回滚后逐条写入）。仅在尚未发起 commit 时整批重试（事务未提交，关闭连接后由服务端回滚），不会造成部分提交或重复写入；commit 阶段异常、事务结局未知时为避免重复写入会直接失败。数据类错误（如唯一约束冲突）不触发重连，走逐条写入回退；重试耗尽仍失败时任务报错，不会静默丢数据。<br />
 
 	* 必选：否 <br />
 
@@ -297,7 +297,7 @@ WHEN NOT MATCHED THEN INSERT (id, name, score) VALUES (s.v1, s.v2, s.v3);
 
 	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。`driverVersion` 可只写主版本系列（如 `12.10`，省略第三位小版本号），DriverLoader 按文件名包含匹配自动选用该系列当前携带的小版本（如 `12.10.2`），小版本升级后无需修改作业配置；建议写到能区分候选的粒度（如 `12.10` 而非 `12`）。如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
 
-	> 加密默认值：mssql-jdbc 10.2 起 `encrypt` 默认 `true`，未配置 TLS 证书的老服务器会握手失败。DataX 默认在 jdbcUrl 追加 `encrypt=false` 保留历史行为；若你已在 jdbcUrl 里显式写了 `encrypt`（如 `encrypt=true` 或 `encrypt=strict`），DataX 不再追加，以你的配置为准。服务器强制加密且使用自签证书时，需显式配置 `encrypt=false;trustServerCertificate=true`（或将证书导入 trustStore）。
+	> 加密默认值：mssql-jdbc 10.2 起 `encrypt` 默认 `true`，未配置 TLS 证书的老服务器会握手失败。DataX 默认在 jdbcUrl 追加 `encrypt=false`（兼容未配置 TLS 证书的服务器）；若你已在 jdbcUrl 里显式写了 `encrypt`（如 `encrypt=true` 或 `encrypt=strict`），以你的配置为准。服务器强制加密且使用自签证书时，需显式配置 `encrypt=false;trustServerCertificate=true`（或将证书导入 trustStore）。
 
 
 

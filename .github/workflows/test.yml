@@ -16,13 +16,13 @@ concurrency:
 jobs:
   # 单 job 完成：86 个模块全量编译 + 全部测试（单测与 Testcontainers 集成测试混跑）。
   #
-  # 为什么不再拆分 job / 用 -pl / 用 -Dtest 过滤：
+  # 为什么单 job 跑全量，而不拆 job / 用 -pl / 用 -Dtest 过滤：
   # - ./mvnw test 不带 -pl 即覆盖全部 86 个模块，编译错误无处可藏；
   # - ./mvnw test 天然包含 compile 与 test-compile，无需单独的编译 job；
   # - -T 1C 按 CPU 核数并行构建模块依赖图，surefire 默认 forkCount=1，
   #   每个模块一个独立 JVM，CommonRdbmsWriter/OriginalConfPretreatmentUtil 的
   #   静态字段（DATABASE_TYPE、INSERT_OR_REPLACE_TEMPLATE 等）在模块间天然隔离；
-  # - 单次运行只占 1 个并发槽，排队概率最低（此前 11 个 job 要占 11 个）；
+  # - 单次运行只占 1 个并发槽，排队概率最低；
   # - job 名字固定为 Tests，可直接作为分支保护唯一的 required check。
   tests:
     name: Tests
@@ -58,8 +58,17 @@ jobs:
           total=$(grep -hoE 'tests="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           skipped=$(grep -hoE 'skipped="[0-9]+"' "${reports[@]}" | cut -d'"' -f2 | awk '{s+=$1} END {print s+0}')
           echo "集成测试: total=$total skipped=$skipped reports=${#reports[@]}"
-          if [ "${#reports[@]}" -lt 15 ]; then
-            echo "::error::只找到 ${#reports[@]} 份集成测试报告，期望 15 份（每个模块一份）"
+          # 按源码逐类核对：写死数量阈值会随 IT 增减而失真
+          missing=0
+          while IFS= read -r f; do
+            grep -q 'abstract class' "$f" && continue
+            cls=$(basename "$f" .java)
+            if ! find . -path '*surefire-reports*' -name "TEST-*.$cls.xml" | grep -q .; then
+              echo "::error::$cls 没有集成测试报告（$f）"
+              missing=1
+            fi
+          done < <(find . -path '*/src/test/*' -name '*IntegrationTest.java')
+          if [ "$missing" -ne 0 ]; then
             exit 1
           fi
           if [ "$total" -eq 0 ]; then
@@ -94,9 +103,8 @@ jobs:
   # 为什么单独一个 job：
   # - 主 job 跑在 Linux 上，覆盖不到 Windows 特有的反斜杠路径问题；
   # - 这里不跑全量 test：仓库里的集成测试依赖 Docker，windows runner 上没有，
-  #   且部分用例在 Windows 下语义不同，全量跑会产生与本次验证无关的噪音。
-  # 覆盖范围：全量编译（含 hdfswriter/oss/ftp 等本次改动的模块）、
-  # 路径相关单测、启动脚本能跑、日志名不含反斜杠。
+  #   且部分用例在 Windows 下语义不同，全量跑会产生与 Windows 路径验证无关的噪音。
+  # 覆盖范围：全量编译、路径相关单测、启动脚本能跑、日志名不含反斜杠。
   windows-smoke:
     name: Windows smoke (JDK 8)
     runs-on: windows-latest
@@ -121,37 +129,44 @@ jobs:
       - name: Path-sensitive unit tests
         shell: cmd
         run: >
-          call .\mvnw.cmd -B -pl hdfswriter -am test
-          "-Dtest=TmpDirGuardTest,DecimalTypeSupportTest"
+          call .\mvnw.cmd -B -pl hdfswriter,core -am test
+          "-Dtest=TmpDirGuardTest,DecimalTypeSupportTest,JvmParamsTest,OptionParserTest,BootIsolationTest,TemplateTest,JobConfigTest"
           -Dsurefire.failIfNoSpecifiedTests=false
+
+      # core 的 assembly 产物 core/target/datax 本身就是最小 DATAX_HOME
+      # （bin + conf + lib/datax-core jar），可直接用来跑启动脚本。
+      - name: Package core for launcher smoke
+        shell: cmd
+        run: call .\mvnw.cmd -B -pl core -am -DskipTests package
+
+      - name: datax.bat runs without Python
+        shell: cmd
+        run: |
+          call core\target\datax\bin\datax.bat --version > "%TEMP%\dx-version.txt"
+          if errorlevel 1 exit /b 1
+          type "%TEMP%\dx-version.txt"
+          findstr /b "DATAX-OPENSOURCE-" "%TEMP%\dx-version.txt" >nul || exit /b 1
+          call core\target\datax\bin\datax.bat --help >nul
+          if errorlevel 1 exit /b 1
+          rem -j 必须拆成多个 JVM 参数：PrintCommandLineFlags 会回显最终堆大小
+          call core\target\datax\bin\datax.bat -j "-Xmx512m -Xms256m -XX:+PrintCommandLineFlags" --version > "%TEMP%\dx-j.txt" 2>&1
+          if errorlevel 1 exit /b 1
+          findstr /c:"MaxHeapSize=536870912" "%TEMP%\dx-j.txt" >nul || exit /b 1
+          findstr /c:"InitialHeapSize=268435456" "%TEMP%\dx-j.txt" >nul || exit /b 1
+          rem 负向：第二个 token 没被当 JVM 参数时这条会错误地成功
+          call core\target\datax\bin\datax.bat -j "-Xmx512m -XX:+NoSuchFlagExists" --version >nul 2>&1
+          if not errorlevel 1 exit /b 1
+          rem -p 含空格不炸命令行；未知选项退出码 2 且有提示
+          call core\target\datax\bin\datax.bat -p "-Dx=a b" --version >nul
+          if errorlevel 1 exit /b 1
+          call core\target\datax\bin\datax.bat --bogus > "%TEMP%\dx-err.txt" 2>&1
+          if not errorlevel 1 exit /b 1
+          findstr /c:"no such option" "%TEMP%\dx-err.txt" >nul || exit /b 1
 
       - name: Launcher runs on Windows
         run: |
           python --version
-          python core/src/main/bin/datax.py --help
+          python core/target/datax/bin/datax.py --help
 
-      # 回归：Windows 下 jobResource 是反斜杠路径，-Dlog.file.name 里不能残留 '\',
-      # 否则 logback 会把日志写到错误的文件名下。
-      - name: Log file name contains no backslash
-        shell: python
-        run: |
-          import importlib.util
-
-          spec = importlib.util.spec_from_file_location(
-              "datax_launcher", "core/src/main/bin/datax.py")
-          mod = importlib.util.module_from_spec(spec)
-          spec.loader.exec_module(mod)
-
-          class Options(object):
-              jvmParameters = None
-              remoteDebug = False
-              loglevel = None
-              mode = None
-              params = None
-              jobid = None
-
-          command = mod.buildJavaCommand(Options(), [r"C:\datax\job\sample.json"])
-          entry = [c for c in command if c.startswith("-Dlog.file.name=")][0]
-          value = entry.split("=", 1)[1]
-          print("log.file.name =", value)
-          assert "\\" not in value, "日志名里残留反斜杠: " + value
+      # Windows 反斜杠约束（-Dlog.file.name 不含 '\'）由上面的
+      # JvmParamsTest/BootIsolationTest 覆盖。

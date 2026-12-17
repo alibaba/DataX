@@ -19,7 +19,7 @@ SqliteReader 插件实现了从 SQLite 本地数据库文件读取数据。SQLit
 ### 2.2 限制
 
 * **fetchSize 被忽略**：sqlite-jdbc 不支持流式读取（setFetchSize 为空实现），结果集由驱动物化。配置 fetchSize 会收到 warn 日志。超大表建议用 splitPk 切分或 where 分批。
-* **DATE/TIME 列按字符串传递**：SQLite 是动态类型，DATE/TIME 声明不约束存储形态，同一列可能混存文本日期与 epoch 毫秒（xerial 旧版默认写入形态）。驱动的 getDate/getTime 对混存数据会解析失败，因此这两类列统一按字符串（StringColumn）读出，由下游按 DataX 时间格式解析。TIMESTAMP 列不受影响（驱动对两种形态都能解析）。
+* **DATE/TIME 列按字符串传递**：SQLite 是动态类型，DATE/TIME 声明不约束存储形态，同一列可能混存文本日期与 epoch 毫秒（xerial 驱动的默认写入形态）。驱动的 getDate/getTime 对混存数据会解析失败，因此这两类列统一按字符串（StringColumn）读出，由下游按 DataX 时间格式解析。TIMESTAMP 列不受影响（驱动对两种形态都能解析）。
 * **username/password 无意义**：SQLite 无鉴权，两项可不配置（内部补占位值）。文件访问权限由操作系统控制。
 * **并发写场景**：读取只读连接不持写锁，但若其他进程正在写入且数据库处于回滚日志模式，读取可能被短暂阻塞；WAL 模式下读写互不阻塞（WAL 需由写入方预先设置）。
 

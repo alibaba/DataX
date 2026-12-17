@@ -137,7 +137,7 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 * authDb: MongoDB认证数据库【选填】
 * collectionName： MonogoDB的集合名。【必填】
 * authDb: MongoDB 用户的鉴权数据库，默认为 dbName。【选填】
-* sslMode: 是否启用 TLS 以及证书校验方式，不填则保持原有的明文连接。【选填】
+* sslMode: 是否启用 TLS 以及证书校验方式，不填则使用明文连接。【选填】
 	* `two-way`：双向校验，需要同时提供 trustStore（校验服务端）与 keyStore（服务端校验客户端）。
 	* `client-authentication`：服务端校验客户端证书，客户端直接信任服务端，只需 keyStore。
 	* `no-authentication`：双向都不校验证书，只保证链路加密，仅建议在受信内网中使用。
@@ -152,14 +152,14 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
   - `document`：嵌套文档整体作为一个字符串列读入，形态是扩展 JSON（例如 `{ "name" : "张", "age" : 25 }`），**是合法 JSON**，可以被 `mongodbwriter` 的 `json` 类型直接写回。
   - `document.array`：内嵌文档数组。与 `array` **行为完全相同**（两者都在 `KeyConstant.isArrayType` 里判定为数组），区别只在于语义：标记这列装的是子文档数组。
     - 元素全是标量时，按 `splitter` 拼成字符串（与本选项无关，与 `array` 一致）。
-    - 元素含文档时，忽略 `splitter`，整列按扩展 JSON 数组下发（例如 `[ { "city" : "SH" }, { "city" : "BJ" } ]`），不会再出现 `Document{{...}}` 这种非 JSON 调试字符串。此时可以不配 `splitter`。
+    - 元素含文档时，忽略 `splitter`，整列按扩展 JSON 数组下发（例如 `[ { "city" : "SH" }, { "city" : "BJ" } ]`），输出为合法 JSON。此时可以不配 `splitter`。
   - 若下游只需要某个叶子字段，用点号路径（如 `meta.city`）配 `document` 单独取一列，比取整个 `document` 再拆 JSON 更省事。
 * splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。列值为子文档数组（元素含文档）时不使用该参数。【`array` / `document.array` 且元素为标量时必填；其它类型忽略】
 * query: MongoDB的额外查询条件。【选填】
 
 ##### uri 与 option：配置 readPreferenceTags 等连接参数
 
-旧配置只解析 address/userName/userPassword/authDb，`readPreference=secondaryPreferred&readPreferenceTags=...`
+address/userName/userPassword/authDb 只用于拼接基本连接信息，`readPreference=secondaryPreferred&readPreferenceTags=...`
 这类连接参数可以通过 `option` 配置（或直接写在 `uri` 里）：
 
 	    {
@@ -185,11 +185,11 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
 
 规则：
 
-* 优先级：显式 `uri` > 旧字段拼接；两种情况下 `option` 都会合并进查询参数，并覆盖同名参数（键忽略大小写，与驱动解析一致）。
-* 旧字段拼接时 userName/userPassword 会做 URL 编码，含特殊字符的密码可直接使用；authDb 作为默认鉴权库（authSource），可被 option 里的 `authSource` 覆盖。
+* 优先级：显式 `uri` > address/userName/userPassword/authDb 拼接；两种情况下 `option` 都会合并进查询参数，并覆盖同名参数（键忽略大小写，与驱动解析一致）。
+* 按字段拼接时 userName/userPassword 会做 URL 编码，含特殊字符的密码可直接使用；authDb 作为默认鉴权库（authSource），可被 option 里的 `authSource` 覆盖。
 * 多组 readPreferenceTags 用数组：`"readPreferenceTags": ["dc:ny,rack:1", "dc:la"]`。
 * `readPreferenceTags` 需与支持标签的 `readPreference`（`secondary`/`secondaryPreferred`/`nearest`）同时配置；只配 tags 不配 readPreference 时标签不生效。
-* 未配置 uri/option 时行为与旧版完全一致；uri/option 不能与 sslMode 同时配置（会报参数错误），TLS 连接请继续使用 sslMode 相关参数。
+* uri/option 不能与 sslMode 同时配置（会报参数错误）；TLS 连接用 sslMode 相关参数配置。
 * 参数取值非法（如 `readPreference=primary` 同时带标签）会在任务启动阶段报参数错误，而不是静默忽略。
 
 #### 5 类型转换

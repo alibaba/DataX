@@ -182,7 +182,7 @@ mvn dependency:copy-dependencies -DincludeArtifactIds=hadoop-aws,aws-java-sdk-bu
 
 写入时还有以下校验：
 
-- `tinyint` / `smallint` / `int`：越界**报错**（不再静默截断）；
+- `tinyint` / `smallint` / `int`：越界**报错**；
 - `varchar(n)` / `char(n)`：超长**报错**；
 - `decimal(p,s)`：超出精度**报错**（不会变 NULL）；
 - 列数与表结构不一致：报错；

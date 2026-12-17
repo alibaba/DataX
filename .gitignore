@@ -131,6 +131,10 @@ venv.bak/
 .mypy_cache/
 .metadata
 bin/
+# 例外：DataX 的启动脚本目录必须入库（datax.sh / datax.bat / datax.py）。
+# 上面那条 bin/ 来自 Python 模板，会把 core/src/main/bin/ 一并忽略掉；
+# 目录被排除时里面的文件无法单独反忽略，所以这里先把目录本身放回来。
+!core/src/main/bin/
 tmp/
 *.tmp
 *.bak

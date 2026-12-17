@@ -18,6 +18,8 @@
                 <exclude>*.pyc</exclude>
             </excludes>
             <directoryMode>775</directoryMode>
+            <!-- bin 下的启动脚本必须可执行：显式声明 755，不依赖 assembly 默认值 -->
+            <fileMode>755</fileMode>
             <outputDirectory>/bin</outputDirectory>
         </fileSet>
         <!-- for scripts -->

@@ -574,7 +574,7 @@ m	1546272125	a1	c1	g2	i3021	z4	1.0
 考虑到下游 Writer 如果写入速度不及 TSDB Reader 的查询数据，可能会存在积压的情况，因此需要适当地调整 JVM 参数。以"从 阿里云 TSDB 数据库同步抽取数据到本地的作业"为例，启动命令如下：
 
 ```bash
- python datax/bin/datax.py tsdb2stream.json -j "-Xms4096m -Xmx4096m"
+ datax/bin/datax.sh tsdb2stream.json -j "-Xms4096m -Xmx4096m"
 ```
 
 

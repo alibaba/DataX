@@ -235,7 +235,7 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 
 	* 默认值：plugin.json 中的 `defaultDriverVersion`（当前为 `9.0.1`，即 V9 系列最新） <br />
 
-	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。建议写完整版本号（如 `8.6.1`、`9.0.1`），DriverLoader 按文件名包含匹配选用。驱动类为 `com.kingbase8.Driver`，URL 前缀 `jdbc:kingbase8://`。旧版本发布包内置的 `kingbase8-8.2.0.jar`（V8R2 时代驱动，随 libs 固定加载）已移除；如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
+	> 驱动版本选择优先级：`driverVersion` > `defaultDriverVersion`。建议写完整版本号（如 `8.6.1`、`9.0.1`），DriverLoader 按文件名包含匹配选用。驱动类为 `com.kingbase8.Driver`，URL 前缀 `jdbc:kingbase8://`。发布包不内置 `kingbase8-8.2.0.jar`；如需使用发布包未携带的驱动版本，可自行将驱动 jar 放入插件 `ext_libs/` 目录，文件名需包含版本号且以 `.candidate` 结尾（不以 `.jar` 结尾，避免被框架插件初始化时全量加载）。
 
 
 ### 3.3 类型转换
@@ -257,4 +257,4 @@ KingbaseesReader插件实现了从KingbaseES读取数据。在底层实现上，
 请注意:
 
 * `除上述罗列字段类型外，其他类型均不支持; money,inet,bit需用户使用a_inet::varchar类似的语法转换`。
-* KingbaseES 建库时固定兼容模式（oracle / pg），同一 DDL 在两种模式下类型行为不同：oracle 模式的 `DATE` 含时分秒，按 timestamp 读取（渲染为 `2024-01-15 00:00:00`）；pg 模式的 `DATE` 为纯日期（渲染为 `2024-01-15`）。两种兼容模式均已纳入集成测试回归（V8R6 / V9 × oracle / pg）。
+* KingbaseES 建库时固定兼容模式（oracle / pg），同一 DDL 在两种模式下类型行为不同：oracle 模式的 `DATE` 含时分秒，按 timestamp 读取（渲染为 `2024-01-15 00:00:00`）；pg 模式的 `DATE` 为纯日期（渲染为 `2024-01-15`）。oracle / pg 两种兼容模式均支持（在 V8R6 / V9 上验证）。

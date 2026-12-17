@@ -43,7 +43,7 @@
 
 框架为插件提供物理上的执行能力（线程）。
 
-`datax.py` 的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
+启动脚本（`bin/datax.sh` / `bin\datax.bat` / `bin/datax.py`）的 `-m` 参数可以写 `standalone` / `local` / `distribute`，但**开源版实际只按单进程
 （standalone）跑**：`JobContainer` 里把执行模式固定成 `STANDALONE`，调度器也只有
 `StandAloneScheduler` / `ProcessInnerScheduler` 两个实现，没有 local / distribute 的执行器。
 
@@ -172,7 +172,9 @@ public class SomeReader extends Reader {
 ```
 ${DATAX_HOME}
 |-- bin       
-|   `-- datax.py
+|   |-- datax.sh        （Linux/macOS 启动入口，bash）
+|   |-- datax.bat       （Windows 启动入口）
+|   `-- datax.py        （Python 启动入口，需本机 Python 2/3）
 |-- conf
 |   |-- core.json
 |   `-- logback.xml

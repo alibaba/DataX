@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""构建轻量版 release（datax-lite.tar.gz）。
+"""构建轻量版 release（默认 datax-lite.tar.gz，release 上传时文件名带版本号）。
 
 背景：全量包 ~850 MB，其中 95% 以上是 Maven 三方 jar（去重后 ~718 MB），
 自研 jar 只有 ~2.6 MB。多数用户只用极个别插件，没必要下载全量包。
@@ -9,13 +9,13 @@
   * 自研 jar（*-0.0.1-SNAPSHOT.jar，含各插件 jar、plugin-*-util 与 lib/ 引擎三件套）
   * git 内置驱动（*/src/main/libs/ 下的 system scope jar，Maven 仓库拉不到）
   * bin/conf/job/script、plugin.json、plugin_job_template.json
-  * bin/.mvn/（wrapper 三件套整体收敛：mvnw、mvnw.cmd 与 wrapper/maven-wrapper.properties；
+  * bin/.mvn/（wrapper 三件套：mvnw、mvnw.cmd 与 wrapper/maven-wrapper.properties；
     lite 副本的查找路径改写为 $scriptDir/wrapper/，已钉 aliyun 分发地址 + sha256）
   * license.txt / NOTICE
   * lib/deps-pom.xml 与每个插件的 deps-pom.xml（构建期生成，见下）
 
-Maven 三方依赖（含引擎 lib/ 的三方 jar）不随包发。运行时 bin/datax.py
-在启动 JVM 前先按 lib/deps-pom.xml 补齐引擎依赖（首次运行需联网），
+Maven 三方依赖（含引擎 lib/ 的三方 jar）不随包发。启动脚本在起 JVM 前先按
+lib/deps-pom.xml 补齐引擎依赖（首次运行需联网），
 再按【插件粒度】调 mvnw 拉取该插件的 libs/ 与 ext_libs/（多版本驱动候选）。
 
 包内 jar 布局与全量包一致：所有随包 jar（自研 + 内置驱动）单份实体存
@@ -38,16 +38,18 @@ deps-pom.xml 的关键设计：
      与全量包 libs 逐文件名一致。lib/ 的三方 jar 同样按此生成 lib/deps-pom.xml。
   4. 多版本驱动候选（*.candidate）同样以全量包实际 ext_libs 为准反查 GAV
      （模块 pom 里用了 ${mysql.driver.version} 等占位符，直接搬运会解析失败），
-     仍按插件粒度一次性拉取，DriverLoader 运行时选用逻辑不变。
+     按插件粒度一次性拉取；DriverLoader 运行时按 driverVersion 从候选里选用。
   5. git 内置驱动不进下载清单：Maven 仓库没有这些坐标，运行时解析必然失败；
      它们随包单份携带（jars/ 池 + 硬链接），插件 libs/ 解压即就位，
-     rdbmsreader 等 Class.forName 驱动类的行为与全量包完全一致。
+     rdbmsreader 等模块 Class.forName 直接就能加载到驱动类，不需要联网。
 
 用法（在完整构建之后，无需额外 dependency:list）：
     mvn -B -DskipTests package assembly:assembly
-    python3 scripts/build-lite.py [--version 3.0.3]
+    python3 scripts/build-lite.py [--version 3.0.3] [--tarball-name datax-lite-v3.0.3-20261215.tar.gz]
 
-产物：target/datax-lite.tar.gz（+ .sha256），包根为 datax/，与全量包一致。
+产物：target/<tarball-name>（默认 datax-lite.tar.gz），包根为 datax/，与全量包一致。
+release 上传时由 workflow 传入带版本号的文件名（datax-lite-v<版本>-<YYYYMMDD>.tar.gz），
+解压出来的目录是 datax/。不产出 .sha256：GitHub Release 的 asset 自带 digest。
 """
 
 import argparse
@@ -89,7 +91,7 @@ def build_repo_index():
     """本地 Maven 仓库 filename -> (g, a, v, classifier) 索引。
 
     构建期所有三方 jar 都已解析进本地仓库，按文件名可唯一反查坐标
-    （实测 3413 个三方 jar 全部唯一命中，零歧义）。
+    命中不唯一时直接失败，不做猜测。
     """
     idx = collections.defaultdict(list)
     for dp, _, fns in os.walk(M2_REPO):
@@ -170,7 +172,7 @@ def plugin_candidates(plugin_dir, idx):
     以实际装配出的文件为准反查 GAV（同 libs 的 BOM 思路）：模块 pom 里
     候选版本用了 ${mysql.driver.version} 等属性占位符，直接搬运会解析失败；
     从产物反查则免解析属性，且 destFileName 与全量包逐文件名一致。
-    DriverLoader 运行时按 driverVersion 选用这些候选的逻辑不变。
+    DriverLoader 运行时按 driverVersion 从这些候选里选用。
     """
     items = []
     ext = os.path.join(plugin_dir, 'ext_libs')
@@ -248,8 +250,8 @@ def generate_deps_pom(target_dir, artifact_name, bom, candidates, version, repos
     pom = '''<?xml version="1.0" encoding="UTF-8"?>
 <!-- 构建期由 scripts/build-lite.py 生成，请勿手改。
      轻量版 release 运行时依赖清单：以全量包实际产物为准反查 GAV，
-     版本与文件名与全量包完全一致。只含三方坐标，自研 jar 随包发。
-     拉取命令（bin/datax.py 自动调用）：
+     GAV 与文件名按全量包实际产物钉死。只含三方坐标，自研 jar 随包发。
+     拉取命令（启动脚本自动调用）：
        mvnw -B -f <本目录>/deps-pom.xml generate-resources -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -293,7 +295,7 @@ def engine_bom(vendored, idx):
     """全量包 lib/ 里的三方 jar -> artifactItems（引擎运行时下载清单）。
 
     lib/ 的自研三件套（datax-common/core/transformer）随包发：
-    datax.py --version 与版权横幅离线也要能工作（读 datax-core jar）。
+    --version 与版权横幅离线也要能工作（读 datax-core jar）。
     """
     items = []
     libdir = os.path.join(FULL_TREE, 'lib')
@@ -312,7 +314,7 @@ def keep_jar(relpath, filename, vendored):
 
     lib/ 只留自研三件套，三方 jar 走 lib/deps-pom.xml 运行时下载
     （实测缺 lib 三方时 Engine.<clinit> 即 NoClassDefFoundError，
-    所以 datax.py 在启动 JVM 前必须先补齐 lib，见 ensureDeps）。
+    所以启动脚本在起 JVM 前必须先补齐 lib）。
     """
     if filename.endswith(OWN_JAR_SUFFIX):
         return True
@@ -376,8 +378,8 @@ def assemble_lite(vendored):
     # maven-wrapper.properties（sh 的 $scriptDir=dirname $0，cmd 的 %~dp0），
     # 故把脚本也放进 bin/.mvn/ 并改写查找路径为 $scriptDir/wrapper/（仅 lite
     # 副本，替换前校验命中次数，上游 wrapper 升级改了写法则直接失败）；
-    # -f 显式指定 deps-pom，不依赖 cwd 推断项目。包根/bin 根不再有零散 wrapper 文件。
-    # 源码仓根目录的 mvnw/.mvn 仍供构建使用，不受影响。
+    # -f 显式指定 deps-pom，不依赖 cwd 推断项目。wrapper 文件只放在 bin/.mvn/ 下。
+    # 源码仓根目录的 mvnw/.mvn 供构建使用，这里只改写 lite 副本。
     wrapper_dir = os.path.join(LITE_TREE, 'bin', '.mvn')
     shutil.copytree(os.path.join(REPO_ROOT, '.mvn'), wrapper_dir)
     for fn, old, hits in (('mvnw', '$scriptDir/.mvn/wrapper/', 2),
@@ -394,21 +396,25 @@ def assemble_lite(vendored):
     return kept, dropped, linked
 
 
-def make_tarball():
-    tar_path = os.path.join(REPO_ROOT, 'target', 'datax-lite.tar.gz')
+def make_tarball(tarball_name):
+    """打包轻量树。文件名可带版本号，但归档根始终是 datax/。"""
+    if os.path.basename(tarball_name) != tarball_name or not tarball_name.endswith('.tar.gz'):
+        raise SystemExit('--tarball-name 应为纯文件名且以 .tar.gz 结尾：%s' % tarball_name)
+    tar_path = os.path.join(REPO_ROOT, 'target', tarball_name)
     if os.path.exists(tar_path):
         os.remove(tar_path)
     with tarfile.open(tar_path, 'w:gz') as tf:
         tf.add(LITE_TREE, arcname='datax')
-    digest = hashlib.sha256(open(tar_path, 'rb').read()).hexdigest()
-    with open(tar_path + '.sha256', 'w') as f:
-        f.write('%s  datax-lite.tar.gz\n' % digest)
-    return tar_path, digest
+    # 不写 .sha256：GitHub Release 页面每个 asset 自带 sha256 digest，可直接复制。
+    return tar_path
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--version', default=None, help='对外版本号（默认读根 pom <datax.version>）')
+    ap.add_argument('--tarball-name', default='datax-lite.tar.gz',
+                    help='产物文件名（放在 target/ 下），release 传带版本号的名字，'
+                         '如 datax-lite-v3.0.7-20261215.tar.gz；包内根目录始终是 datax/')
     args = ap.parse_args()
 
     if not os.path.isdir(FULL_TREE):
@@ -428,7 +434,7 @@ def main():
     # 再把 deps-pom.xml 生成进轻量树——全量树保持原样，不被污染。
     kept, dropped, linked = assemble_lite(vendored)
 
-    # 引擎 lib/ 三方依赖：启动 JVM 前由 datax.py 拉取（首次运行需联网）
+    # 引擎 lib/ 三方依赖：起 JVM 前由启动脚本拉取（首次运行需联网）
     lib_bom = engine_bom(vendored, idx)
     if lib_bom:
         generate_deps_pom(os.path.join(LITE_TREE, 'lib'), 'datax-engine',
@@ -452,10 +458,10 @@ def main():
         manifests += 1
         total_items += len(bom) + len(candidates)
 
-    tar_path, digest = make_tarball()
+    tar_path = make_tarball(args.tarball_name)
     size = os.path.getsize(tar_path)
     print('轻量包：%s' % tar_path)
-    print('  大小：%.1f MB（sha256 %s）' % (size / 1e6, digest[:16]))
+    print('  大小：%.1f MB' % (size / 1e6))
     print('  随包文件：%d（含 %d 个插件 deps-pom + lib deps-pom），运行时下载 jar：%d（去重前）'
           % (kept + manifests + 1, manifests, dropped))
     print('  包内硬链接：%d 份重复 jar 收敛为单份实体' % linked)

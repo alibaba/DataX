@@ -102,6 +102,29 @@ class DataXLauncherIntegrationTest {
         }
     }
 
+    @Test
+    @DisplayName("datax.sh 与 datax.py 同行为：-p 的 SQL 单引号与空格原样送到数据库")
+    void shellLauncherKeepsSingleQuotesToo() throws Exception {
+        assumeTrue(!System.getProperty("os.name", "").toLowerCase().contains("win"),
+                "bash 入口用例，Windows 由 datax.bat 的冒烟覆盖");
+
+        Path home = Files.createTempDirectory("datax-launcher-sh-it");
+        try {
+            assembleDataXHome(home);
+            Path jobFile = writeJobJson(home);
+
+            String sql = "select 'asd' as p from " + TABLE;
+            LauncherResult result = runLauncher(home, jobFile, "-Dsql=" + sql, "datax.sh");
+
+            assertEquals(0, result.exitCode,
+                    "datax.sh 应能跑完带单引号的 SQL，实际输出:\n" + result.output);
+            assertTrue(result.output.contains(sql),
+                    "datax.sh 送到数据库的 SQL 应当保留单引号，实际输出:\n" + result.output);
+        } finally {
+            deleteRecursively(home);
+        }
+    }
+
     /**
      * 拼一个最小可用的 DataX 运行目录：bin/conf/lib/plugin 齐全，够 Engine 启动。
      */
@@ -109,6 +132,9 @@ class DataXLauncherIntegrationTest {
         Path bin = Files.createDirectories(home.resolve("bin"));
         Files.copy(Paths.get("src/main/bin/datax.py"), bin.resolve("datax.py"),
                 StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(Paths.get("src/main/bin/datax.sh"), bin.resolve("datax.sh"),
+                StandardCopyOption.REPLACE_EXISTING);
+        bin.resolve("datax.sh").toFile().setExecutable(true);
 
         Path conf = Files.createDirectories(home.resolve("conf"));
         Files.copy(Paths.get("src/main/conf/core.json"), conf.resolve("core.json"),
@@ -128,7 +154,13 @@ class DataXLauncherIntegrationTest {
                 if ("test-classes".equals(source.getFileName().toString())) {
                     continue;
                 }
-                createJar(source, lib.resolve(moduleName(source) + "-classes.jar"));
+                // core 的 classes 要打成发行包里的名字：bin/datax.sh 按
+                // lib/datax-core-*.jar 找引导 classpath，叫 core-classes.jar 它找不到。
+                String module = moduleName(source);
+                String jarName = "core".equals(module)
+                        ? "datax-core-0.0.1-SNAPSHOT.jar"
+                        : module + "-classes.jar";
+                createJar(source, lib.resolve(jarName));
             } else if (entry.endsWith(".jar")) {
                 Files.copy(source, lib.resolve(source.getFileName().toString()),
                         StandardCopyOption.REPLACE_EXISTING);
@@ -251,9 +283,19 @@ class DataXLauncherIntegrationTest {
 
     private static LauncherResult runLauncher(Path home, Path jobFile, String params)
             throws Exception {
+        return runLauncher(home, jobFile, params, "datax.py");
+    }
+
+    private static LauncherResult runLauncher(Path home, Path jobFile, String params,
+                                              String launcher) throws Exception {
         List<String> command = new ArrayList<>();
-        command.add(pythonCommand());
-        command.add(home.resolve("bin").resolve("datax.py").toString());
+        if (launcher.endsWith(".py")) {
+            command.add(pythonCommand());
+            command.add(home.resolve("bin").resolve(launcher).toString());
+        } else {
+            command.add("bash");
+            command.add(home.resolve("bin").resolve(launcher).toString());
+        }
         command.add(jobFile.toString());
         if (params != null) {
             command.add("-p");
