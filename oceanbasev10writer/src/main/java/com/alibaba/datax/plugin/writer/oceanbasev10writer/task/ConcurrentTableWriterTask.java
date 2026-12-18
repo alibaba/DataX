@@ -113,7 +113,18 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
                     connectInfo.databaseName, table));
         }
 
-        if (config.getBool(Config.USE_PART_CALCULATOR, Config.DEFAULT_USE_PART_CALCULATOR)) {
+        boolean usePartCalculator = config.getBool(Config.USE_PART_CALCULATOR, Config.DEFAULT_USE_PART_CALCULATOR);
+        if (connectInfo.needResolveTenantName() && (directPath || usePartCalculator)) {
+            try (Connection conn = DBUtil.getConnection(DataBaseType.OceanBase,
+                    connectInfo.jdbcUrl, connectInfo.getFullUserName(), connectInfo.password)) {
+                connectInfo.resolveTenantName(conn, isOracleCompatibleMode);
+            } catch (SQLException e) {
+                throw DataXException.asDataXException(DBUtilErrorCode.CONN_DB_ERROR,
+                        "Cannot resolve the tenant for the database connection.", e);
+            }
+        }
+
+        if (usePartCalculator) {
             this.obPartCalculator = createPartitionCalculator(connectInfo, ObServerMode.from(config.getString(Config.OB_COMPATIBLE_MODE), config.getString(Config.OB_VERSION)));
         } else {
             LOG.info("Disable partition calculation feature.");
