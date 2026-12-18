@@ -111,13 +111,13 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
         }
 
         boolean usePartCalculator = config.getBool(Config.USE_PART_CALCULATOR, Config.DEFAULT_USE_PART_CALCULATOR);
-        if (connectInfo.isServiceNameConnection() && (directPath || usePartCalculator)) {
+        if (connectInfo.needResolveTenantName() && (directPath || usePartCalculator)) {
             try (Connection conn = DBUtil.getConnection(DataBaseType.OceanBase,
                     connectInfo.jdbcUrl, connectInfo.getFullUserName(), connectInfo.password)) {
                 connectInfo.resolveTenantName(conn, isOracleCompatibleMode);
             } catch (SQLException e) {
                 throw DataXException.asDataXException(DBUtilErrorCode.CONN_DB_ERROR,
-                        "Cannot resolve the tenant for the service name connection.", e);
+                        "Cannot resolve the tenant for the database connection.", e);
             }
         }
 

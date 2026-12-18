@@ -10,6 +10,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.alibaba.datax.common.util.Configuration;
+import org.apache.commons.lang3.StringUtils;
 
 public class ServerConnectInfo {
 
@@ -29,6 +30,7 @@ public class ServerConnectInfo {
     public int rpcPort;
     public Configuration config;
 
+    private final String fullUserName;
     private String serviceName;
 
     public ServerConnectInfo(final String jdbcUrl, final String username, final String password, Configuration config) {
@@ -37,6 +39,7 @@ public class ServerConnectInfo {
         this.config = config;
         parseJdbcUrl(jdbcUrl);
         parseFullUserName(username);
+        this.fullUserName = buildFullUserName();
     }
 
     private void parseJdbcUrl(final String jdbcUrl) {
@@ -80,7 +83,7 @@ public class ServerConnectInfo {
                 this.userName = names[2];
             }
         } else if (tenantIndex < 0) {
-            // 适用于short jdbcUrl，且username中不含租户名（主要是公有云场景，此场景下不计算分区）
+            // 适用于short jdbcUrl，且username中不含租户名（主要是公有云场景）
             this.userName = fullUserName;
             this.clusterName = EMPTY;
             this.tenantName = EMPTY;
@@ -98,6 +101,10 @@ public class ServerConnectInfo {
     }
 
     public String getFullUserName() {
+        return this.fullUserName;
+    }
+
+    private String buildFullUserName() {
         if (isServiceNameConnection()) {
             return userName + SERVICE_PREFIX + serviceName;
         }
@@ -120,12 +127,16 @@ public class ServerConnectInfo {
         return serviceName != null;
     }
 
+    public boolean needResolveTenantName() {
+        return isServiceNameConnection() || StringUtils.isBlank(this.tenantName);
+    }
+
     /**
      * 通过当前连接获取实际租户名，供分区计算和旁路导入使用。
-     * 后续 JDBC 连接仍使用服务名。
+     * 后续 JDBC 连接沿用原登录用户名。
      */
     public void resolveTenantName(final Connection conn, final boolean isOracleCompatibleMode) throws SQLException {
-        if (!isServiceNameConnection()) {
+        if (!needResolveTenantName()) {
             return;
         }
         String sql;
@@ -136,11 +147,11 @@ public class ServerConnectInfo {
         }
         try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
             if (!rs.next()) {
-                throw new SQLException("No tenant returned for the service name connection");
+                throw new SQLException("No tenant returned for the database connection");
             }
             String tenantName = rs.getString(1);
             if (tenantName == null || tenantName.trim().isEmpty() || rs.next()) {
-                throw new SQLException("Expected exactly one tenant for the service name connection");
+                throw new SQLException("Expected exactly one tenant for the database connection");
             }
             this.tenantName = tenantName;
         }
