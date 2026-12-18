@@ -89,8 +89,9 @@ public class Configuration {
 	 */
 	public static Configuration from(File file) {
 		try {
-			return Configuration.from(IOUtils
-					.toString(new FileInputStream(file)));
+			try (FileInputStream fis = new FileInputStream(file)) {
+				return Configuration.from(IOUtils.toString(fis));
+			}
 		} catch (FileNotFoundException e) {
 			throw DataXException.asDataXException(CommonErrorCode.CONFIG_ERROR,
 					String.format("配置信息错误，您提供的配置文件[%s]不存在. 请检查您的配置文件.", file.getAbsolutePath()));
@@ -1119,3 +1120,4 @@ public class Configuration {
 		return secretKeyPathSet;
 	}
 }
+
