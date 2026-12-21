@@ -66,6 +66,10 @@ public final class RdbmsRangeSplitWrap {
             return result;
         } else {
             for (int i = 0, len = rangeResult.length - 2; i < len; i++) {
+                // Repeated sample points make [x, x) empty. The final range includes its upper bound.
+                if (rangeResult[i].equals(rangeResult[i + 1])) {
+                    continue;
+                }
                 result.add(String.format(" (%s%s%s <= %s AND %s < %s%s%s) ", quote, quoteConstantValue(rangeResult[i], dataBaseType),
                         quote, columnName, columnName, quote, quoteConstantValue(rangeResult[i + 1], dataBaseType), quote));
             }
