@@ -1,5 +1,6 @@
 package com.alibaba.datax.plugin.writer.sqlserverwriter;
 
+import com.alibaba.datax.common.element.Column;
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.spi.Writer;
@@ -11,6 +12,10 @@ import com.alibaba.datax.plugin.rdbms.writer.Key;
 import com.alibaba.datax.common.util.DriverLoader;
 import org.apache.commons.lang3.StringUtils;
 
+import java.math.BigDecimal;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -138,6 +143,27 @@ public class SqlServerWriter extends Writer {
         SqlServerWriterTask(Configuration writerSliceConfig) {
             super(DATABASE_TYPE);
             this.writerSliceConfig = writerSliceConfig;
+        }
+
+        @Override
+        protected PreparedStatement fillPreparedStatementColumnType(PreparedStatement ps, int columnIndex,
+                int columnSqltype, String typeName, Column column) throws SQLException {
+            if (columnSqltype == Types.DECIMAL || columnSqltype == Types.NUMERIC) {
+                String value = column.asString();
+                if (value != null && (value.indexOf('E') >= 0 || value.indexOf('e') >= 0)) {
+                    try {
+                        BigDecimal number = new BigDecimal(value.trim());
+                        // SQL Server 的最大小数位数和精度均为 38，避免异常指数展开成超长字符串。
+                        if (number.scale() >= -38 && number.scale() <= 38) {
+                            ps.setString(columnIndex + 1, number.toPlainString());
+                            return ps;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // 非数字仍交给数据库处理，沿用原有脏数据收集逻辑。
+                    }
+                }
+            }
+            return super.fillPreparedStatementColumnType(ps, columnIndex, columnSqltype, typeName, column);
         }
 
         @Override
