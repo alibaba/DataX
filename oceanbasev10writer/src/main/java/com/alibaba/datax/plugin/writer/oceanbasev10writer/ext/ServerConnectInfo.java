@@ -39,7 +39,7 @@ public class ServerConnectInfo {
         this.config = config;
         parseJdbcUrl(jdbcUrl);
         parseFullUserName(username);
-        this.fullUserName = buildFullUserName();
+        this.fullUserName = isServiceNameConnection() ? username : buildFullUserName();
     }
 
     private void parseJdbcUrl(final String jdbcUrl) {
@@ -61,7 +61,8 @@ public class ServerConnectInfo {
     protected void parseFullUserName(final String fullUserName) {
         int tenantIndex = fullUserName.indexOf("@");
         int clusterIndex = fullUserName.indexOf("#");
-        if (tenantIndex >= 0 && fullUserName.startsWith(SERVICE_PREFIX, tenantIndex)) {
+        if (tenantIndex >= 0
+                && fullUserName.regionMatches(true, tenantIndex, SERVICE_PREFIX, 0, SERVICE_PREFIX.length())) {
             this.serviceName = fullUserName.substring(tenantIndex + SERVICE_PREFIX.length());
             if (tenantIndex == 0 || serviceName.isEmpty() || clusterIndex >= 0) {
                 throw new IllegalArgumentException(
@@ -105,9 +106,6 @@ public class ServerConnectInfo {
     }
 
     private String buildFullUserName() {
-        if (isServiceNameConnection()) {
-            return userName + SERVICE_PREFIX + serviceName;
-        }
         StringBuilder builder = new StringBuilder();
         builder.append(userName);
         if (!EMPTY.equals(tenantName)) {
