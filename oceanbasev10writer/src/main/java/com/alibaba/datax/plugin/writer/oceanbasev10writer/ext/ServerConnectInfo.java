@@ -54,7 +54,7 @@ public class ServerConnectInfo {
             this.databaseName = dbName;
             this.publicCloud = host.endsWith("aliyuncs.com");
         } else {
-            throw new RuntimeException("Invalid JDBC URL format");
+            throw new RuntimeException("Invalid argument:" + jdbcUrl);
         }
     }
 
@@ -76,7 +76,7 @@ public class ServerConnectInfo {
         if (fullUserName.contains(":") && tenantIndex < 0) {
             String[] names = fullUserName.split(":");
             if (names.length != 3) {
-                throw new RuntimeException("Invalid username format; expected cluster:tenant:user");
+                throw new RuntimeException("invalid argument: " + fullUserName);
             } else {
                 this.clusterName = names[0];
                 this.tenantName = names[1];
