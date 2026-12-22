@@ -1,10 +1,15 @@
 package com.alibaba.datax.plugin.writer.sqlserverwriter;
 
+import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.element.DoubleColumn;
+import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.util.Configuration;
 import org.apache.commons.lang3.tuple.Triple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Types;
 import java.util.Arrays;
 import java.util.List;
@@ -12,6 +17,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 /**
  * SqlServerWriter Task 侧单元测试：不依赖数据库连接。
@@ -31,6 +38,10 @@ public class SqlServerWriterTaskTest {
 
         void setMeta(Triple<List<String>, List<Integer>, List<String>> meta) {
             this.resultSetMetaData = meta;
+        }
+
+        void bind(PreparedStatement ps, int index, int type, Column column) throws SQLException {
+            fillPreparedStatementColumnType(ps, index, type, null, column);
         }
 
         String buildSql() {
@@ -60,6 +71,36 @@ public class SqlServerWriterTaskTest {
                 Arrays.asList(Types.BIGINT, Types.VARCHAR, Types.DECIMAL),
                 Arrays.asList("bigint", "varchar", "decimal")));
         return task;
+    }
+
+    @Test
+    public void bindsDecimalExponentsAsPlainText() throws Exception {
+        TestableTask task = task(sliceConfig(null));
+        PreparedStatement ps = mock(PreparedStatement.class);
+        task.bind(ps, 0, Types.NUMERIC, new DoubleColumn("1.303677E7"));
+        task.bind(ps, 1, Types.DECIMAL, new DoubleColumn("0E-8"));
+        task.bind(ps, 2, Types.DECIMAL, new StringColumn("-1.23e-5"));
+
+        verify(ps).setString(1, "13036770");
+        verify(ps).setString(2, "0.00000000");
+        verify(ps).setString(3, "-0.0000123");
+    }
+
+    @Test
+    public void keepsTextAndEmptyValueHandling() throws Exception {
+        TestableTask task = task(sliceConfig(null));
+        PreparedStatement ps = mock(PreparedStatement.class);
+        task.bind(ps, 0, Types.VARCHAR, new StringColumn("1E7"));
+        task.bind(ps, 1, Types.DECIMAL, new StringColumn(""));
+        task.bind(ps, 2, Types.NUMERIC, new StringColumn("error"));
+        task.bind(ps, 3, Types.DECIMAL, new StringColumn("1E1000000"));
+        task.bind(ps, 4, Types.DECIMAL, new DoubleColumn());
+
+        verify(ps).setString(1, "1E7");
+        verify(ps).setString(2, null);
+        verify(ps).setString(3, "error");
+        verify(ps).setString(4, "1E1000000");
+        verify(ps).setString(5, null);
     }
 
     // ---------- insert 旧路径：行为保持不变 ----------
