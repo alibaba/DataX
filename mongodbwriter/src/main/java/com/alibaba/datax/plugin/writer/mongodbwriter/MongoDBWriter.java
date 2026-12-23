@@ -158,6 +158,7 @@ public class MongoDBWriter extends Writer{
 
             List<BasicDBObject> dataList = new ArrayList<BasicDBObject>();
 
+            records:
             for(Record record : writerBuffer) {
 
                 BasicDBObject data = new BasicDBObject();
@@ -270,6 +271,16 @@ public class MongoDBWriter extends Writer{
                         if (Column.Type.DOUBLE.name().equalsIgnoreCase(type)) {
                             data.put(columnMeta.getJSONObject(i).getString(KeyConstant.COLUMN_NAME),
                                     record.getColumn(i).asDouble());
+                        } else if (Column.Type.LONG.name().equalsIgnoreCase(type)) {
+                            // NUMERIC/DECIMAL values arrive as DoubleColumn with the original decimal text.
+                            long value;
+                            try {
+                                value = record.getColumn(i).asBigDecimal().longValueExact();
+                            } catch (ArithmeticException | DataXException e) {
+                                super.getTaskPluginCollector().collectDirtyRecord(record, e);
+                                continue records;
+                            }
+                            data.put(columnMeta.getJSONObject(i).getString(KeyConstant.COLUMN_NAME), value);
                         } else {
                             super.getTaskPluginCollector().collectDirtyRecord(record, "record's [" + i + "] column's type should be: " + type);
                         }
@@ -297,6 +308,9 @@ public class MongoDBWriter extends Writer{
                     }
                 }
                 dataList.add(data);
+            }
+            if (dataList.isEmpty()) {
+                return;
             }
             /**
              * 如果存在重复的值覆盖

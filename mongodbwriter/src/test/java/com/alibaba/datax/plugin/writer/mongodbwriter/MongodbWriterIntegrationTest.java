@@ -9,6 +9,7 @@ import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
+import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
 import com.mongodb.MongoClient;
 import com.mongodb.client.MongoCollection;
@@ -141,6 +142,43 @@ public class MongodbWriterIntegrationTest {
     }
 
     @Test
+    @DisplayName("NUMERIC 写入 long 时保留精确值，跳过非整数和溢出记录")
+    public void testExactDecimalToLong() {
+        String collectionName = "it_mongo_writer_decimal";
+        String columns = "[{\"name\":\"id\",\"type\":\"Long\"}]";
+        TestCollectors.Counting collector = TestCollectors.counting();
+        write(collectionName, columns, null, null, Arrays.asList(
+                record(new Object[]{new DoubleColumn("9007199254740993")}),
+                record(new Object[]{new DoubleColumn("1.5")}),
+                record(new Object[]{new DoubleColumn("NaN")}),
+                record(new Object[]{new DoubleColumn("9223372036854775808")}),
+                record(new Object[]{new DoubleColumn("-9223372036854775808.00")}),
+                record(new Object[]{new DoubleColumn("9223372036854775807")})), collector);
+
+        assertEquals(3, collector.getDirtyCount());
+        MongoCollection<Document> collection = database.getCollection(collectionName);
+        assertEquals(3L, collection.count());
+        for (long id : new long[]{9007199254740993L, Long.MIN_VALUE, Long.MAX_VALUE}) {
+            Document doc = collection.find(new Document("id", id)).first();
+            assertNotNull(doc);
+            assertEquals(Long.valueOf(id), doc.get("id"));
+        }
+    }
+
+    @Test
+    @DisplayName("整批 long 转换失败时不写入缺少替换键的文档")
+    public void testInvalidDecimalReplaceKey() {
+        String collectionName = "it_mongo_writer_invalid_key";
+        TestCollectors.Counting collector = TestCollectors.counting();
+        write(collectionName, "[{\"name\":\"id\",\"type\":\"long\"}]",
+                "{\"isReplace\":\"true\",\"replaceKey\":\"id\"}", null,
+                Arrays.asList(record(new Object[]{new DoubleColumn("-9223372036854775809")})), collector);
+
+        assertEquals(1, collector.getDirtyCount());
+        assertEquals(0L, database.getCollection(collectionName).count());
+    }
+
+    @Test
     @DisplayName("覆盖写入：writeMode.isReplace=true 时按 replaceKey upsert，不产生重复文档")
     public void testWriteWithReplaceMode() {
         String columns = "[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"score\",\"type\":\"double\"}]";
@@ -198,6 +236,11 @@ public class MongodbWriterIntegrationTest {
      */
     private static void write(String collectionName, String columnsJson, String writeMode,
                               String preSql, List<Record> records) {
+        write(collectionName, columnsJson, writeMode, preSql, records, TestCollectors.noDirty());
+    }
+
+    private static void write(String collectionName, String columnsJson, String writeMode,
+                              String preSql, List<Record> records, TaskPluginCollector collector) {
         Configuration jobConf = Configuration.from(
                 buildJobJson(collectionName, columnsJson, writeMode, preSql));
 
@@ -211,8 +254,7 @@ public class MongodbWriterIntegrationTest {
 
         MongoDBWriter.Task task = new MongoDBWriter.Task();
         task.setPluginJobConf(slices.get(0));
-        // 严格收集器：任何一条记录被判为脏数据都直接失败，避免"写入失败但测试通过"
-        task.setTaskPluginCollector(TestCollectors.noDirty());
+        task.setTaskPluginCollector(collector);
         task.init();
         task.prepare();
         task.startWrite(TestRecords.receiver(records));
