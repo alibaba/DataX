@@ -7,6 +7,7 @@ import com.alibaba.datax.plugin.reader.mongodbreader.MongoDBReaderErrorCode;
 import com.google.common.base.Strings;
 import com.mongodb.MongoClient;
 import com.mongodb.MongoCommandException;
+import com.mongodb.client.AggregateIterable;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoDatabase;
 import com.mongodb.client.model.Aggregates;
@@ -52,7 +53,9 @@ public class CollectionSplitUtil {
         boolean isObjectId = isPrimaryIdObjectId(mongoClient, dbName, collName);
         String query = originalSliceConfig.getString(KeyConstant.MONGO_QUERY);
 
-        List<Range> rangeList = doSplitCollection(adviceNumber, mongoClient, dbName, collName, isObjectId, query);
+        Boolean allowDiskUse = originalSliceConfig.getBool(KeyConstant.MONGO_ALLOW_DISK_USE);
+        List<Range> rangeList = doSplitCollection(adviceNumber, mongoClient, dbName, collName,
+                isObjectId, query, allowDiskUse);
         for(Range range : rangeList) {
             Configuration conf = originalSliceConfig.clone();
             conf.set(KeyConstant.LOWER_BOUND, range.lowerBound);
@@ -81,7 +84,7 @@ public class CollectionSplitUtil {
     // split the collection into multiple chunks, each chunk specifies a range
     private static List<Range> doSplitCollection(int adviceNumber, MongoClient mongoClient,
                                                  String dbName, String collName, boolean isObjectId,
-                                                 String query) {
+                                                 String query, Boolean allowDiskUse) {
 
         MongoDatabase database = mongoClient.getDatabase(dbName);
         List<Range> rangeList = new ArrayList<Range>();
@@ -166,7 +169,7 @@ public class CollectionSplitUtil {
             // splitVector 不可用（无权限或服务端未实现）时，用 $sample 随机抽样得到切分点。
             // 不能沿用 skip 分页：驱动 FindIterable#skip 只接受 int，文档数超过
             // Integer.MAX_VALUE 时无法表达偏移量，且深分页本身代价极高。
-            sampleSplitPoints(database, collName, adviceNumber, query, isObjectId, splitPoints);
+            sampleSplitPoints(database, collName, adviceNumber, query, allowDiskUse, isObjectId, splitPoints);
         }
 
         Object lastObjectId = "min";
@@ -215,7 +218,8 @@ public class CollectionSplitUtil {
      * 采样失败（例如集合数据量不足以采样）时退化为单 task。</p>
      */
     private static void sampleSplitPoints(MongoDatabase database, String collName, int adviceNumber,
-                                          String query, boolean isObjectId, List<Object> splitPoints) {
+                                          String query, Boolean allowDiskUse, boolean isObjectId,
+                                          List<Object> splitPoints) {
         MongoCollection<Document> col = database.getCollection(collName);
         int sampleCnt = adviceNumber * OVER_SAMPLING_MULTIPLE;
         try {
@@ -227,8 +231,12 @@ public class CollectionSplitUtil {
             pipeline.add(Aggregates.sample(sampleCnt));
             pipeline.add(Aggregates.project(new Document(KeyConstant.MONGO_PRIMARY_ID, 1)));
 
+            AggregateIterable<Document> samples = col.aggregate(pipeline);
+            if (allowDiskUse != null) {
+                samples.allowDiskUse(allowDiskUse);
+            }
             List<Object> sampleValues = new ArrayList<Object>();
-            for (Document doc : col.aggregate(pipeline)) {
+            for (Document doc : samples) {
                 Object value = doc.get(KeyConstant.MONGO_PRIMARY_ID);
                 if (value != null) {
                     sampleValues.add(value);

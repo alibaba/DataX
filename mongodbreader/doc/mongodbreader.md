@@ -156,6 +156,7 @@ MongoDBReader通过Datax框架从MongoDB并行的读取数据，通过主控的J
   - 若下游只需要某个叶子字段，用点号路径（如 `meta.city`）配 `document` 单独取一列，比取整个 `document` 再拆 JSON 更省事。
 * splitter：因为MongoDB支持数组类型，但是Datax框架本身不支持数组类型，所以mongoDB读出来的数组类型要通过这个分隔符合并成字符串。列值为子文档数组（元素含文档）时不使用该参数。【`array` / `document.array` 且元素为标量时必填；其它类型忽略】
 * query: MongoDB的额外查询条件。【选填】
+* allowDiskUse：`splitVector` 不可用时，控制分片采样聚合（`$sample`）能否使用服务端临时磁盘空间。大集合带 `query` 采样触发排序内存限制（错误码 292）时，可在 reader 的 `parameter` 中配置 `"allowDiskUse": true`。设为 `false` 显式禁止，不设置则沿用服务端默认行为。不影响实际读取数据的 `find` 查询。【选填】
 
 ##### uri 与 option：配置 readPreferenceTags 等连接参数
 

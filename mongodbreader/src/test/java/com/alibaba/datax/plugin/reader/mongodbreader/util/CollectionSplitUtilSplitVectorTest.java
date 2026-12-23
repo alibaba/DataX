@@ -85,10 +85,11 @@ public class CollectionSplitUtilSplitVectorTest {
         stubCommands(3000, 100, invocation -> {
             throw commandError(59, "no such cmd: splitVector");
         });
-        stubSample(numberSamples());
+        AggregateIterable<Document> aggregate = stubSample(numberSamples());
 
         List<Configuration> slices = CollectionSplitUtil.doSplit(jobConf(), ADVICE_NUMBER, mongoClient);
 
+        verify(aggregate, never()).allowDiskUse(any());
         assertEquals(ADVICE_NUMBER, slices.size());
         assertBounds(slices.get(0), "min", 100);
         assertBounds(slices.get(1), 100, 200);
@@ -202,6 +203,26 @@ public class CollectionSplitUtilSplitVectorTest {
 
         assertSame(boom, e);
         verify(collection, never()).aggregate(anyList());
+    }
+
+    @Test
+    @DisplayName("降级采样时将显式配置的 allowDiskUse 传给聚合查询")
+    public void testSampleDiskUse() {
+        stubCommands(3000, 100, invocation -> {
+            throw commandError(13, "not authorized");
+        });
+        for (boolean enabled : new boolean[]{true, false}) {
+            Configuration conf = jobConf();
+            conf.set("query", "{\"age\":{\"$gt\":10}}");
+            conf.set("allowDiskUse", enabled);
+            AggregateIterable<Document> aggregate = stubSample(numberSamples());
+
+            List<Configuration> slices = CollectionSplitUtil.doSplit(conf, ADVICE_NUMBER, mongoClient);
+
+            verify(aggregate).allowDiskUse(enabled);
+            assertEquals(ADVICE_NUMBER, slices.size());
+            assertBounds(slices.get(1), 100, 200);
+        }
     }
 
     @Test
@@ -320,7 +341,7 @@ public class CollectionSplitUtilSplitVectorTest {
 
     /** 模拟 $sample 聚合：返回给定文档序列。 */
     @SuppressWarnings("unchecked")
-    private void stubSample(List<Document> samples) {
+    private AggregateIterable<Document> stubSample(List<Document> samples) {
         AggregateIterable<Document> aggregate = mock(AggregateIterable.class);
         MongoCursor<Document> cursor = mock(MongoCursor.class);
         final int[] position = {0};
@@ -328,6 +349,7 @@ public class CollectionSplitUtilSplitVectorTest {
         when(cursor.next()).thenAnswer(invocation -> samples.get(position[0]++));
         when(aggregate.iterator()).thenReturn(cursor);
         when(collection.aggregate(anyList())).thenReturn(aggregate);
+        return aggregate;
     }
 
     /** 统计 runCommand 中某命令出现的次数。 */
