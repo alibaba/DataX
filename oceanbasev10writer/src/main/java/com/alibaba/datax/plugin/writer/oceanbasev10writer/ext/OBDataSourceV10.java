@@ -145,7 +145,7 @@ public class OBDataSourceV10 {
 			List<String> initSqls = new ArrayList<String>();
 			if (taskConfig != null) {
 				List<String> sessionConfig = taskConfig.getList(Key.SESSION, new ArrayList(), String.class);
-				if (sessionConfig != null || sessionConfig.size() > 0) {
+				if (sessionConfig != null && sessionConfig.size() > 0) {
 					initSqls.addAll(sessionConfig);
 				}
 			}
