@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import javax.xml.crypto.Data;
 import java.util.List;
 import java.util.StringJoiner;
+import java.util.Locale;
 
 public final class DatabendWriterUtil {
     private static final Logger LOG = LoggerFactory.getLogger(DatabendWriterUtil.class);
@@ -30,7 +31,7 @@ public final class DatabendWriterUtil {
 
         String writeMode = originalConfig.getString(Key.WRITE_MODE, "INSERT");
         LOG.info("write mode is {}", writeMode);
-        if (writeMode.toLowerCase().contains("replace")) {
+        if (writeMode.toLowerCase(Locale.ROOT).contains("replace")) {
             if (onConflictColumns == null || onConflictColumns.size() == 0) {
                 throw DataXException
                         .asDataXException(

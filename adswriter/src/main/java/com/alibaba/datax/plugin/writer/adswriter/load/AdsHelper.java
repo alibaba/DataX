@@ -23,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.Callable;
+import java.util.Locale;
 
 public class AdsHelper {
     private static final Logger LOG = LoggerFactory
@@ -121,7 +122,7 @@ public class AdsHelper {
             connection = DriverManager.getConnection(url, connectionProps);
             statement = connection.createStatement();
             // ads 表名、schema名不区分大小写, 提高用户易用性, 注意列顺序性
-            String columnMetaSql = String.format("select ordinal_position,column_name,data_type,type_name,column_comment from information_schema.columns where table_schema = `'%s'` and table_name = `'%s'` order by ordinal_position", schema.toLowerCase(), table.toLowerCase());
+            String columnMetaSql = String.format("select ordinal_position,column_name,data_type,type_name,column_comment from information_schema.columns where table_schema = `'%s'` and table_name = `'%s'` order by ordinal_position", schema.toLowerCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
             LOG.info(String.format("检查列信息sql语句:%s", columnMetaSql));
             rs = statement.executeQuery(columnMetaSql);
 
@@ -133,7 +134,7 @@ public class AdsHelper {
                 columnInfo.setName(rs.getString(2));
                 //columnInfo.setDataType(ColumnDataType.getDataType(rs.getInt(3))); //for ads version < 0.7
                 //columnInfo.setDataType(ColumnDataType.getTypeByName(rs.getString(3).toUpperCase())); //for ads version 0.8
-                columnInfo.setDataType(ColumnDataType.getTypeByName(rs.getString(4).toUpperCase())); //for ads version 0.8 & 0.7
+                columnInfo.setDataType(ColumnDataType.getTypeByName(rs.getString(4).toUpperCase(Locale.ROOT))); //for ads version 0.8 & 0.7
                 columnInfo.setComment(rs.getString(5));
                 columnInfoList.add(columnInfo);
             }
@@ -145,7 +146,7 @@ public class AdsHelper {
             tableInfo.setTableName(table);
             DBUtil.closeDBResources(rs, statement, null);
             
-            String tableMetaSql = String.format("select update_type, partition_type, partition_column, partition_count, primary_key_columns from information_schema.tables where table_schema = `'%s'` and table_name = `'%s'`", schema.toLowerCase(), table.toLowerCase());
+            String tableMetaSql = String.format("select update_type, partition_type, partition_column, partition_count, primary_key_columns from information_schema.tables where table_schema = `'%s'` and table_name = `'%s'`", schema.toLowerCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
             LOG.info(String.format("检查表信息sql语句:%s", tableMetaSql));
             statement = connection.createStatement();
             rs = statement.executeQuery(tableMetaSql);

@@ -1,5 +1,7 @@
 package com.alibaba.datax.plugin.writer.elasticsearchwriter;
 
+import java.util.Locale;
+
 /**
  * Created by xiongfeng.bxf on 17/3/1.
  */
@@ -39,7 +41,7 @@ public enum ElasticSearchFieldType {
             return null;
         }
         for (ElasticSearchFieldType f : ElasticSearchFieldType.values()) {
-            if (f.name().compareTo(type.toUpperCase()) == 0) {
+            if (f.name().compareTo(type.toUpperCase(Locale.ROOT)) == 0) {
                 return f;
             }
         }

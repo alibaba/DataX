@@ -38,6 +38,7 @@ import org.slf4j.LoggerFactory;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Created by jingxing on 14-8-24.
@@ -336,11 +337,11 @@ public class JobContainer extends AbstractContainer {
         }
         PluginType handlerPluginType;
         try {
-            handlerPluginType = PluginType.valueOf(handlerPluginTypeStr.toUpperCase());
+            handlerPluginType = PluginType.valueOf(handlerPluginTypeStr.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw DataXException.asDataXException(
                     FrameworkErrorCode.CONFIG_ERROR,
-                    String.format("Job preHandler's pluginType(%s) set error, reason(%s)", handlerPluginTypeStr.toUpperCase(), e.getMessage()));
+                    String.format("Job preHandler's pluginType(%s) set error, reason(%s)", handlerPluginTypeStr.toUpperCase(Locale.ROOT), e.getMessage()));
         }
 
         String handlerPluginName = this.configuration.getString(
@@ -372,11 +373,11 @@ public class JobContainer extends AbstractContainer {
         }
         PluginType handlerPluginType;
         try {
-            handlerPluginType = PluginType.valueOf(handlerPluginTypeStr.toUpperCase());
+            handlerPluginType = PluginType.valueOf(handlerPluginTypeStr.toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             throw DataXException.asDataXException(
                     FrameworkErrorCode.CONFIG_ERROR,
-                    String.format("Job postHandler's pluginType(%s) set error, reason(%s)", handlerPluginTypeStr.toUpperCase(), e.getMessage()));
+                    String.format("Job postHandler's pluginType(%s) set error, reason(%s)", handlerPluginTypeStr.toUpperCase(Locale.ROOT), e.getMessage()));
         }
 
         String handlerPluginName = this.configuration.getString(

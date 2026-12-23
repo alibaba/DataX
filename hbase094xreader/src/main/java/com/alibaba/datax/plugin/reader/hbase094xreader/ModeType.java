@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.reader.hbase094xreader;
 import com.alibaba.datax.common.exception.DataXException;
 
 import java.util.Arrays;
+import java.util.Locale;
 
 public enum ModeType {
     Normal("normal"),
@@ -12,7 +13,7 @@ public enum ModeType {
     private String mode;
 
     ModeType(String mode) {
-        this.mode = mode.toLowerCase();
+        this.mode = mode.toLowerCase(Locale.ROOT);
     }
 
     public static ModeType getByTypeName(String modeName) {

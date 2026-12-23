@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.Locale;
 
 public final class ConfigParser {
     private static final Logger LOG = LoggerFactory.getLogger(ConfigParser.class);
@@ -98,7 +99,7 @@ public final class ConfigParser {
     private static String getJobContent(String jobResource) {
         String jobContent;
 
-        boolean isJobResourceFromHttp = jobResource.trim().toLowerCase().startsWith("http");
+        boolean isJobResourceFromHttp = jobResource.trim().toLowerCase(Locale.ROOT).startsWith("http");
 
 
         if (isJobResourceFromHttp) {
