@@ -185,6 +185,14 @@ MysqlReader插件实现了从Mysql读取数据。在底层实现上，MysqlReade
 
 	* 默认值：空 <br />
 
+* **splitPkRangeFilterNulls**
+
+	* 描述：同时设置 `splitPk` 和 `where` 时，默认在查询分片边界的 `MIN/MAX` 语句中追加 `AND splitPk IS NOT NULL`。MySQL 的 `MIN/MAX` 会忽略空值，如果该条件影响索引选择，可设置为 `false`。预检查和实际分片使用相同设置，读取空值记录的分片不受影响。
+
+	* 必选：否 <br />
+
+	* 默认值：true <br />
+
 * **splitFactor**
 
 	* 描述：切分放大倍数。单表期望切分份数 = ceil(channel数/表总数) × splitFactor，设为1不放大。仅table模式、配置splitPk、单connection单表时生效，实际份数可能更少；多connection各单表时倍数累乘，分库分表建议设1。

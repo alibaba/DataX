@@ -138,7 +138,8 @@ public final class ReaderSplitUtil {
                 for (String table : tables) {
                     querys.add(SingleTableSplitUtil.buildQuerySql(column,table,where));
                     if (splitPK != null && !splitPK.isEmpty()){
-                        splitPkQuerys.add(SingleTableSplitUtil.genPKSql(splitPK.trim(),table,where));
+                        splitPkQuerys.add(SingleTableSplitUtil.genPKSql(splitPK.trim(), table, where,
+                                originalSliceConfig.getBool(Key.SPLIT_PK_RANGE_FILTER_NULLS, true)));
                     }
                 }
                 if (!splitPkQuerys.isEmpty()){
