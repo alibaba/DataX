@@ -469,7 +469,7 @@ public final class OdpsUtil {
             }, DataXCaseEnvUtil.getRetryTimes(retryTimes), DataXCaseEnvUtil.getRetryInterval(sleepTimeInMilliSecond), DataXCaseEnvUtil.getRetryExponential(true));
         } catch (Exception e) {
             String errMessage = String.format("Retry %s times to exectue sql :[%s] failed! Exception: %s",
-                retryTimes, e.getMessage());
+                retryTimes, sql, e.getMessage());
             throw DataXException.asDataXException(OdpsReaderErrorCode.RUN_SQL_ODPS_EXCEPTION, errMessage, e);
         }
     }
