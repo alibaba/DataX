@@ -267,7 +267,7 @@ public class SecretUtil {
 
     public static synchronized Properties getSecurityProperties() {
         if (properties == null) {
-            InputStream secretStream = null;
+            InputStream secretStream;
             try {
                 secretStream = new FileInputStream(
                         CoreConstant.DATAX_SECRET_PATH);
@@ -278,9 +278,8 @@ public class SecretUtil {
             }
 
             properties = new Properties();
-            try {
-                properties.load(secretStream);
-                secretStream.close();
+            try (InputStream in = secretStream) {
+                properties.load(in);
             } catch (IOException e) {
                 throw DataXException.asDataXException(
                         FrameworkErrorCode.SECRET_ERROR, "读取加解密配置文件出错", e);
