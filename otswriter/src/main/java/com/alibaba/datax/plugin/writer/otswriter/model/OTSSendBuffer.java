@@ -67,14 +67,24 @@ public class OTSSendBuffer {
     
     public void close() throws OTSCriticalException {
         LOG.debug("close begin");
+        OTSCriticalException flushException = null;
         try {
             flush();
+        } catch (OTSCriticalException e) {
+            flushException = e;
+            throw e;
         } finally {
             try {
                 manager.close();
             } catch (Exception e) {
                 LOG.error("OTSBatchWriteRowTaskManager close fail : {}", e.getMessage(), e);
-                throw new OTSCriticalException(e);
+                if (flushException != null) {
+                    // Keep the original flush failure as the primary exception so its
+                    // root cause is not masked by a failure while closing the manager.
+                    flushException.addSuppressed(e);
+                } else {
+                    throw new OTSCriticalException(e);
+                }
             }
         }
         LOG.debug("close end");
