@@ -81,7 +81,7 @@ public class NormalTask extends HbaseAbstractTask {
         } catch (Exception e) {
             // 注意，这里catch的异常，期望是byte数组转换失败的情况。而实际上，string的byte数组，转成整数类型是不容易报错的。但是转成double类型容易报错。
             record.setColumn(0, new StringColumn(Bytes.toStringBinary(result.getRow())));
-            throw e;
+            throw new DirtyRecordException(e);
         }
         return true;
     }

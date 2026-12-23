@@ -75,11 +75,13 @@ public class Hbase11xReader extends Reader {
             while (true) {
                 try {
                     fetchOK = this.hbaseTaskProxy.fetchLine(record);
-                } catch (Exception e) {
-                    LOG.info("Exception", e);
-                    super.getTaskPluginCollector().collectDirtyRecord(record, e);
+                } catch (HbaseAbstractTask.DirtyRecordException e) {
+                    LOG.info("Exception", e.getCause());
+                    super.getTaskPluginCollector().collectDirtyRecord(record, e.getCause());
                     record = recordSender.createRecord();
                     continue;
+                } catch (Exception e) {
+                    throw DataXException.asDataXException(Hbase11xReaderErrorCode.READ_ERROR, e);
                 }
                 if (fetchOK) {
                     recordSender.sendToWriter(record);

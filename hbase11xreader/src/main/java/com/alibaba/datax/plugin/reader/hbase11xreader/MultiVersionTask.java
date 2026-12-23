@@ -60,7 +60,7 @@ public abstract class MultiVersionTask extends HbaseAbstractTask {
             convertCellToLine(cell, record);
 
         } catch (Exception e) {
-            throw e;
+            throw new DirtyRecordException(e);
         } finally {
             this.currentReadPosition++;
         }
