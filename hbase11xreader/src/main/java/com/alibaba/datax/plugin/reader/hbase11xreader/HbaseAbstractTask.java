@@ -43,6 +43,13 @@ public abstract class HbaseAbstractTask {
 
     public abstract boolean fetchLine(Record record) throws Exception;
 
+    // Only a failed conversion of an already consumed row or cell can be skipped.
+    static class DirtyRecordException extends Exception {
+        DirtyRecordException(Exception cause) {
+            super(cause);
+        }
+    }
+
     //不同模式设置不同,如多版本模式需要设置版本
     public abstract void initScan(Scan scan);
 
@@ -79,7 +86,7 @@ public abstract class HbaseAbstractTask {
             }
             resultScanner = this.htable.getScanner(scan);
             result = resultScanner.next();
-            if (lastResult != null && Bytes.equals(lastResult.getRow(), result.getRow())) {
+            if (lastResult != null && result != null && Bytes.equals(lastResult.getRow(), result.getRow())) {
                 result = resultScanner.next();
             }
         }
