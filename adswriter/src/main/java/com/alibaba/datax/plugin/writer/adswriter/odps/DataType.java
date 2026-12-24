@@ -1,5 +1,7 @@
 package com.alibaba.datax.plugin.writer.adswriter.odps;
 
+import java.util.Locale;
+
 /**
  * ODPS 数据类型.
  * <p>
@@ -58,7 +60,7 @@ public class DataType {
      * @throws IllegalArgumentException
      */
     public static byte convertToDataType(String type) throws IllegalArgumentException {
-        type = type.toLowerCase().trim();
+        type = type.toLowerCase(Locale.ROOT).trim();
         if ("string".equals(type)) {
             return STRING;
         } else if ("bigint".equals(type) || "int".equals(type) || "tinyint".equals(type) || "long".equals(type)) {

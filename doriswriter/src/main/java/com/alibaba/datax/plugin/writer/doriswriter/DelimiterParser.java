@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.writer.doriswriter;
 import com.google.common.base.Strings;
 
 import java.io.StringWriter;
+import java.util.Locale;
 
 public class DelimiterParser {
 
@@ -12,7 +13,7 @@ public class DelimiterParser {
         if ( Strings.isNullOrEmpty(sp)) {
             return dSp;
         }
-        if (!sp.toUpperCase().startsWith("\\X")) {
+        if (!sp.toUpperCase(Locale.ROOT).startsWith("\\X")) {
             return sp;
         }
         String hexStr = sp.substring(2);
@@ -23,7 +24,7 @@ public class DelimiterParser {
         if (hexStr.length() % 2 != 0) {
             throw new RuntimeException("Failed to parse delimiter: `Hex str length error`");
         }
-        for (char hexChar : hexStr.toUpperCase().toCharArray()) {
+        for (char hexChar : hexStr.toUpperCase(Locale.ROOT).toCharArray()) {
             if (HEX_STRING.indexOf(hexChar) == -1) {
                 throw new RuntimeException("Failed to parse delimiter: `Hex str format error`");
             }
@@ -37,7 +38,7 @@ public class DelimiterParser {
     }
 
     private static byte[] hexStrToBytes(String hexStr) {
-        String upperHexStr = hexStr.toUpperCase();
+        String upperHexStr = hexStr.toUpperCase(Locale.ROOT);
         int length = upperHexStr.length() / 2;
         char[] hexChars = upperHexStr.toCharArray();
         byte[] bytes = new byte[length];

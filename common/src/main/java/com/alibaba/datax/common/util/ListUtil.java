@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * 提供针对 DataX中使用的 List 较为常见的一些封装。 比如：checkIfValueDuplicate 可以用于检查用户配置的 writer
@@ -132,7 +133,7 @@ public final class ListUtil {
         }
         List<String> result = new ArrayList<String>(aList.size());
         for (String oneValue : aList) {
-            result.add(null != oneValue ? oneValue.toLowerCase() : null);
+            result.add(null != oneValue ? oneValue.toLowerCase(Locale.ROOT) : null);
         }
 
         return result;
