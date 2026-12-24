@@ -28,8 +28,8 @@ public class DoubleColumn extends Column {
 	 * */
 	public DoubleColumn(final Double data) {
 		this(data == null ? (String) null
-				: data.isNaN() || data.isInfinite() ? String.valueOf(data)
-				: new BigDecimal(String.valueOf(data)).toPlainString());
+				: (data.isNaN() || data.isInfinite() ? String.valueOf(data)
+						: new BigDecimal(String.valueOf(data)).toPlainString()));
 	}
 
 	/**
@@ -38,8 +38,8 @@ public class DoubleColumn extends Column {
 	 * */
 	public DoubleColumn(final Float data) {
 		this(data == null ? (String) null
-				: data.isNaN() || data.isInfinite() ? String.valueOf(data)
-				: new BigDecimal(String.valueOf(data)).toPlainString());
+				: (data.isNaN() || data.isInfinite() ? String.valueOf(data)
+						: new BigDecimal(String.valueOf(data)).toPlainString()));
 	}
 
 	public DoubleColumn(final BigDecimal data) {
