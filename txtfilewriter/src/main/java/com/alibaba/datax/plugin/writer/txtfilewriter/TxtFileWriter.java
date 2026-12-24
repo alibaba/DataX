@@ -22,8 +22,12 @@ import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -59,13 +63,32 @@ public class TxtFileWriter extends Writer {
         }
 
         private void validateParameter() {
-            this.writerSliceConfig
+            String fileName = this.writerSliceConfig
                     .getNecessaryValue(
                             com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_NAME,
                             TxtFileWriterErrorCode.REQUIRED_VALUE);
 
             String path = this.writerSliceConfig.getNecessaryValue(Key.PATH,
                     TxtFileWriterErrorCode.REQUIRED_VALUE);
+
+            if (this.writerSliceConfig.getBool(Key.EXACT_FILE_NAME, false)) {
+                String writeMode = this.writerSliceConfig.getString(
+                        com.alibaba.datax.plugin.unstructuredstorage.writer.Key.WRITE_MODE);
+                if (!"nonConflict".equals(StringUtils.trim(writeMode))) {
+                    throw DataXException.asDataXException(TxtFileWriterErrorCode.ILLEGAL_VALUE,
+                            "exactFileName 仅支持 writeMode: nonConflict。");
+                }
+                if (StringUtils.isBlank(fileName) || ".".equals(fileName) || "..".equals(fileName)
+                        || StringUtils.containsAny(fileName, '/', '\\', ':')) {
+                    throw DataXException.asDataXException(TxtFileWriterErrorCode.ILLEGAL_VALUE,
+                            "exactFileName 需要单个文件名，不能包含路径。");
+                }
+                if (!new File(path).isDirectory()) {
+                    throw DataXException.asDataXException(TxtFileWriterErrorCode.ILLEGAL_VALUE,
+                            "exactFileName 需要已存在的输出目录: " + path);
+                }
+                return;
+            }
 
             try {
                 // warn: 这里用户需要配一个目录
@@ -102,6 +125,14 @@ public class TxtFileWriter extends Writer {
                     .getString(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_NAME);
             String writeMode = this.writerSliceConfig
                     .getString(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.WRITE_MODE);
+            if (this.writerSliceConfig.getBool(Key.EXACT_FILE_NAME, false)) {
+                File target = new File(path, fileName);
+                if (Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) {
+                    throw DataXException.asDataXException(TxtFileWriterErrorCode.ILLEGAL_VALUE,
+                            "目标文件已存在: " + target);
+                }
+                return;
+            }
             // truncate option handler
             if ("truncate".equals(writeMode)) {
                 LOG.info(String.format(
@@ -215,6 +246,13 @@ public class TxtFileWriter extends Writer {
         @Override
         public List<Configuration> split(int mandatoryNumber) {
             LOG.info("begin do split...");
+            if (this.writerSliceConfig.getBool(Key.EXACT_FILE_NAME, false)) {
+                if (mandatoryNumber != 1) {
+                    throw DataXException.asDataXException(TxtFileWriterErrorCode.ILLEGAL_VALUE,
+                            "exactFileName 只允许一个写入任务，实际任务数: " + mandatoryNumber);
+                }
+                return Collections.singletonList(this.writerSliceConfig.clone());
+            }
             List<Configuration> writerSplitConfigs = new ArrayList<Configuration>();
             String filePrefix = this.writerSliceConfig
                     .getString(com.alibaba.datax.plugin.unstructuredstorage.writer.Key.FILE_NAME);
@@ -361,8 +399,14 @@ public class TxtFileWriter extends Writer {
             OutputStream outputStream = null;
             try {
                 File newFile = new File(fileFullPath);
-                newFile.createNewFile();
-                outputStream = new FileOutputStream(newFile);
+                if (this.writerSliceConfig.getBool(Key.EXACT_FILE_NAME, false)) {
+                    // The target may have appeared after the job's preflight check.
+                    outputStream = Files.newOutputStream(newFile.toPath(),
+                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                } else {
+                    newFile.createNewFile();
+                    outputStream = new FileOutputStream(newFile);
+                }
                 UnstructuredStorageWriterUtil.writeToStream(lineReceiver,
                         outputStream, this.writerSliceConfig, this.fileName,
                         this.getTaskPluginCollector());
