@@ -2,6 +2,7 @@ package com.alibaba.datax.plugin.reader.hbase20xsqlreader;
 
 import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.common.util.RangeSplitUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.RdbmsRangeSplitWrap;
 import org.apache.commons.lang3.StringUtils;
@@ -192,10 +193,10 @@ public class HBase20SQLReaderHelper {
                 boolean isLongType = Constant.PK_TYPE_LONG.equals(configuration
                         .getString(Constant.PK_TYPE));
                 if (isStringType) {
-                    rangeList = RdbmsRangeSplitWrap.splitAndWrap(
+                    rangeList = splitStringRange(
                             String.valueOf(minMaxPK.getLeft()),
                             String.valueOf(minMaxPK.getRight()), adviceNumber,
-                            splitKey, "'", null);
+                            splitKey);
                 } else if (isLongType) {
                     rangeList = RdbmsRangeSplitWrap.splitAndWrap(
                             new BigInteger(minMaxPK.getLeft().toString()),
@@ -259,6 +260,15 @@ public class HBase20SQLReaderHelper {
                     table, where);
         }
         return querySql;
+    }
+
+    static List<String> splitStringRange(String left, String right, int slices, String column) {
+        String[] points = RangeSplitUtil.doAsciiStringSplit(left, right, slices);
+        // 中间切分点也可能包含反斜杠或单引号，切分后再按 Phoenix 字符串规则转义。
+        for (int i = 0; i < points.length; i++) {
+            points[i] = points[i].replace("\\", "\\\\").replace("'", "''");
+        }
+        return RdbmsRangeSplitWrap.wrapRange(points, column, "'", null);
     }
 
     private List<String> buildSplitRange() {
