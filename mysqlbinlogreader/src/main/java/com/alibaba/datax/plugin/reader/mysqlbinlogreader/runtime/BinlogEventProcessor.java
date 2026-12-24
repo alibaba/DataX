@@ -305,21 +305,17 @@ public final class BinlogEventProcessor {
                 @SuppressWarnings("unchecked")
                 Map.Entry<Serializable[], Serializable[]> pair = (Map.Entry<Serializable[], Serializable[]>) row;
                 if (config.isEmitUpdateBefore()) {
-                    currentTxn.addRow(new TxnBuffer.LogicalRow(tm.getDatabase(), tm.getTable(),
-                            Constant.OP_UPDATE_BEFORE, TxnBuffer.expand(pair.getKey(), includedBefore, columnCount),
-                            tableId, endPos));
+                    currentTxn.addRow(new TxnBuffer.LogicalRow(tm, schema, Constant.OP_UPDATE_BEFORE,
+                            TxnBuffer.expand(pair.getKey(), includedBefore, columnCount), endPos));
                 }
-                currentTxn.addRow(new TxnBuffer.LogicalRow(tm.getDatabase(), tm.getTable(),
-                        Constant.OP_UPDATE_AFTER, TxnBuffer.expand(pair.getValue(), included, columnCount),
-                        tableId, endPos));
+                currentTxn.addRow(new TxnBuffer.LogicalRow(tm, schema, Constant.OP_UPDATE_AFTER,
+                        TxnBuffer.expand(pair.getValue(), included, columnCount), endPos));
             } else if (EventType.isWrite(type)) {
-                currentTxn.addRow(new TxnBuffer.LogicalRow(tm.getDatabase(), tm.getTable(),
-                        Constant.OP_INSERT, TxnBuffer.expand((Serializable[]) row, included, columnCount),
-                        tableId, endPos));
+                currentTxn.addRow(new TxnBuffer.LogicalRow(tm, schema, Constant.OP_INSERT,
+                        TxnBuffer.expand((Serializable[]) row, included, columnCount), endPos));
             } else if (config.isEmitDelete()) {
-                currentTxn.addRow(new TxnBuffer.LogicalRow(tm.getDatabase(), tm.getTable(),
-                        Constant.OP_DELETE, TxnBuffer.expand((Serializable[]) row, included, columnCount),
-                        tableId, endPos));
+                currentTxn.addRow(new TxnBuffer.LogicalRow(tm, schema, Constant.OP_DELETE,
+                        TxnBuffer.expand((Serializable[]) row, included, columnCount), endPos));
             }
         }
     }

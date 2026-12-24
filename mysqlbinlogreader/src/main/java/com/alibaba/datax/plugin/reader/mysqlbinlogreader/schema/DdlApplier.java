@@ -19,6 +19,7 @@ import com.alibaba.druid.sql.ast.statement.SQLTruncateStatement;
 import com.alibaba.druid.sql.dialect.mysql.ast.statement.MySqlAlterTableChangeColumn;
 import com.alibaba.druid.sql.dialect.mysql.ast.statement.MySqlAlterTableModifyColumn;
 import com.alibaba.druid.sql.dialect.mysql.ast.statement.MySqlRenameTableStatement;
+import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,10 +124,10 @@ public final class DdlApplier {
             return; // 未选中表的 DDL 不影响输出（但若投影为 * 也不含它）
         }
         SchemaTracker.TableSchema schema = tracker.get(dbTable[0], dbTable[1]);
-        if (schema == null) {
-            return; // 尚未加载，首个 TABLE_MAP 时拉取
+        if (schema == null || schema.isStale()) {
+            return; // 等下一个 TABLE_MAP 拉取完整结构
         }
-        List<ColumnMeta> columns = schema.getColumns();
+        List<ColumnMeta> columns = new ArrayList<ColumnMeta>(schema.getColumns());
 
         for (SQLAlterTableItem item : alter.getItems()) {
             if (item instanceof SQLAlterTableAddColumn) {
@@ -192,6 +193,7 @@ public final class DdlApplier {
                 return;
             }
         }
+        tracker.put(dbTable[0], dbTable[1], new SchemaTracker.TableSchema(columns));
     }
 
     private static int positionOf(List<ColumnMeta> columns, SQLExpr afterColumn, boolean first) {

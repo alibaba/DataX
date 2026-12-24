@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.reader.mysqlbinlogreader.schema;
 import com.alibaba.datax.common.exception.DataXException;
 import java.nio.charset.Charset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,11 +26,11 @@ public final class SchemaTracker {
 
     /** 一张表的运行期结构。 */
     public static final class TableSchema {
-        private List<ColumnMeta> columns;
+        private final List<ColumnMeta> columns;
         private boolean stale;
 
         TableSchema(List<ColumnMeta> columns) {
-            this.columns = new ArrayList<ColumnMeta>(columns);
+            this.columns = Collections.unmodifiableList(new ArrayList<ColumnMeta>(columns));
         }
 
         public List<ColumnMeta> getColumns() { return columns; }
@@ -47,7 +48,7 @@ public final class SchemaTracker {
     }
 
     private final SchemaFetcher fetcher;
-    /** db.table（小写键）→ 结构。DDL 在读线程按事件序改，主线程消费同队列事务时可见（happens-before 由队列保证）。 */
+    /** db.table（小写键）→ 当前结构。读线程处理 DDL 后替换结构，已入队的行保留原列布局。 */
     private final Map<String, TableSchema> tables = new HashMap<String, TableSchema>();
     /** tableId → db.table。TABLE_MAP 每次刷新。 */
     private final Map<Long, String> tableIdMap = new HashMap<Long, String>();

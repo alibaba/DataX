@@ -41,6 +41,19 @@ public class SchemaAndDdlTest {
     }
 
     @Test
+    public void laterDdlPreservesEarlierColumnLayouts() {
+        SchemaTracker.TableSchema before = tracker.get("shop", "t1");
+        applier.apply("shop", "ALTER TABLE t1 ADD COLUMN age INT");
+        SchemaTracker.TableSchema afterAdd = tracker.get("shop", "t1");
+        applier.apply("shop", "ALTER TABLE t1 DROP COLUMN name");
+
+        assertEquals(1, afterAdd.indexOf("name"));
+        assertEquals(2, afterAdd.indexOf("age"));
+        assertEquals(-1, before.indexOf("age"));
+        assertEquals(-1, tracker.get("shop", "t1").indexOf("name"));
+    }
+
+    @Test
     public void addColumnAppends() {
         applier.apply("shop", "ALTER TABLE t1 ADD COLUMN age INT");
         assertEquals(3, cols().size());
