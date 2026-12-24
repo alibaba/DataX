@@ -54,6 +54,7 @@ public class KeyConstant {
      * mongodb 查询条件
      */
     public static final String MONGO_QUERY = "query";
+    public static final String MONGO_ALLOW_DISK_USE = "allowDiskUse";
     /**
      * mongodb 的列
      */
