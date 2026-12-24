@@ -152,6 +152,7 @@ MongoDBWriter通过Datax框架获取Reader生成的数据，然后将Datax支持
 * column：MongoDB的文档列名。【必填】
 * name：Column的名字。【必填】
 * type：Column的类型。【必填】。可选 `string`/`int`/`long`/`double`/`bool`/`bytes`/`date`/`array`/`objectid`/`json`。
+  - `long`：除 LongColumn 外，也接受能精确表示为有符号 64 位整数的 DoubleColumn（例如关系库的 `NUMERIC`、`DECIMAL`），按 BSON Int64 写入。含非零小数部分或超出范围的 DoubleColumn 会使整条记录作为脏数据跳过。
   - `json`：把该列的值按 JSON 解析后写入（要求源端给出的是**合法 JSON**）。`mongodbreader` 的 `document` / 含文档元素的 `document.array` 下发的都是扩展 JSON（`$oid` / `$date` 这类包袋会被还原成 ObjectId / Date），可以直接喂给 `json`。
   - `objectid`：按 ObjectId 写入
   - 其它类型按字符串写入，不会被解析成子文档
