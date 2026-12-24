@@ -105,11 +105,31 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 * **fileName**
 
- 	* 描述：TxtFileWriter写入的文件名，该文件名会添加随机的后缀作为每个线程写入实际文件名。随机后缀添加在扩展名之前，例如fileName配置为output.csv时，实际写出的文件名为output__随机后缀.csv；fileName未写扩展名时，按fileFormat自动补全扩展名（csv补.csv，text补.txt），例如fileName配置为output、fileFormat为csv时，实际写出的文件名为output__随机后缀.csv。fileName已有的扩展名始终原样保留，不被fileFormat覆盖。 <br />
+	* 描述：TxtFileWriter写入的文件名。默认情况下，该文件名会添加随机的后缀作为每个线程写入实际文件名。随机后缀添加在扩展名之前，例如fileName配置为output.csv时，实际写出的文件名为output__随机后缀.csv；fileName未写扩展名时，按fileFormat自动补全扩展名（csv补.csv，text补.txt），例如fileName配置为output、fileFormat为csv时，实际写出的文件名为output__随机后缀.csv。fileName已有的扩展名始终原样保留，不被fileFormat覆盖。 <br />
 
 	* 必选：是 <br />
 
 	* 默认值：无 <br />
+
+* **exactFileName**
+
+    * 可选，默认 `false`。设置为 `true` 后，TxtFileWriter 按 `fileName` 原样写入，不追加随机串或扩展名。
+    * 仅支持 `writeMode: nonConflict`；`path` 必须是已存在的目录，`fileName` 只能是该目录下的一个文件名。目标已存在或在写入前被占用都会报错，不覆盖，也不清理其他同前缀文件。
+    * 要求 Reader 实际切分出一个任务；即使设置了 `speed.channel: 1`，多个切片也不能写到同一个文件。此选项仅适用于本地 TxtFileWriter。
+
+    在包含 StreamReader 和 TxtFileWriter 的 DataX 安装目录下，可以在临时目录运行：
+
+    ```sh
+    out=$(mktemp -d)
+    cat > "$out/job.json" <<EOF
+    {"job":{"setting":{"speed":{"channel":1}},"content":[{
+      "reader":{"name":"streamreader","parameter":{"sliceRecordCount":1,"column":[{"type":"string","value":"example"}]}},
+      "writer":{"name":"txtfilewriter","parameter":{"path":"$out","fileName":"export","fileFormat":"csv","writeMode":"nonConflict","exactFileName":true}}
+    }]}}
+    EOF
+    bin/datax.sh "$out/job.json"
+    cat "$out/export"
+    ```
 
 * **writeMode**
 
@@ -117,7 +137,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 		* truncate，写入前清理目录下以fileName为前缀的所有文件，以及“fileName去扩展名__随机后缀.扩展名”形式的新命名文件（新旧两种命名均兼容）。
 		* append，写入前不做任何处理，DataX TxtFileWriter直接使用filename写入，并保证文件名不冲突。
-		* nonConflict，如果目录下有以fileName为前缀的文件，或“fileName去扩展名__随机后缀.扩展名”形式的新命名文件，直接报错。
+		* nonConflict，默认遇到以fileName为前缀的文件，或“fileName去扩展名__随机后缀.扩展名”形式的文件即报错。启用 exactFileName 后只检查完整的目标文件名，不将仅前缀相同的文件视为冲突。
 
 	* 必选：是 <br />
 
@@ -168,7 +188,7 @@ TxtFileWriter实现了从DataX协议转为本地TXT文件功能，本地文件�
 
 * **fileFormat**
 
-	* 描述：文件写出的格式，可选 `csv`、`text`、`sql`、`jsonl`。csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义；sql 写出 INSERT 语句文本（需配套 table/quoteChar/header）；jsonl 写出 JSON Lines，见 3.4 节。当fileName未写扩展名时，会按fileFormat自动补全扩展名（csv补.csv，text补.txt，sql补.sql，jsonl补.jsonl）。<br />
+	* 描述：文件写出的格式，可选 `csv`、`text`、`sql`、`jsonl`。csv是严格的csv格式，如果待写数据包括列分隔符，则会按照csv的转义语法转义，转义符号为双引号"；text格式是用列分隔符简单分割待写数据，对于待写数据包括列分隔符情况下不做转义；sql 写出 INSERT 语句文本（需配套 table/quoteChar/header）；jsonl 写出 JSON Lines，见 3.4 节。未启用exactFileName且fileName未写扩展名时，会按fileFormat自动补全扩展名（csv补.csv，text补.txt，sql补.sql，jsonl补.jsonl）。<br />
 
  	* 必选：否 <br />
 
