@@ -135,6 +135,25 @@ public class ColumnTest {
     }
 
     @Test
+    @DisplayName("DoubleColumn 的 NaN/Infinity/-Infinity 可以转回 Double")
+    public void testDoubleColumnSpecialValues() {
+        assertTrue(new DoubleColumn("NaN").asDouble().isNaN());
+        assertEquals(Double.POSITIVE_INFINITY, new DoubleColumn("Infinity").asDouble(), 0.0d);
+        assertEquals(Double.NEGATIVE_INFINITY, new DoubleColumn("-Infinity").asDouble(), 0.0d);
+        assertEquals(Double.POSITIVE_INFINITY, new DoubleColumn("infinity").asDouble(), 0.0d);
+
+        assertTrue(new DoubleColumn(Double.NaN).asDouble().isNaN());
+        assertEquals("Infinity", new DoubleColumn(Double.POSITIVE_INFINITY).asString());
+        assertEquals(Double.POSITIVE_INFINITY, new DoubleColumn(Double.POSITIVE_INFINITY).asDouble(), 0.0d);
+        assertEquals(Double.NEGATIVE_INFINITY, new DoubleColumn(Double.NEGATIVE_INFINITY).asDouble(), 0.0d);
+        assertTrue(new DoubleColumn(Float.NaN).asDouble().isNaN());
+        assertEquals(Double.POSITIVE_INFINITY, new DoubleColumn(Float.POSITIVE_INFINITY).asDouble(), 0.0d);
+
+        assertEquals(CommonErrorCode.CONVERT_NOT_SUPPORT,
+                assertThrows(DataXException.class, () -> new DoubleColumn("Infinity").asLong()).getErrorCode());
+    }
+
+    @Test
     @DisplayName("BoolColumn 转为 1/0，且不能转为日期或字节")
     public void testBoolColumn() {
         BoolColumn column = new BoolColumn("true");

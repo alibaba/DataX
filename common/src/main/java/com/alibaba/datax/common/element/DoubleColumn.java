@@ -28,6 +28,7 @@ public class DoubleColumn extends Column {
 	 * */
 	public DoubleColumn(final Double data) {
 		this(data == null ? (String) null
+				: data.isNaN() || data.isInfinite() ? String.valueOf(data)
 				: new BigDecimal(String.valueOf(data)).toPlainString());
 	}
 
@@ -37,6 +38,7 @@ public class DoubleColumn extends Column {
 	 * */
 	public DoubleColumn(final Float data) {
 		this(data == null ? (String) null
+				: data.isNaN() || data.isInfinite() ? String.valueOf(data)
 				: new BigDecimal(String.valueOf(data)).toPlainString());
 	}
 
@@ -80,10 +82,14 @@ public class DoubleColumn extends Column {
 
 		String string = (String) this.getRawData();
 
-		boolean isDoubleSpecific = string.equals("NaN")
-				|| string.equals("-Infinity") || string.equals("+Infinity");
-		if (isDoubleSpecific) {
-			return Double.valueOf(string);
+		if (string.equalsIgnoreCase("NaN")) {
+			return Double.NaN;
+		}
+		if (string.equalsIgnoreCase("Infinity") || string.equalsIgnoreCase("+Infinity")) {
+			return Double.POSITIVE_INFINITY;
+		}
+		if (string.equalsIgnoreCase("-Infinity")) {
+			return Double.NEGATIVE_INFINITY;
 		}
 
 		BigDecimal result = this.asBigDecimal();
