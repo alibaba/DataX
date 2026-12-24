@@ -185,7 +185,7 @@ MysqlReader插件实现了从Mysql读取数据。在底层实现上，MysqlReade
 
 	* 默认值：空 <br />
 
-* **splitPkRangeFilterNulls**
+* **splitPkAppendNotNull**
 
 	* 描述：同时设置 `splitPk` 和 `where` 时，默认在查询分片边界的 `MIN/MAX` 语句中追加 `AND splitPk IS NOT NULL`。MySQL 的 `MIN/MAX` 会忽略空值，如果该条件影响索引选择，可设置为 `false`。预检查和实际分片使用相同设置，读取空值记录的分片不受影响。
 

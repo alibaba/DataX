@@ -139,7 +139,7 @@ public final class ReaderSplitUtil {
                     querys.add(SingleTableSplitUtil.buildQuerySql(column,table,where));
                     if (splitPK != null && !splitPK.isEmpty()){
                         splitPkQuerys.add(SingleTableSplitUtil.genPKSql(splitPK.trim(), table, where,
-                                originalSliceConfig.getBool(Key.SPLIT_PK_RANGE_FILTER_NULLS, true)));
+                                originalSliceConfig.getBool(Key.SPLIT_PK_APPEND_NOT_NULL, true)));
                     }
                 }
                 if (!splitPkQuerys.isEmpty()){

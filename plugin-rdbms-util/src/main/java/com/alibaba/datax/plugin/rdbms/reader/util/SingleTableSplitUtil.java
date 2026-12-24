@@ -320,19 +320,19 @@ public class SingleTableSplitUtil {
             pkRangeSQL = MessageFormat.format(pkRangeSQL, whereString);
             return pkRangeSQL;
         }
-        return genPKSql(splitPK, table, where, configuration.getBool(Key.SPLIT_PK_RANGE_FILTER_NULLS, true));
+        return genPKSql(splitPK, table, where, configuration.getBool(Key.SPLIT_PK_APPEND_NOT_NULL, true));
     }
 
     public static String genPKSql(String splitPK, String table, String where){
         return genPKSql(splitPK, table, where, true);
     }
 
-    static String genPKSql(String splitPK, String table, String where, boolean filterNulls) {
+    static String genPKSql(String splitPK, String table, String where, boolean appendNotNull) {
         String minMaxTemplate = "SELECT MIN(%s),MAX(%s) FROM %s";
         String pkRangeSQL = String.format(minMaxTemplate, splitPK, splitPK,
                 table);
         if (StringUtils.isNotBlank(where)) {
-            String filter = filterNulls ? where + " AND " + splitPK + " IS NOT NULL" : where;
+            String filter = appendNotNull ? where + " AND " + splitPK + " IS NOT NULL" : where;
             pkRangeSQL = String.format("%s WHERE (%s)", pkRangeSQL, filter);
         }
         return pkRangeSQL;

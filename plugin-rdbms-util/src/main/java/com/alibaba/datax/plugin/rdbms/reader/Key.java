@@ -24,7 +24,7 @@ public final class Key {
     public final static String HINT = "hint";
 
     public final static String SPLIT_PK = "splitPk";
-    public final static String SPLIT_PK_RANGE_FILTER_NULLS = "splitPkRangeFilterNulls";
+    public final static String SPLIT_PK_APPEND_NOT_NULL = "splitPkAppendNotNull";
     
     public final static String SPLIT_MODE = "splitMode";
     

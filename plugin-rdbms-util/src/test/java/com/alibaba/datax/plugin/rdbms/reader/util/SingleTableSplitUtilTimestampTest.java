@@ -214,12 +214,12 @@ public class SingleTableSplitUtilTimestampTest {
     }
 
     @Test
-    public void optionalRangeFilterKeepsNullSlice() throws Exception {
+    public void optionalAppendNotNullKeepsNullSlice() throws Exception {
         stubConnection = mockMinMaxConnection(Types.BIGINT, "1", "100", false);
         Statement stmt = stubConnection.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_READ_ONLY);
         Configuration config = buildConfig("id");
         config.set(Key.WHERE, "active = 1 OR active = 2");
-        config.set("splitPkRangeFilterNulls", false);
+        config.set(Key.SPLIT_PK_APPEND_NOT_NULL, false);
         List<Configuration> slices = SingleTableSplitUtil.splitSingleTable(config, 5);
         org.mockito.Mockito.verify(stmt).executeQuery(
                 "SELECT MIN(id),MAX(id) FROM t WHERE (active = 1 OR active = 2)");
@@ -227,7 +227,7 @@ public class SingleTableSplitUtilTimestampTest {
     }
 
     @Test
-    public void preCheckUsesRangeFilterSetting() {
+    public void preCheckUsesAppendNotNullSetting() {
         Configuration config = Configuration.from("{\"connection\":[{\"table\":[\"t\"]}]}");
         config.set(Constant.IS_TABLE_MODE, true);
         config.set(Key.COLUMN, "*");
@@ -236,7 +236,7 @@ public class SingleTableSplitUtilTimestampTest {
         String path = "connection[0]." + Key.SPLIT_PK_SQL + "[0]";
         assertEquals("SELECT MIN(id),MAX(id) FROM t WHERE (active = 1 AND id IS NOT NULL)",
                 ReaderSplitUtil.doPreCheckSplit(config).getString(path));
-        config.set("splitPkRangeFilterNulls", false);
+        config.set(Key.SPLIT_PK_APPEND_NOT_NULL, false);
         assertEquals("SELECT MIN(id),MAX(id) FROM t WHERE (active = 1)",
                 ReaderSplitUtil.doPreCheckSplit(config).getString(path));
         config.set(Key.WHERE, "");
