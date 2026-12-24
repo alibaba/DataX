@@ -1,5 +1,7 @@
 package com.alibaba.datax.plugin.reader.mysqlbinlogreader.runtime;
 
+import com.alibaba.datax.plugin.reader.mysqlbinlogreader.schema.SchemaTracker;
+import com.github.shyiko.mysql.binlog.event.TableMapEventData;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.BitSet;
@@ -15,28 +17,29 @@ public class TxnBuffer {
 
     /** 单行变更。 */
     public static final class LogicalRow {
-        final String database;
-        final String table;
+        // 消费时读线程可能已处理后续 DDL 或复用了 tableId。
+        final TableMapEventData tableMap;
+        final SchemaTracker.TableSchema schema;
         final String op;
         final Serializable[] values;
-        final long tableId;
         final long eventEndPosition;
 
-        LogicalRow(String database, String table, String op, Serializable[] values,
-                   long tableId, long eventEndPosition) {
-            this.database = database;
-            this.table = table;
+        LogicalRow(TableMapEventData tableMap, SchemaTracker.TableSchema schema, String op,
+                   Serializable[] values, long eventEndPosition) {
+            this.tableMap = tableMap;
+            this.schema = schema;
             this.op = op;
             this.values = values;
-            this.tableId = tableId;
             this.eventEndPosition = eventEndPosition;
         }
 
-        public String getDatabase() { return database; }
-        public String getTable() { return table; }
+        public String getDatabase() { return tableMap.getDatabase(); }
+        public String getTable() { return tableMap.getTable(); }
+        public TableMapEventData getTableMap() { return tableMap; }
+        public SchemaTracker.TableSchema getSchema() { return schema; }
         public String getOp() { return op; }
         public Serializable[] getValues() { return values; }
-        public long getTableId() { return tableId; }
+        public long getTableId() { return tableMap.getTableId(); }
         public long getEventEndPosition() { return eventEndPosition; }
     }
 

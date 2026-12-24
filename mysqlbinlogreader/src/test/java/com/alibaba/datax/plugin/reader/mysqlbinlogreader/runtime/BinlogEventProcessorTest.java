@@ -167,6 +167,20 @@ public class BinlogEventProcessorTest {
     // ── 基础流 ────────────────────────────────────────────────
 
     @Test
+    public void queuedRowKeepsSchemaAndTableMapAcrossDdl() {
+        BinlogEventProcessor p = processor(config(null, null), null);
+        feedInsertTxn(p, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:1", 1000_000L, 100, new Serializable[]{1, "a"});
+        p.onEvent(event(EventType.QUERY, query("ALTER TABLE t1 DROP COLUMN name"), 1001_000L, 300));
+        p.onEvent(event(EventType.TABLE_MAP, tableMap(10, "shop", "other"), 1002_000L, 350));
+
+        assertEquals(-1, tracker.get("shop", "t1").indexOf("name"));
+        TxnBuffer.LogicalRow row = queue.remove().getRows().get(0);
+        assertEquals("t1", row.getTableMap().getTable());
+        assertEquals(1, row.getSchema().indexOf("name"));
+        assertEquals("a", row.getValues()[row.getSchema().indexOf("name")]);
+    }
+
+    @Test
     public void insertCommitProducesOneTxn() {
         BinlogEventProcessor p = processor(config(null, null), null);
         feedInsertTxn(p, "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:1", 1000_000L, 100, new Serializable[]{1, "a"});

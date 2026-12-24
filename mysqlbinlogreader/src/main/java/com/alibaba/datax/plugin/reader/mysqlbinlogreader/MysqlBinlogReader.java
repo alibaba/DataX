@@ -303,12 +303,12 @@ public class MysqlBinlogReader extends Reader {
 
         private void emitTxn(TxnBuffer txn, RecordSender sender, RowValueConverter converter) {
             for (TxnBuffer.LogicalRow row : txn.getRows()) {
-                SchemaTracker.TableSchema schema = tracker.get(row.getDatabase(), row.getTable());
+                SchemaTracker.TableSchema schema = row.getSchema();
                 if (schema == null) {
                     throw DataXException.asDataXException(SCHEMA_MISMATCH, String.format(
                             "输出时找不到表结构 [%s.%s].", row.getDatabase(), row.getTable()));
                 }
-                TableMapEventData tm = processor.tableMap(row.getTableId());
+                TableMapEventData tm = row.getTableMap();
                 Record record = sender.createRecord();
                 List<ColumnMeta> columns = schema.getColumns();
 
