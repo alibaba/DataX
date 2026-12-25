@@ -1,5 +1,6 @@
 package com.alibaba.datax.common.util;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -13,19 +14,28 @@ import java.util.*;
  */
 public final class RangeSplitUtil {
 
+    /** Splits an ASCII range in binary lexical order; intermediate points may contain zero bytes. */
     public static String[] doAsciiStringSplit(String left, String right, int expectSliceNumber) {
         int radix = 128;
+        BigInteger leftValue = stringToBigInteger(left, radix);
+        BigInteger rightValue = stringToBigInteger(right, radix);
+        int width = Math.max(left.length(), right.length());
+        BigInteger radixValue = BigInteger.valueOf(radix);
 
-        BigInteger[] tempResult = doBigIntegerSplit(stringToBigInteger(left, radix),
-                stringToBigInteger(right, radix), expectSliceNumber);
+        // Align the most significant characters. Right-padding with zero bytes
+        // makes numeric ordering follow ASCII lexical ordering for mixed lengths.
+        BigInteger[] tempResult = doBigIntegerSplit(
+                leftValue.multiply(radixValue.pow(width - left.length())),
+                rightValue.multiply(radixValue.pow(width - right.length())), expectSliceNumber);
         String[] result = new String[tempResult.length];
 
-        //处理第一个字符串（因为：在转换为数字，再还原的时候，如果首字符刚好是 basic,则不知道应该添加多少个 basic）
+        // Preserve the original endpoints; only intermediate points use the aligned width.
         result[0] = left;
         result[tempResult.length - 1] = right;
 
         for (int i = 1, len = tempResult.length - 1; i < len; i++) {
-            result[i] = bigIntegerToString(tempResult[i], radix);
+            // Decoding must retain the width, including any leading zero bytes.
+            result[i] = StringUtils.leftPad(bigIntegerToString(tempResult[i], radix), width, '\0');
         }
 
         return result;
