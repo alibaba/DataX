@@ -284,12 +284,12 @@ public enum DataBaseType {
             case Oracle:
             case YashanDB:
                 if (splitPk.length() >= 2 && splitPk.startsWith("`") && splitPk.endsWith("`")) {
-                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase();
+                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase(Locale.ROOT);
                 }
                 break;
             case SQLServer:
                 if (splitPk.length() >= 2 && splitPk.startsWith("[") && splitPk.endsWith("]")) {
-                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase();
+                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase(Locale.ROOT);
                 }
                 break;
             case DB2:
@@ -304,7 +304,7 @@ public enum DataBaseType {
             case DuckDB:
                 // 两者都用双引号引用标识符；大小写不敏感，与 MySql 分支同样剥壳后转小写
                 if (splitPk.length() >= 2 && splitPk.startsWith("\"") && splitPk.endsWith("\"")) {
-                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase();
+                    result = splitPk.substring(1, splitPk.length() - 1).toLowerCase(Locale.ROOT);
                 }
                 break;
             default:
