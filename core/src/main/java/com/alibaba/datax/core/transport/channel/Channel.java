@@ -51,10 +51,12 @@ public abstract class Channel {
         //channel的queue里默认record为1万条。原来为512条
         int capacity = configuration.getInt(
                 CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY, 2048);
-        long byteSpeed = configuration.getLong(
-                CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_BYTE, 1024 * 1024);
-        long recordSpeed = configuration.getLong(
-                CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_RECORD, 10000);
+        long byteSpeed = effectiveSpeed(
+                configuration.getLong(CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_BYTE, 1024 * 1024),
+                configuration.getLong(CoreConstant.DATAX_JOB_SETTING_SPEED_BYTE, 0));
+        long recordSpeed = effectiveSpeed(
+                configuration.getLong(CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_RECORD, 10000),
+                configuration.getLong(CoreConstant.DATAX_JOB_SETTING_SPEED_RECORD, 0));
 
         if (capacity <= 0) {
             throw new IllegalArgumentException(String.format(
@@ -82,6 +84,11 @@ public abstract class Channel {
         this.byteCapacity = configuration.getInt(
                 CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY_BYTE, 8 * 1024 * 1024);
         this.configuration = configuration;
+    }
+
+    private static long effectiveSpeed(long channelSpeed, long jobSpeed) {
+        // JobContainer 至少分配一个通道，此时单通道限速仍不能超过作业总限速。
+        return jobSpeed > 0 ? Math.min(channelSpeed, jobSpeed) : channelSpeed;
     }
 
     public void close() {
