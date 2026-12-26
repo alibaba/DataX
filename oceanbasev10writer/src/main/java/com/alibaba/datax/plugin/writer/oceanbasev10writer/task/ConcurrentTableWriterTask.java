@@ -675,8 +675,14 @@ public class ConcurrentTableWriterTask extends CommonRdbmsWriter.Task {
             // warn: bit(1) -> Types.BIT 可使用setBoolean
             // warn: bit(>1) -> Types.VARBINARY 可使用setBytes
             case Types.BIT:
-                if (this.dataBaseType == DataBaseType.MySql) {
-                    preparedStatement.setBoolean(columnIndex + 1, column.asBoolean());
+                // The writer uses DataBaseType.OceanBase in both compatibility modes.
+                if (!isOracleCompatibleMode && column.getType() == Column.Type.BOOL) {
+                    Boolean bit = column.asBoolean();
+                    if (bit == null) {
+                        preparedStatement.setNull(columnIndex + 1, Types.BIT);
+                    } else {
+                        preparedStatement.setBoolean(columnIndex + 1, bit);
+                    }
                 } else {
                     preparedStatement.setString(columnIndex + 1, column.asString());
                 }
