@@ -241,6 +241,13 @@ public class CommonRdbmsReader {
             recordSender.sendToWriter(record);
             return record;
         }
+
+        protected static BoolColumn readBooleanColumn(ResultSet rs, int columnIndex) throws SQLException {
+            // JDBC getBoolean also returns false for SQL NULL.
+            boolean value = rs.getBoolean(columnIndex);
+            return rs.wasNull() ? new BoolColumn() : new BoolColumn(value);
+        }
+
         protected Record buildRecord(RecordSender recordSender,ResultSet rs, ResultSetMetaData metaData, int columnNumber, String mandatoryEncoding,
         		TaskPluginCollector taskPluginCollector) {
         	Record record = recordSender.createRecord();
@@ -321,7 +328,7 @@ public class CommonRdbmsReader {
                     // warn: bit(>1) -> Types.VARBINARY 可使用BytesColumn
                     case Types.BOOLEAN:
                     case Types.BIT:
-                        record.addColumn(new BoolColumn(rs.getBoolean(i)));
+                        record.addColumn(readBooleanColumn(rs, i));
                         break;
 
                     case Types.NULL:

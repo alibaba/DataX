@@ -1,6 +1,5 @@
 package com.alibaba.datax.plugin.reader.rdbmsreader;
 
-import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.BytesColumn;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
@@ -124,7 +123,7 @@ public class SubCommonRdbmsReader extends CommonRdbmsReader {
                     // warn: bit(>1) -> Types.VARBINARY 可使用BytesColumn
                     case Types.BOOLEAN:
                     case Types.BIT:
-                        record.addColumn(new BoolColumn(rs.getBoolean(i)));
+                        record.addColumn(readBooleanColumn(rs, i));
                         break;
 
                     case Types.NULL:
