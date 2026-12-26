@@ -1,10 +1,14 @@
 package com.starrocks.connector.datax.plugin.writer.starrockswriter.manager;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import com.alibaba.fastjson2.JSON;
 import com.starrocks.connector.datax.plugin.writer.starrockswriter.StarRocksWriterOptions;
@@ -16,27 +20,25 @@ import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.client.methods.HttpPut;
-import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.DefaultRedirectStrategy;
-import org.apache.http.impl.client.HttpClientBuilder;
 import org.apache.http.impl.client.HttpClients;
+import org.apache.http.impl.conn.PoolingHttpClientConnectionManager;
 import org.apache.http.util.EntityUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
-
-public class StarRocksStreamLoadVisitor {
+public class StarRocksStreamLoadVisitor implements Closeable {
 
     private static final Logger LOG = LoggerFactory.getLogger(StarRocksStreamLoadVisitor.class);
 
     private final StarRocksWriterOptions writerOptions;
+    private final byte[] lineDelimiter;
+    private final String basicAuthHeader;
+    private final String columnsHeader;
+    private final PoolingHttpClientConnectionManager connectionManager;
+    private final CloseableHttpClient httpClient;
     private long pos;
     private static final String RESULT_FAILED = "Fail";
     private static final String RESULT_LABEL_EXISTED = "Label Already Exists";
@@ -48,6 +50,20 @@ public class StarRocksStreamLoadVisitor {
 
     public StarRocksStreamLoadVisitor(StarRocksWriterOptions writerOptions) {
         this.writerOptions = writerOptions;
+        Map<String, Object> props = writerOptions.getLoadProps();
+        String rawDelimiter = props == null ? null : (String) props.get("row_delimiter");
+        this.lineDelimiter = StarRocksDelimiterParser.parse(rawDelimiter, "\n").getBytes(StandardCharsets.UTF_8);
+        this.basicAuthHeader = getBasicAuthHeader(writerOptions.getUsername(), writerOptions.getPassword());
+        List<String> cols = writerOptions.getColumns();
+        if (cols != null && !cols.isEmpty() && StarRocksWriterOptions.StreamLoadFormat.CSV.equals(writerOptions.getStreamLoadFormat())) {
+            this.columnsHeader = String.join(",", cols.stream().map(f -> String.format("`%s`", f)).collect(Collectors.toList()));
+        } else {
+            this.columnsHeader = null;
+        }
+        this.connectionManager = new PoolingHttpClientConnectionManager();
+        this.connectionManager.setMaxTotal(4);
+        this.connectionManager.setDefaultMaxPerRoute(4);
+        this.httpClient = buildHttpClient(this.connectionManager);
     }
 
     public void doStreamLoad(StarRocksFlushTuple flushData) throws IOException {
@@ -63,9 +79,11 @@ public class StarRocksStreamLoadVisitor {
             .append("/_stream_load")
             .toString();
         if (LOG.isDebugEnabled()) {
-            LOG.debug(String.format("Start to join batch data: rows[%d] bytes[%d] label[%s].", flushData.getRows().size(), flushData.getBytes(), flushData.getLabel()));
+            LOG.debug(String.format("Start to stream load batch: rows[%d] bytes[%d] label[%s].", flushData.getRows().size(), flushData.getBytes(), flushData.getLabel()));
         }
-        Map<String, Object> loadResult = doHttpPut(loadUrl, flushData.getLabel(), joinRows(flushData.getRows(), flushData.getBytes().intValue()));
+        StarRocksBatchEntity entity = new StarRocksBatchEntity(
+                flushData.getRows(), writerOptions.getStreamLoadFormat(), lineDelimiter);
+        Map<String, Object> loadResult = doHttpPut(loadUrl, flushData.getLabel(), entity);
         final String keyStatus = "Status";
         if (null == loadResult || !loadResult.containsKey(keyStatus)) {
             LOG.error("unknown result status. {}", loadResult);
@@ -102,6 +120,12 @@ public class StarRocksStreamLoadVisitor {
 
     private String getAvailableHost() {
         List<String> hostList = writerOptions.getLoadUrlList();
+        if (hostList == null || hostList.isEmpty()) {
+            return null;
+        }
+        if (hostList.size() == 1) {
+            return normalizeHostScheme(hostList.get(0));
+        }
         long tmp = pos + hostList.size();
         for (; pos < tmp; pos++) {
             String rawHost = hostList.get((int) (pos % hostList.size()));
@@ -151,145 +175,89 @@ public class StarRocksStreamLoadVisitor {
         }
     }
 
-    private byte[] joinRows(List<byte[]> rows, int totalBytes) {
-        if (StarRocksWriterOptions.StreamLoadFormat.CSV.equals(writerOptions.getStreamLoadFormat())) {
-            Map<String, Object> props = (writerOptions.getLoadProps() == null ? new HashMap<>() : writerOptions.getLoadProps());
-            byte[] lineDelimiter = StarRocksDelimiterParser.parse((String)props.get("row_delimiter"), "\n").getBytes(StandardCharsets.UTF_8);
-            ByteBuffer bos = ByteBuffer.allocate(totalBytes + rows.size() * lineDelimiter.length);
-            for (byte[] row : rows) {
-                bos.put(row);
-                bos.put(lineDelimiter);
-            }
-            return bos.array();
-        }
-
-        if (StarRocksWriterOptions.StreamLoadFormat.JSON.equals(writerOptions.getStreamLoadFormat())) {
-            ByteBuffer bos = ByteBuffer.allocate(totalBytes + (rows.isEmpty() ? 2 : rows.size() + 1));
-            bos.put("[".getBytes(StandardCharsets.UTF_8));
-            byte[] jsonDelimiter = ",".getBytes(StandardCharsets.UTF_8);
-            boolean isFirstElement = true;
-            for (byte[] row : rows) {
-                if (!isFirstElement) {
-                    bos.put(jsonDelimiter);
-                }
-                bos.put(row);
-                isFirstElement = false;
-            }
-            bos.put("]".getBytes(StandardCharsets.UTF_8));
-            return bos.array();
-        }
-        throw new RuntimeException("Failed to join rows data, unsupported `format` from stream load properties:");
-    }
-
     @SuppressWarnings("unchecked")
     private void checkLabelState(String host, String label) throws IOException {
         int idx = 0;
-        while(true) {
+        while (true) {
             try {
                 TimeUnit.SECONDS.sleep(Math.min(++idx, 5));
             } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
                 break;
             }
-            try (CloseableHttpClient httpclient = HttpClients.createDefault()) {
-                HttpGet httpGet = new HttpGet(new StringBuilder(host).append("/api/").append(writerOptions.getDatabase()).append("/get_load_state?label=").append(label).toString());
-                httpGet.setHeader("Authorization", getBasicAuthHeader(writerOptions.getUsername(), writerOptions.getPassword()));
-                httpGet.setHeader("Connection", "close");
+            HttpGet httpGet = new HttpGet(new StringBuilder(host).append("/api/").append(writerOptions.getDatabase()).append("/get_load_state?label=").append(label).toString());
+            httpGet.setHeader("Authorization", basicAuthHeader);
+            httpGet.setHeader("Connection", "close");
 
-                try (CloseableHttpResponse resp = httpclient.execute(httpGet)) {
-                    HttpEntity respEntity = getHttpEntity(resp);
-                    if (respEntity == null) {
+            try (CloseableHttpResponse resp = httpClient.execute(httpGet)) {
+                HttpEntity respEntity = getHttpEntity(resp);
+                if (respEntity == null) {
+                    throw new IOException(String.format("Failed to flush data to StarRocks, Error " +
+                            "could not get the final state of label[%s].\n", label), null);
+                }
+                Map<String, Object> result = (Map<String, Object>) JSON.parse(EntityUtils.toString(respEntity));
+                String labelState = (String) result.get("state");
+                if (null == labelState) {
+                    throw new IOException(String.format("Failed to flush data to StarRocks, Error " +
+                            "could not get the final state of label[%s]. response[%s]\n", label, JSON.toJSONString(result)), null);
+                }
+                LOG.info(String.format("Checking label[%s] state[%s]\n", label, labelState));
+                switch (labelState) {
+                    case LAEBL_STATE_VISIBLE:
+                    case LAEBL_STATE_COMMITTED:
+                        return;
+                    case RESULT_LABEL_PREPARE:
+                        continue;
+                    case RESULT_LABEL_ABORTED:
+                        throw new StarRocksStreamLoadFailedException(String.format("Failed to flush data to StarRocks, Error " +
+                                "label[%s] state[%s]\n", label, labelState), null, true);
+                    case RESULT_LABEL_UNKNOWN:
+                    default:
                         throw new IOException(String.format("Failed to flush data to StarRocks, Error " +
-                                "could not get the final state of label[%s].\n", label), null);
-                    }
-                    Map<String, Object> result = (Map<String, Object>)JSON.parse(EntityUtils.toString(respEntity));
-                    String labelState = (String)result.get("state");
-                    if (null == labelState) {
-                        throw new IOException(String.format("Failed to flush data to StarRocks, Error " +
-                                "could not get the final state of label[%s]. response[%s]\n", label, EntityUtils.toString(respEntity)), null);
-                    }
-                    LOG.info(String.format("Checking label[%s] state[%s]\n", label, labelState));
-                    switch(labelState) {
-                        case LAEBL_STATE_VISIBLE:
-                        case LAEBL_STATE_COMMITTED:
-                            return;
-                        case RESULT_LABEL_PREPARE:
-                            continue;
-                        case RESULT_LABEL_ABORTED:
-                            throw new StarRocksStreamLoadFailedException(String.format("Failed to flush data to StarRocks, Error " +
-                                    "label[%s] state[%s]\n", label, labelState), null, true);
-                        case RESULT_LABEL_UNKNOWN:
-                        default:
-                            throw new IOException(String.format("Failed to flush data to StarRocks, Error " +
                                 "label[%s] state[%s]\n", label, labelState), null);
-                    }
                 }
             }
         }
     }
 
     @SuppressWarnings("unchecked")
-    private Map<String, Object> doHttpPut(String loadUrl, String label, byte[] data) throws IOException {
-        LOG.info(String.format("Executing stream load to: '%s', size: '%s'", loadUrl, data.length));
-        final HttpClientBuilder httpClientBuilder = HttpClients.custom()
-            .setRedirectStrategy(new DefaultRedirectStrategy() {
-                @Override
-                protected boolean isRedirectable(String method) {
-                    return true;
-                }
-            });
-        try (CloseableHttpClient httpclient = httpClientBuilder.build()) {
-            HttpPut httpPut = new HttpPut(loadUrl);
-            List<String> cols = writerOptions.getColumns();
-            if (null != cols && !cols.isEmpty() && StarRocksWriterOptions.StreamLoadFormat.CSV.equals(writerOptions.getStreamLoadFormat())) {
-                httpPut.setHeader("columns", String.join(",", cols.stream().map(f -> String.format("`%s`", f)).collect(Collectors.toList())));
+    private Map<String, Object> doHttpPut(String loadUrl, String label, StarRocksBatchEntity entity) throws IOException {
+        LOG.info(String.format("Executing stream load to: '%s', size: '%s'", loadUrl, entity.getContentLength()));
+        HttpPut httpPut = new HttpPut(loadUrl);
+        if (columnsHeader != null) {
+            httpPut.setHeader("columns", columnsHeader);
+        }
+        if (null != writerOptions.getLoadProps()) {
+            for (Map.Entry<String, Object> entry : writerOptions.getLoadProps().entrySet()) {
+                httpPut.setHeader(entry.getKey(), String.valueOf(entry.getValue()));
             }
-            if (null != writerOptions.getLoadProps()) {
-                for (Map.Entry<String, Object> entry : writerOptions.getLoadProps().entrySet()) {
-                    httpPut.setHeader(entry.getKey(), String.valueOf(entry.getValue()));
-                }
+        }
+        httpPut.setHeader("Expect", "100-continue");
+        httpPut.setHeader("label", label);
+        httpPut.setHeader("Content-Type", "application/x-www-form-urlencoded");
+        httpPut.setHeader("Authorization", basicAuthHeader);
+        httpPut.setEntity(entity);
+        httpPut.setConfig(RequestConfig.custom().setRedirectsEnabled(true).build());
+        try (CloseableHttpResponse resp = httpClient.execute(httpPut)) {
+            HttpEntity respEntity = getHttpEntity(resp);
+            if (respEntity == null) {
+                return null;
             }
-            httpPut.setHeader("Expect", "100-continue");
-            httpPut.setHeader("label", label);
-            httpPut.setHeader("Content-Type", "application/x-www-form-urlencoded");
-            httpPut.setHeader("Authorization", getBasicAuthHeader(writerOptions.getUsername(), writerOptions.getPassword()));
-            httpPut.setEntity(new ByteArrayEntity(data));
-            httpPut.setConfig(RequestConfig.custom().setRedirectsEnabled(true).build());
-            try (CloseableHttpResponse resp = httpclient.execute(httpPut)) {
-                int code = resp.getStatusLine().getStatusCode();
-                if (200 != code) {
-                    String errorText;
-                    try {
-                        HttpEntity respEntity = resp.getEntity();
-                        errorText = EntityUtils.toString(respEntity);
-                    } catch (Exception err) {
-                        errorText = "find errorText failed: " + err.getMessage();
-                    }
-                    LOG.warn("Request failed with code:{}, err:{}", code, errorText);
-                    Map<String, Object> errorMap = new HashMap<>();
-                    errorMap.put("Status", "Fail");
-                    errorMap.put("Message", errorText);
-                    return errorMap;
-                }
-                HttpEntity respEntity = resp.getEntity();
-                if (null == respEntity) {
-                    LOG.warn("Request failed with empty response.");
-                    return null;
-                }
-                return (Map<String, Object>)JSON.parse(EntityUtils.toString(respEntity));
-            }
+            return (Map<String, Object>) JSON.parse(EntityUtils.toString(respEntity));
         }
     }
 
     private String getBasicAuthHeader(String username, String password) {
         String auth = username + ":" + password;
         byte[] encodedAuth = Base64.encodeBase64(auth.getBytes(StandardCharsets.UTF_8));
-        return new StringBuilder("Basic ").append(new String(encodedAuth)).toString();
+        return "Basic " + new String(encodedAuth, StandardCharsets.UTF_8);
     }
 
     private HttpEntity getHttpEntity(CloseableHttpResponse resp) {
         int code = resp.getStatusLine().getStatusCode();
         if (200 != code) {
             LOG.warn("Request failed with code:{}", code);
+            EntityUtils.consumeQuietly(resp.getEntity());
             return null;
         }
         HttpEntity respEntity = resp.getEntity();
@@ -302,28 +270,38 @@ public class StarRocksStreamLoadVisitor {
 
     private String doHttpGet(String getUrl) throws IOException {
         LOG.info("Executing GET from {}.", getUrl);
-        try (CloseableHttpClient httpclient = buildHttpClient()) {
-            HttpGet httpGet = new HttpGet(getUrl);
-            try (CloseableHttpResponse resp = httpclient.execute(httpGet)) {
-                HttpEntity respEntity = resp.getEntity();
-                if (null == respEntity) {
-                    LOG.warn("Request failed with empty response.");
-                    return null;
-                }
-                return EntityUtils.toString(respEntity);
+        HttpGet httpGet = new HttpGet(getUrl);
+        try (CloseableHttpResponse resp = httpClient.execute(httpGet)) {
+            HttpEntity respEntity = resp.getEntity();
+            if (null == respEntity) {
+                LOG.warn("Request failed with empty response.");
+                return null;
             }
+            return EntityUtils.toString(respEntity);
         }
     }
 
-    private CloseableHttpClient buildHttpClient(){
-        final HttpClientBuilder httpClientBuilder = HttpClients.custom()
+    private CloseableHttpClient buildHttpClient(PoolingHttpClientConnectionManager cm) {
+        return HttpClients.custom()
+            .setConnectionManager(cm)
             .setRedirectStrategy(new DefaultRedirectStrategy() {
                 @Override
                 protected boolean isRedirectable(String method) {
                     return true;
                 }
-            });
-        return httpClientBuilder.build();
+            })
+            .build();
+    }
+
+    @Override
+    public void close() {
+        try {
+            httpClient.close();
+        } catch (IOException e) {
+            LOG.warn("Failed to close StarRocks HttpClient.", e);
+        } finally {
+            connectionManager.close();
+        }
     }
 
 }
