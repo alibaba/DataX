@@ -115,6 +115,16 @@ HdfsReader实现了从Hadoop分布式文件系统Hdfs中读取文件数据并转
 
 	* 默认值：无 <br />
 
+* **successOnNoFile**
+
+	* 描述：所有路径扫描成功后，如果没有可读的数据文件，默认报错 `HdfsReader-08`。对于允许空分区的任务，可在 reader 的 `parameter` 中设置 `"successOnNoFile": true`，让 Reader 正常结束并输出零条记录。例如，目录为空、通配符没有匹配项，或目录中只有零字节文件和隐藏文件时，该选项生效。
+
+		指定的非通配符路径不存在、读取失败或文件类型校验失败时仍会报错。Writer 仍会执行初始化和准备操作，启用前请确认空输入时也允许执行 `preSql` 等操作。
+
+	* 必选：否 <br />
+
+	* 默认值：false <br />
+
 * **defaultFS**
 
 	* 描述：Hadoop hdfs文件系统namenode节点地址。 <br />
