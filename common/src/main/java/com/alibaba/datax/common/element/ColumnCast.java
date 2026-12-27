@@ -122,6 +122,9 @@ class StringCast {
 	}
 	
 	static Date asDate(final StringColumn column, String dateFormat) throws ParseException {
+		if (null == column.asString()) {
+			return null;
+		}
 		ParseException e;
 		try {
 			return FastDateFormat.getInstance(dateFormat, StringCast.timeZoner).parse(column.asString());

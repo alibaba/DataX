@@ -224,6 +224,7 @@ public class ColumnTest {
         assertNull(new BoolColumn().asDouble());
         assertNull(new BytesColumn().asBytes());
         assertNull(new StringColumn().asDate());
+        assertNull(new StringColumn().asDate("yyyy-MM-dd"));
         assertNull(new LongColumn((Long) null).asDate());
         assertNull(new DateColumn().asDate());
         // BoolColumn 的 byteSize 固定为 1，其余空列按长度计算为 0
