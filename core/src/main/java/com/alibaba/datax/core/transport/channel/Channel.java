@@ -247,6 +247,8 @@ public abstract class Channel {
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
+                // 本次限速的休眠时间不能再计入下一个采样窗口。
+                nowTimestamp = System.currentTimeMillis();
             }
 
             lastCommunication.setLongCounter(CommunicationTool.READ_SUCCEED_BYTES,
