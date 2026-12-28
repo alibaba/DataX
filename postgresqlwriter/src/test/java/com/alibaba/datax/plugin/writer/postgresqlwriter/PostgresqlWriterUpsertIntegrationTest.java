@@ -3,6 +3,7 @@ package com.alibaba.datax.plugin.writer.postgresqlwriter;
 import com.alibaba.datax.common.testdoubles.TestCollectors;
 import com.alibaba.datax.common.testdoubles.TestRecords;
 import com.alibaba.datax.testsupport.containers.DataxContainers;
+import com.alibaba.datax.common.element.BoolColumn;
 import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.DoubleColumn;
 import com.alibaba.datax.common.element.LongColumn;
@@ -14,6 +15,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -23,6 +26,7 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.sql.Timestamp;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -219,6 +223,52 @@ public class PostgresqlWriterUpsertIntegrationTest {
             assertTrue(rs.next());
             assertEquals("a", rs.getString("name"));
             assertFalse(rs.next());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"BIT(1), insert", "BIT(1), upsert", "SMALLINT, insert", "SMALLINT, upsert"})
+    @DisplayName("布尔值写入 BIT(1) 和 SMALLINT 保留 1、0 和 NULL，原生布尔和多位字符串不变")
+    public void testBooleanTargets(String targetType, String mode) throws Exception {
+        String table = "it_pg_boolean_targets";
+        seed("CREATE TABLE " + table + " (id BIGINT PRIMARY KEY, flag " + targetType
+                + ", native_flag BOOLEAN, mask BIT(8))");
+        try {
+            Configuration conf = baseConf(table);
+            conf.set("column", Arrays.asList("id", "flag", "native_flag", "mask"));
+            conf.set("writeMode", mode);
+            if ("upsert".equals(mode)) {
+                conf.set("uniqueIndexColumn", Arrays.asList("id"));
+                seed("INSERT INTO " + table + " (id, flag) VALUES (0, '1'), (1, '1')");
+            }
+
+            Boolean[] values = {null, false, true};
+            String[] expected = {null, "0", "1"};
+            List<Record> records = new ArrayList<>();
+            for (int i = 0; i < values.length; i++) {
+                Record row = TestRecords.record();
+                row.addColumn(new LongColumn((long) i));
+                row.addColumn(new BoolColumn(values[i]));
+                row.addColumn(new BoolColumn(values[i]));
+                row.addColumn(new StringColumn("00101101"));
+                records.add(row);
+            }
+            writeWithPlugin(table, conf, records);
+
+            try (Connection connection = openConnection();
+                 Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery(
+                         "SELECT flag::text, native_flag, mask::text FROM " + table + " ORDER BY id")) {
+                for (int i = 0; i < values.length; i++) {
+                    assertTrue(rs.next());
+                    assertEquals(expected[i], rs.getString(1));
+                    assertEquals(values[i], rs.getObject(2));
+                    assertEquals("00101101", rs.getString(3));
+                }
+                assertFalse(rs.next());
+            }
+        } finally {
+            seed("DROP TABLE " + table);
         }
     }
 
