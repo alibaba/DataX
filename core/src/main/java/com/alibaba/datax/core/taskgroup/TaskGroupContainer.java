@@ -91,6 +91,8 @@ public class TaskGroupContainer extends AbstractContainer {
 
     @Override
     public void start() {
+        List<TaskExecutor> runTasks = Collections.emptyList();
+        Map<Integer, TaskExecutor> taskFailedExecutorMap = new HashMap<Integer, TaskExecutor>(); //taskId与上次失败实例
         try {
             /**
              * 状态check时间间隔，较短，可以把任务及时分发到对应channel中
@@ -136,8 +138,7 @@ public class TaskGroupContainer extends AbstractContainer {
 
             Map<Integer, Configuration> taskConfigMap = buildTaskConfigMap(taskConfigs); //taskId与task配置
             List<Configuration> taskQueue = buildRemainTasks(taskConfigs); //待运行task列表
-            Map<Integer, TaskExecutor> taskFailedExecutorMap = new HashMap<Integer, TaskExecutor>(); //taskId与上次失败实例
-            List<TaskExecutor> runTasks = new ArrayList<TaskExecutor>(channelNumber); //正在运行task
+            runTasks = new ArrayList<TaskExecutor>(channelNumber); //正在运行task
             Map<Integer, Long> taskStartTimeMap = new HashMap<Integer, Long>(); //任务开始时间
 
             long lastReportTimeStamp = 0;
@@ -182,6 +183,9 @@ public class TaskGroupContainer extends AbstractContainer {
                 			break;
             			}
             		}else if(taskCommunication.getState() == State.KILLED){
+                        if (taskExecutor != null) {
+                            taskFailedExecutorMap.put(taskId, taskExecutor);
+                        }
             			failedOrKilled = true;
             			break;
             		}else if(taskCommunication.getState() == State.SUCCEEDED){
@@ -198,15 +202,8 @@ public class TaskGroupContainer extends AbstractContainer {
                     }
             	}
             	
-                // 2.发现该taskGroup下taskExecutor的总状态失败则汇报错误，同时关闭失败的taskExecutor
+                // 2.先汇报原始错误，再由 finally 统一关闭未退出的执行器
                 if (failedOrKilled) {
-
-                    taskFailedExecutorMap.forEach((taskId, taskExecutor) -> {
-                        if (!taskExecutor.isShutdown()) {
-                            taskExecutor.shutdown();
-                        }
-                    });
-
                     lastTaskGroupContainerCommunication = reportTaskGroupCommunication(
                             lastTaskGroupContainerCommunication, taskCountInThisTaskGroup);
 
@@ -245,10 +242,11 @@ public class TaskGroupContainer extends AbstractContainer {
                     Configuration taskConfigForRun = taskMaxRetryTimes > 1 ? taskConfig.clone() : taskConfig;
                 	TaskExecutor taskExecutor = new TaskExecutor(taskConfigForRun, attemptCount);
                     taskStartTimeMap.put(taskId, System.currentTimeMillis());
-                	taskExecutor.doStart();
+                    // doStart 可能在启动 writer 后抛异常，需提前跟踪该执行器。
+                    runTasks.add(taskExecutor);
+                    taskExecutor.doStart();
 
                     iterator.remove();
-                    runTasks.add(taskExecutor);
 
                     //上面，增加task到runTasks列表，因此在monitor里注册。
                     taskMonitor.registerTask(taskId, this.containerCommunicator.getCommunication(taskId));
@@ -303,7 +301,14 @@ public class TaskGroupContainer extends AbstractContainer {
 
             throw DataXException.asDataXException(
                     FrameworkErrorCode.RUNTIME_ERROR, e);
-        }finally {
+        } finally {
+            // 调度器只能中断 taskGroup 线程，reader 和 writer 线程由执行器单独创建。
+            for (TaskExecutor taskExecutor : runTasks) {
+                taskMonitor.removeTask(taskExecutor.getTaskId());
+                taskExecutor.shutdownIfRunning();
+            }
+            taskFailedExecutorMap.values().forEach(TaskExecutor::shutdownIfRunning);
+
             if(!PerfTrace.getInstance().isJob()){
                 //最后打印cpu的平均消耗，GC的统计
                 VMInfo vmInfo = VMInfo.getVmInfo();
@@ -567,6 +572,16 @@ public class TaskGroupContainer extends AbstractContainer {
         
         private boolean supportFailOver(){
         	return writerRunner.supportFailOver();
+        }
+
+        private void shutdownIfRunning() {
+            if (!isShutdown()) {
+                try {
+                    shutdown();
+                } catch (Exception e) {
+                    LOG.warn("Failed to shut down taskId[{}]", taskId, e);
+                }
+            }
         }
 
         private void shutdown(){
