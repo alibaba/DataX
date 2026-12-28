@@ -20,6 +20,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StarRocksStreamLoadVisitorTest {
 
@@ -129,5 +131,38 @@ class StarRocksStreamLoadVisitorTest {
         String expected = "1\talice\u00022\tbob\u0002";
         assertEquals(Collections.singletonList(expected), payloads);
         assertEquals(Collections.singletonList((long) expected.getBytes(StandardCharsets.UTF_8).length), lengths);
+    }
+
+    @Test
+    void non200StreamLoadResponsePreservesErrorBodyAndHttpCode() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        int port = server.getAddress().getPort();
+        server.createContext("/api/db/tbl/_stream_load", ex -> {
+            readAll(ex.getRequestBody());
+            send(ex, 403, "Access denied for test user");
+        });
+        server.start();
+
+        Configuration cfg = Configuration.newDefault();
+        cfg.set("username", "root");
+        cfg.set("password", "");
+        cfg.set("database", "db");
+        cfg.set("table", "tbl");
+        cfg.set("column", Arrays.asList("id", "name"));
+        cfg.set("loadUrl", Collections.singletonList("127.0.0.1:" + port));
+        cfg.set("maxBatchRows", 1);
+        cfg.set("maxBatchSize", 1024L);
+        cfg.set("flushInterval", 60000L);
+        cfg.set("loadProps", Collections.singletonMap("format", "json"));
+
+        StarRocksFlushTuple tuple = new StarRocksFlushTuple(
+                "lbl-non-200", 19L,
+                Collections.singletonList("{\"id\":1,\"name\":\"a\"}".getBytes(StandardCharsets.UTF_8)));
+        try (StarRocksStreamLoadVisitor visitor = new StarRocksStreamLoadVisitor(new StarRocksWriterOptions(cfg))) {
+            StarRocksStreamLoadFailedException ex = assertThrows(
+                    StarRocksStreamLoadFailedException.class, () -> visitor.doStreamLoad(tuple));
+            assertTrue(ex.getMessage().contains("Access denied for test user"));
+            assertEquals(403, ex.getFailedResponse().get("_httpCode"));
+        }
     }
 }
