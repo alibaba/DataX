@@ -8,12 +8,16 @@ import com.alibaba.datax.core.statistics.communication.CommunicationTool;
 import com.alibaba.datax.dataxservice.face.domain.enums.State;
 import org.apache.commons.lang.Validate;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 public abstract class AbstractRunner {
     private AbstractTaskPlugin plugin;
 
     private Configuration jobConf;
 
     private Communication runnerCommunication;
+
+    private AtomicInteger remainingRunners;
 
     private int taskGroupId;
 
@@ -54,27 +58,28 @@ public abstract class AbstractRunner {
         this.plugin.setTaskPluginCollector(pluginCollector);
     }
 
-    private void mark(State state) {
-        this.runnerCommunication.setState(state);
-        if (state == State.SUCCEEDED) {
-            // 对 stage + 1
-            this.runnerCommunication.setLongCounter(CommunicationTool.STAGE,
-                    this.runnerCommunication.getLongCounter(CommunicationTool.STAGE) + 1);
-        }
+    // 每次重试都生成新的一对 runner，只有双方都完成 post 才算一个 task 成功。
+    public static void pair(AbstractRunner reader, AbstractRunner writer) {
+        AtomicInteger remaining = new AtomicInteger(2);
+        reader.remainingRunners = remaining;
+        writer.remainingRunners = remaining;
     }
 
     public void markRun() {
-        mark(State.RUNNING);
+        this.runnerCommunication.setState(State.RUNNING);
     }
 
     public void markSuccess() {
-        mark(State.SUCCEEDED);
+        if (remainingRunners == null || remainingRunners.decrementAndGet() == 0) {
+            this.runnerCommunication.increaseCounter(CommunicationTool.STAGE, 1L);
+            this.runnerCommunication.setState(State.SUCCEEDED);
+        }
     }
 
     public void markFail(final Throwable throwable) {
-        mark(State.FAILED);
         this.runnerCommunication.setTimestamp(System.currentTimeMillis());
         this.runnerCommunication.setThrowable(throwable);
+        this.runnerCommunication.setState(State.FAILED);
     }
 
     /**

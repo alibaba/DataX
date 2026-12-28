@@ -209,6 +209,8 @@ public class TaskGroupContainerTest {
         assertEquals(FrameworkErrorCode.PLUGIN_RUNTIME_ERROR, e.getErrorCode());
         // 不支持 failover 时不会重试
         assertEquals(1, WRITER_INIT_TIMES.get());
+        assertEquals(0L, LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0)
+                .getLongCounter(CommunicationTool.STAGE));
     }
 
     @Test
@@ -221,15 +223,28 @@ public class TaskGroupContainerTest {
         container.start();
 
         assertEquals(2, WRITER_INIT_TIMES.get(), "writer 应被重试一次");
-        assertEquals(State.SUCCEEDED, LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0).getState());
+        Communication communication = LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0);
+        assertEquals(State.SUCCEEDED, communication.getState());
+        assertEquals(1L, communication.getLongCounter(CommunicationTool.STAGE));
+    }
+
+    @Test
+    @DisplayName("最后一个 task 的 reader 在 post 阶段失败时，不能提前汇报成功")
+    public void testLastTaskReaderPostFailure() {
+        readerShouldFailInPost = true;
+        TaskGroupContainer container = new TaskGroupContainer(taskGroupConfig(null));
+
+        DataXException e = assertThrows(DataXException.class, container::start);
+        assertTrue(e.getMessage().contains("fake reader post failure"), e.getMessage());
+        Communication communication = LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0);
+        assertEquals(State.FAILED, communication.getState());
+        assertEquals(0L, communication.getLongCounter(CommunicationTool.STAGE));
     }
 
     @Test
     @DisplayName("writer 成功后 reader 再失败：报出真实失败原因，不抛空指针")
     public void testFailureAfterWriterSucceeded() {
-        // taskId=0 的 reader 正常读完（writer 随即成功），随后在 post 阶段抛异常；
-        // 容器上一轮已按 SUCCEEDED 把该 task 的执行器从 runTasks 里摘掉，
-        // 下一轮再看到 FAILED 时就找不到执行器了。
+        // 另一任务还在运行时，也要保留第一个 task 的 reader.post() 失败原因。
         readerShouldFailInPost = true;
         TaskGroupContainer container = new TaskGroupContainer(twoTaskGroupConfig());
 
@@ -300,7 +315,7 @@ public class TaskGroupContainerTest {
         @Override
         public void post() {
             if (readerShouldFailInPost) {
-                // writer 此时已经成功，reader 再失败：通信状态会从 SUCCEEDED 变成 FAILED
+                // 让 writer 先消费完数据并执行 post。
                 sleep(POST_FAIL_DELAY_MILLIS);
                 throw new IllegalStateException("fake reader post failure");
             }
