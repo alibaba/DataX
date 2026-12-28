@@ -5,7 +5,9 @@ import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -94,8 +96,9 @@ public class StarRocksStreamLoadVisitor implements Closeable {
         }
         if (RESULT_FAILED.equals(loadResult.get(keyStatus))) {
             StringBuilder errorBuilder = new StringBuilder("Failed to flush data to StarRocks.\n");
-            if (loadResult.containsKey("Message")) {
-                errorBuilder.append(loadResult.get("Message"));
+            String message = loadResult.containsKey("Message") ? String.valueOf(loadResult.get("Message")) : "";
+            if (!message.isEmpty()) {
+                errorBuilder.append(message);
                 errorBuilder.append('\n');
             }
             if (loadResult.containsKey("ErrorURL")) {
@@ -110,6 +113,10 @@ public class StarRocksStreamLoadVisitor implements Closeable {
                 errorBuilder.append(JSON.toJSONString(loadResult));
                 errorBuilder.append('\n');
             }
+            Integer httpCode = loadResult.get("_httpCode") instanceof Integer ? (Integer) loadResult.get("_httpCode") : null;
+            if (!isRetryableFailure(httpCode, message)) {
+                throw new StarRocksStreamLoadFailedException(errorBuilder.toString(), loadResult, false, false);
+            }
             throw new IOException(errorBuilder.toString());
         } else if (RESULT_LABEL_EXISTED.equals(loadResult.get(keyStatus))) {
             LOG.debug(new StringBuilder("StreamLoad response:\n").append(JSON.toJSONString(loadResult)).toString());
@@ -118,13 +125,32 @@ public class StarRocksStreamLoadVisitor implements Closeable {
         }
     }
 
+    static boolean isRetryableFailure(Integer httpCode, String message) {
+        if (httpCode != null && (httpCode == 401 || httpCode == 403 || httpCode == 404 || httpCode == 413)) {
+            return false;
+        }
+        if (message == null || message.isEmpty()) {
+            return true;
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        if (lower.contains("exceed the max size")
+                || lower.contains("strip_outer_array")
+                || lower.contains("value is array type in json")
+                || lower.contains("data_quality_error")
+                || lower.contains("too many filtered rows")
+                || lower.contains("access denied")
+                || lower.contains("unknown database")
+                || lower.contains("unknown table")
+                || lower.contains("does not exist")) {
+            return false;
+        }
+        return true;
+    }
+
     private String getAvailableHost() {
         List<String> hostList = writerOptions.getLoadUrlList();
         if (hostList == null || hostList.isEmpty()) {
             return null;
-        }
-        if (hostList.size() == 1) {
-            return normalizeHostScheme(hostList.get(0));
         }
         long tmp = pos + hostList.size();
         for (; pos < tmp; pos++) {
@@ -239,8 +265,24 @@ public class StarRocksStreamLoadVisitor implements Closeable {
         httpPut.setEntity(entity);
         httpPut.setConfig(RequestConfig.custom().setRedirectsEnabled(true).build());
         try (CloseableHttpResponse resp = httpClient.execute(httpPut)) {
-            HttpEntity respEntity = getHttpEntity(resp);
-            if (respEntity == null) {
+            int code = resp.getStatusLine().getStatusCode();
+            HttpEntity respEntity = resp.getEntity();
+            if (200 != code) {
+                String errorText;
+                try {
+                    errorText = respEntity == null ? "" : EntityUtils.toString(respEntity);
+                } catch (Exception err) {
+                    errorText = "find errorText failed: " + err.getMessage();
+                }
+                LOG.warn("Request failed with code:{}, err:{}", code, errorText);
+                Map<String, Object> errorMap = new HashMap<>();
+                errorMap.put("Status", "Fail");
+                errorMap.put("Message", errorText);
+                errorMap.put("_httpCode", code);
+                return errorMap;
+            }
+            if (null == respEntity) {
+                LOG.warn("Request failed with empty response.");
                 return null;
             }
             return (Map<String, Object>) JSON.parse(EntityUtils.toString(respEntity));
@@ -256,8 +298,14 @@ public class StarRocksStreamLoadVisitor implements Closeable {
     private HttpEntity getHttpEntity(CloseableHttpResponse resp) {
         int code = resp.getStatusLine().getStatusCode();
         if (200 != code) {
-            LOG.warn("Request failed with code:{}", code);
-            EntityUtils.consumeQuietly(resp.getEntity());
+            HttpEntity respEntity = resp.getEntity();
+            String errorText;
+            try {
+                errorText = respEntity == null ? "" : EntityUtils.toString(respEntity);
+            } catch (Exception err) {
+                errorText = "find errorText failed: " + err.getMessage();
+            }
+            LOG.warn("Request failed with code:{}, err:{}", code, errorText);
             return null;
         }
         HttpEntity respEntity = resp.getEntity();

@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingDeque;
@@ -17,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import com.google.common.base.Strings;
 import com.starrocks.connector.datax.plugin.writer.starrockswriter.StarRocksWriterOptions;
+import com.starrocks.connector.datax.plugin.writer.starrockswriter.row.StarRocksDelimiterParser;
 
 public class StarRocksWriterManager {
 
@@ -24,10 +26,13 @@ public class StarRocksWriterManager {
 
     private final StarRocksStreamLoadVisitor starrocksStreamLoadVisitor;
     private final StarRocksWriterOptions writerOptions;
+    private final boolean isJsonFormat;
+    private final int rowDelimiterBytes;
 
     private List<byte[]> buffer = new ArrayList<>();
     private int batchCount = 0;
     private long batchSize = 0;
+    private long batchWireSize = 0;
     private volatile boolean closed = false;
     private volatile Exception flushException;
     private final LinkedBlockingDeque<StarRocksFlushTuple> flushQueue;
@@ -37,6 +42,12 @@ public class StarRocksWriterManager {
     public StarRocksWriterManager(StarRocksWriterOptions writerOptions) {
         this.writerOptions = writerOptions;
         this.starrocksStreamLoadVisitor = new StarRocksStreamLoadVisitor(writerOptions);
+        this.isJsonFormat = StarRocksWriterOptions.StreamLoadFormat.JSON.equals(writerOptions.getStreamLoadFormat());
+        Map<String, Object> props = writerOptions.getLoadProps();
+        String rawDelimiter = props == null ? null : (String) props.get("row_delimiter");
+        this.rowDelimiterBytes = isJsonFormat
+                ? 1
+                : StarRocksDelimiterParser.parse(rawDelimiter, "\n").getBytes(StandardCharsets.UTF_8).length;
         flushQueue = new LinkedBlockingDeque<>(writerOptions.getFlushQueueLength());
         this.startScheduler();
         this.startAsyncFlushing();
@@ -74,19 +85,41 @@ public class StarRocksWriterManager {
         checkFlushException();
         try {
             byte[] bts = record.getBytes(StandardCharsets.UTF_8);
+            long maxBatchSize = writerOptions.getBatchSize();
+            long rowWireBytes = computeRowWireBytes(bts.length, batchCount);
+            // Flush before adding if this row would push wire size (including delimiters/JSON brackets) over maxBatchSize.
+            if (batchCount > 0 && batchWireSize + rowWireBytes > maxBatchSize) {
+                String label = createBatchLabel();
+                if (LOG.isDebugEnabled()) {
+                    LOG.debug(String.format("StarRocks buffer Sinking triggered before overflow: rows[%d] wireBytes[%d] label[%s].",
+                            batchCount, batchWireSize, label));
+                }
+                flush(label, false);
+                rowWireBytes = computeRowWireBytes(bts.length, batchCount);
+            }
             buffer.add(bts);
             batchCount++;
             batchSize += bts.length;
-            if (batchCount >= writerOptions.getBatchRows() || batchSize >= writerOptions.getBatchSize()) {
+            batchWireSize += rowWireBytes;
+            if (batchCount >= writerOptions.getBatchRows() || batchWireSize >= maxBatchSize) {
                 String label = createBatchLabel();
                 if (LOG.isDebugEnabled()) {
-                    LOG.debug(String.format("StarRocks buffer Sinking triggered: rows[%d] label[%s].", batchCount, label));
+                    LOG.debug(String.format("StarRocks buffer Sinking triggered: rows[%d] wireBytes[%d] label[%s].",
+                            batchCount, batchWireSize, label));
                 }
                 flush(label, false);
             }
         } catch (Exception e) {
             throw new IOException("Writing records to StarRocks failed.", e);
         }
+    }
+
+    private long computeRowWireBytes(int rawLength, int currentBatchCount) {
+        if (isJsonFormat) {
+            // First row adds '[' and ']'; each subsequent row adds ','.
+            return currentBatchCount == 0 ? (long) rawLength + 2L : (long) rawLength + 1L;
+        }
+        return (long) rawLength + rowDelimiterBytes;
     }
 
     public synchronized void flush(String label, boolean waitUtilDone) throws Exception {
@@ -102,6 +135,7 @@ public class StarRocksWriterManager {
         buffer = new ArrayList<>(Math.min(Math.max(batchToFlush.size(), 16), 1024));
         batchCount = 0;
         batchSize = 0;
+        batchWireSize = 0;
         flushQueue.put(new StarRocksFlushTuple(label, bytesToFlush, batchToFlush));
         if (waitUtilDone) {
             // wait the last flush
@@ -166,7 +200,7 @@ public class StarRocksWriterManager {
 
     private void asyncFlush() throws Exception {
         StarRocksFlushTuple flushData = flushQueue.take();
-        if (Strings.isNullOrEmpty(flushData.getLabel())) {
+        if (Strings.isNullOrEmpty(flushData.getLabel()) || flushException != null) {
             return;
         }
         stopScheduler();
@@ -181,6 +215,11 @@ public class StarRocksWriterManager {
                 startScheduler();
                 break;
             } catch (Exception e) {
+                if (e instanceof StarRocksStreamLoadFailedException && !((StarRocksStreamLoadFailedException) e).isRetryable()) {
+                    LOG.error("Non-retryable failure flushing batch to StarRocks, aborting retries. label[{}]",
+                            flushData.getLabel(), e);
+                    throw new IOException(e);
+                }
                 LOG.warn("Failed to flush batch data to StarRocks, retry times = {}", i, e);
                 if (i >= writerOptions.getMaxRetries()) {
                     throw new IOException(e);

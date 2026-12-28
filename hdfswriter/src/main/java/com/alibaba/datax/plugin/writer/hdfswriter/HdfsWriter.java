@@ -82,7 +82,7 @@ public class HdfsWriter extends Writer {
             }
             //writeMode check
             this.writeMode = this.writerSliceConfig.getNecessaryValue(Key.WRITE_MODE, HdfsWriterErrorCode.REQUIRED_VALUE);
-            writeMode = writeMode.toLowerCase().trim();
+            writeMode = writeMode.toLowerCase(Locale.ROOT).trim();
             Set<String> supportedWriteModes = Sets.newHashSet("append", "nonconflict", "truncate");
             if (!supportedWriteModes.contains(writeMode)) {
                 throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
@@ -108,7 +108,7 @@ public class HdfsWriter extends Writer {
                 if(StringUtils.isBlank(compress) ){
                     this.writerSliceConfig.set(Key.COMPRESS, null);
                 }else {
-                    compress = compress.toUpperCase().trim();
+                    compress = compress.toUpperCase(Locale.ROOT).trim();
                     if(!textSupportedCompress.contains(compress) ){
                         throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
                                 String.format("目前TEXT FILE仅支持GZIP、BZIP2 两种压缩, 不支持您配置的 compress 模式 : [%s]",
@@ -120,7 +120,7 @@ public class HdfsWriter extends Writer {
                 // 未配置时保持 compress 为空，不能补写为 NONE：
                 // NONE 表示显式不压缩，而未配置时写入端沿用 Hive 默认压缩（ZLIB），两者行为不同。
                 if(null != compress){
-                    compress = compress.toUpperCase().trim();
+                    compress = compress.toUpperCase(Locale.ROOT).trim();
                     if(!orcSupportedCompress.contains(compress)){
                         throw DataXException.asDataXException(HdfsWriterErrorCode.ILLEGAL_VALUE,
                                 String.format("目前ORC FILE仅支持NONE、SNAPPY、ZLIB压缩, 不支持您配置的 compress 模式 : [%s]",
@@ -230,7 +230,7 @@ public class HdfsWriter extends Writer {
                 fileSuffix = UUID.randomUUID().toString().replace('-', '_');
                 if (fileType.equalsIgnoreCase("PARQUET")) {
                     if (StringUtils.isNotBlank(this.compress)) {
-                        fileSuffix += "." + this.compress.toLowerCase();
+                        fileSuffix += "." + this.compress.toLowerCase(Locale.ROOT);
                     }
                     fileSuffix += ".parquet";
                 }

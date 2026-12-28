@@ -112,9 +112,9 @@ public final class WriterUtil {
     }
 
     public static String getWriteTemplate(List<String> columnHolders, List<String> valueHolders, String writeMode, DataBaseType dataBaseType, boolean forceUseUpdate) {
-        boolean isWriteModeLegal = writeMode.trim().toLowerCase().startsWith("insert")
-                || writeMode.trim().toLowerCase().startsWith("replace")
-                || writeMode.trim().toLowerCase().startsWith("update");
+        boolean isWriteModeLegal = writeMode.trim().toLowerCase(Locale.ROOT).startsWith("insert")
+                || writeMode.trim().toLowerCase(Locale.ROOT).startsWith("replace")
+                || writeMode.trim().toLowerCase(Locale.ROOT).startsWith("update");
 
         if (!isWriteModeLegal) {
             throw DataXException.asDataXException(DBUtilErrorCode.ILLEGAL_VALUE,

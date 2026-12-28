@@ -1,6 +1,8 @@
 package com.alibaba.datax.plugin.writer.oceanbasev10writer.task;
 
 import com.alibaba.datax.common.constant.PluginType;
+import com.alibaba.datax.common.element.BoolColumn;
+import com.alibaba.datax.common.element.BytesColumn;
 import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.DataXException;
@@ -88,6 +90,34 @@ class ConcurrentTableWriterTaskTest {
     void stopWorker() {
         writer.destory();
         producer.shutdownNow();
+    }
+
+    @Test
+    void mysqlModeBindsBooleanBitValuesWithoutStringConversion() throws SQLException {
+        PreparedStatement statement = mock(PreparedStatement.class);
+        task.fillPreparedStatementColumnType(statement, 0, Types.BIT, "BIT", new BoolColumn(true));
+        task.fillPreparedStatementColumnType(statement, 1, Types.BIT, "BIT", new BoolColumn(false));
+        task.fillPreparedStatementColumnType(statement, 2, Types.BIT, "BIT", new BoolColumn());
+
+        verify(statement).setBoolean(1, true);
+        verify(statement).setBoolean(2, false);
+        verify(statement).setNull(3, Types.BIT);
+        verifyNoMoreInteractions(statement);
+    }
+
+    @Test
+    void preservesOtherBitBindings() throws SQLException {
+        PreparedStatement statement = mock(PreparedStatement.class);
+        byte[] bits = {(byte) 0xa5};
+        task.fillPreparedStatementColumnType(statement, 0, Types.VARBINARY, "BIT", new BytesColumn(bits));
+        task.fillPreparedStatementColumnType(statement, 1, Types.BIT, "BIT", new StringColumn("1"));
+        ReflectionTestUtils.setField(task, "isOracleCompatibleMode", true);
+        task.fillPreparedStatementColumnType(statement, 2, Types.BIT, "BIT", new BoolColumn(true));
+
+        verify(statement).setBytes(1, bits);
+        verify(statement).setString(2, "1");
+        verify(statement).setString(3, "true");
+        verifyNoMoreInteractions(statement);
     }
 
     @Test

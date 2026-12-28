@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
 import java.io.InputStream;
 import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 
@@ -194,6 +195,13 @@ public class HdfsReader extends Reader {
             // int splitNumber = adviceNumber;
             int splitNumber = this.sourceFiles.size();
             if (0 == splitNumber) {
+                if (this.readerOriginConfig.getBool(Key.SUCCESS_ON_NO_FILE, false)) {
+                    // 框架要求至少一个分片，空文件列表让 Task 正常结束且不发送记录。
+                    Configuration emptySlice = this.readerOriginConfig.clone();
+                    emptySlice.set(Constant.SOURCE_FILES, Collections.emptyList());
+                    readerSplitConfigs.add(emptySlice);
+                    return readerSplitConfigs;
+                }
                 throw DataXException.asDataXException(HdfsReaderErrorCode.EMPTY_DIR_EXCEPTION,
                         String.format("未能找到待读取的文件,请确认您的配置项path: %s", this.readerOriginConfig.getString(Key.PATH)));
             }
