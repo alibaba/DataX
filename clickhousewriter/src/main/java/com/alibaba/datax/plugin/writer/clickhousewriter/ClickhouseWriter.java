@@ -1,6 +1,7 @@
 package com.alibaba.datax.plugin.writer.clickhousewriter;
 
 import com.alibaba.datax.common.element.Column;
+import com.alibaba.datax.common.element.DateColumn;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.CommonErrorCode;
 import com.alibaba.datax.common.exception.DataXException;
@@ -12,6 +13,7 @@ import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
+import org.apache.commons.lang3.StringUtils;
 
 import java.sql.Array;
 import java.sql.Connection;
@@ -20,6 +22,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class ClickhouseWriter extends Writer {
@@ -58,6 +61,33 @@ public class ClickhouseWriter extends Writer {
 	}
 
 	public static class Task extends Writer.Task {
+		private static final Pattern DATE_TIME_64 = Pattern.compile("DateTime64\\(([0-9])(?:,\\s*'[^']+')?\\)");
+		private static final Pattern SECOND_PRECISION = Pattern.compile("\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}");
+
+		// clickhouse-jdbc 0.2.4 reports DateTime64 as OTHER. Keep DataX's formatted
+		// time zone and append only the digits the destination can store.
+		static String formatOtherValue(String typeName, Column column) {
+			String value = column.asString();
+			if (!(column instanceof DateColumn) || value == null
+					|| ((DateColumn) column).getSubType() != DateColumn.DateType.DATETIME) {
+				return value;
+			}
+			Matcher type = DATE_TIME_64.matcher(typeName);
+			if (!type.matches() || !SECOND_PRECISION.matcher(value).matches()) {
+				return value;
+			}
+			int scale = Integer.parseInt(type.group(1));
+			if (scale == 0) {
+				return value;
+			}
+			long nanos = ((DateColumn) column).getNanos();
+			if (nanos == 0) {
+				// DateColumn constructed from epoch milliseconds has no separate nanos.
+				nanos = Math.floorMod(column.asLong(), 1000L) * 1_000_000L;
+			}
+			return value + "." + StringUtils.leftPad(Long.toString(nanos), 9, '0').substring(0, scale);
+		}
+
 		private Configuration writerSliceConfig;
 
 		private CommonRdbmsWriter.Task commonRdbmsWriterSlave;
@@ -276,11 +306,12 @@ public class ClickhouseWriter extends Writer {
 				                                                   Column column) throws SQLException {
 					switch (columnSqltype) {
 						case Types.OTHER:
-							if (this.resultSetMetaData.getRight().get(columnIndex).startsWith("Tuple")) {
+							String typeName = this.resultSetMetaData.getRight().get(columnIndex);
+							if (typeName.startsWith("Tuple")) {
 								throw DataXException
 										.asDataXException(ClickhouseWriterErrorCode.TUPLE_NOT_SUPPORTED_ERROR, ClickhouseWriterErrorCode.TUPLE_NOT_SUPPORTED_ERROR.getDescription());
 							} else {
-								ps.setString(columnIndex + 1, column.asString());
+								ps.setString(columnIndex + 1, formatOtherValue(typeName, column));
 							}
 							return true;
 
