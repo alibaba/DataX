@@ -52,8 +52,9 @@ public class BufferedRecordTransformerExchanger extends TransformerExchanger imp
         this.channel = channel;
         this.configuration = channel.getConfiguration();
 
-        this.bufferSize = configuration
-                .getInt(CoreConstant.DATAX_CORE_TRANSPORT_EXCHANGER_BUFFERSIZE);
+        // MemoryChannel 等待整批入队，批次不能超过空队列的容量。
+        this.bufferSize = Math.min(channel.getCapacity(),
+                configuration.getInt(CoreConstant.DATAX_CORE_TRANSPORT_EXCHANGER_BUFFERSIZE));
         this.buffer = new ArrayList<Record>(bufferSize);
 
         //channel的queue默认大小为8M，原来为64M

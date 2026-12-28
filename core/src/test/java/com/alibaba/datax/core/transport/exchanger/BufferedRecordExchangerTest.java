@@ -4,26 +4,37 @@ import com.alibaba.datax.common.element.Record;
 import com.alibaba.datax.common.element.StringColumn;
 import com.alibaba.datax.common.exception.CommonErrorCode;
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.core.statistics.communication.Communication;
+import com.alibaba.datax.core.statistics.communication.CommunicationTool;
 import com.alibaba.datax.core.transport.channel.Channel;
 import com.alibaba.datax.core.transport.channel.memory.MemoryChannel;
 import com.alibaba.datax.core.transport.record.DefaultRecord;
 import com.alibaba.datax.core.transport.record.TerminateRecord;
+import com.alibaba.datax.core.util.container.CoreConstant;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import static org.mockito.Mockito.doAnswer;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -45,6 +56,14 @@ public class BufferedRecordExchangerTest {
                 "\"exchanger\": {\"bufferSize\": " + bufferSize + "}}}}");
     }
 
+    private static Channel mockChannel(Configuration configuration) {
+        Channel channel = mock(Channel.class);
+        when(channel.getConfiguration()).thenReturn(configuration);
+        when(channel.getCapacity()).thenReturn(
+                configuration.getInt(CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY));
+        return channel;
+    }
+
     private static DefaultRecord record(String value) {
         DefaultRecord record = new DefaultRecord();
         record.addColumn(new StringColumn(value));
@@ -55,8 +74,7 @@ public class BufferedRecordExchangerTest {
     @DisplayName("createRecord 返回默认 Record 实现")
     public void testCreateRecord() {
         Configuration configuration = config(2, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(
                 channel, mock(TaskPluginCollector.class));
@@ -69,8 +87,7 @@ public class BufferedRecordExchangerTest {
     @DisplayName("缓冲区满时自动 flush 到 channel")
     public void testAutoFlushWhenBufferFull() {
         Configuration configuration = config(2, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
         TaskPluginCollector collector = mock(TaskPluginCollector.class);
 
         // channel 收到的 buffer 会被复用并 clear，因此这里在调用发生时立即做快照
@@ -98,8 +115,7 @@ public class BufferedRecordExchangerTest {
     @DisplayName("terminate 会 flush 并写入 TerminateRecord 哨兵")
     public void testTerminate() {
         Configuration configuration = config(10, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(
                 channel, mock(TaskPluginCollector.class));
@@ -117,8 +133,7 @@ public class BufferedRecordExchangerTest {
     public void testOversizedRecordCollectedAsDirty() {
         // byteCapacity 设为 1 字节，任何一条正常记录都会超限
         Configuration configuration = config(10, 1);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
         TaskPluginCollector collector = mock(TaskPluginCollector.class);
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(channel, collector);
@@ -132,8 +147,7 @@ public class BufferedRecordExchangerTest {
     @DisplayName("shutdown 之后写入抛出 SHUT_DOWN_TASK")
     public void testShutdownRejectsWrite() {
         Configuration configuration = config(10, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(
                 channel, mock(TaskPluginCollector.class));
@@ -156,8 +170,7 @@ public class BufferedRecordExchangerTest {
     public void testWithRealChannel() {
         Configuration configuration = config(2, 1024 * 1024);
         MemoryChannel channel = new MemoryChannel(configuration);
-        channel.setCommunication(
-                new com.alibaba.datax.core.statistics.communication.Communication());
+        channel.setCommunication(new Communication());
         TaskPluginCollector collector = mock(TaskPluginCollector.class);
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(channel, collector);
@@ -177,12 +190,49 @@ public class BufferedRecordExchangerTest {
         assertEquals("c", received.get(2));
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @Timeout(5)
+    @DisplayName("缓冲区大于通道容量时，两种发送端都能按序传输并结束")
+    public void testBufferLargerThanChannel(boolean withTransformer) throws Exception {
+        Configuration configuration = config(3, 1024 * 1024);
+        configuration.set(CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY, 2);
+        MemoryChannel channel = new MemoryChannel(configuration);
+        Communication communication = new Communication();
+        channel.setCommunication(communication);
+        TaskPluginCollector collector = mock(TaskPluginCollector.class);
+        RecordSender sender = withTransformer
+                ? new BufferedRecordTransformerExchanger(0, 0, channel, communication,
+                        collector, Collections.emptyList())
+                : new BufferedRecordExchanger(channel, collector);
+        BufferedRecordExchanger receiver = new BufferedRecordExchanger(channel, collector);
+        ExecutorService writer = Executors.newSingleThreadExecutor();
+        try {
+            Future<?> consumed = writer.submit(() -> {
+                for (int i = 0; i < 5; i++) {
+                    assertEquals(String.valueOf(i), receiver.getFromReader().getColumn(0).asString());
+                }
+                assertNull(receiver.getFromReader());
+            });
+            for (int i = 0; i < 5; i++) {
+                sender.sendToWriter(record(String.valueOf(i)));
+            }
+            sender.terminate();
+            consumed.get();
+            assertEquals(5L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS));
+            assertEquals(5L, communication.getLongCounter(CommunicationTool.READ_SUCCEED_BYTES));
+            assertEquals(5L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_RECORDS));
+            assertEquals(5L, communication.getLongCounter(CommunicationTool.WRITE_RECEIVED_BYTES));
+        } finally {
+            writer.shutdownNow();
+        }
+    }
+
     @Test
     @DisplayName("getFromReader 读到 TerminateRecord 时返回 null 表示结束")
     public void testGetFromReaderReturnsNullOnTerminate() {
         Configuration configuration = config(10, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
         doAnswer(invocation -> {
             Collection<Record> records = invocation.getArgument(0);
             records.add(TerminateRecord.get());
@@ -199,8 +249,7 @@ public class BufferedRecordExchangerTest {
     @DisplayName("shutdown 时清理缓冲区与 channel，不向上抛异常")
     public void testShutdownSwallowsChannelError() {
         Configuration configuration = config(10, 1024 * 1024);
-        Channel channel = mock(Channel.class);
-        when(channel.getConfiguration()).thenReturn(configuration);
+        Channel channel = mockChannel(configuration);
         doThrow(new RuntimeException("clear failed")).when(channel).clear();
 
         BufferedRecordExchanger exchanger = new BufferedRecordExchanger(
