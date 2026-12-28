@@ -10,8 +10,10 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 import java.util.Date;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -86,6 +88,24 @@ public class ColumnTest {
         assertEquals(1609430400000L, new StringColumn("2021-01-01").asDate("yyyy-MM-dd").getTime());
         assertEquals(CommonErrorCode.CONVERT_NOT_SUPPORT,
                 assertThrows(DataXException.class, () -> new StringColumn("not-a-date").asDate()).getErrorCode());
+    }
+
+    @Test
+    @DisplayName("内置格式只匹配前缀时，优先使用能完整解析时间的扩展格式")
+    public void testStringColumnDateWithExtraFormats() {
+        Configuration config = Configuration.newDefault();
+        config.set("common.column.extraFormats", Arrays.asList(
+                "yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ssXXX"));
+        ColumnCast.bind(config);
+        try {
+            assertAll(
+                    () -> assertEquals(1609459200123L, new StringColumn("2021-01-01 08:00:00.123").asDate().getTime()),
+                    () -> assertEquals(1609459200000L, new StringColumn("2021-01-01T00:00:00Z").asDate().getTime()),
+                    // 没有完整匹配时，保留原有的前缀解析行为。
+                    () -> assertEquals(1609459200000L, new StringColumn("2021-01-01 08:00:00+08:00").asDate().getTime()));
+        } finally {
+            initColumnCast();
+        }
     }
 
     @Test

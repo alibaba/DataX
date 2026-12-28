@@ -8,6 +8,7 @@ import org.apache.commons.lang3.time.FastDateFormat;
 
 import java.io.UnsupportedEncodingException;
 import java.text.ParseException;
+import java.text.ParsePosition;
 import java.util.*;
 
 public final class ColumnCast {
@@ -54,11 +55,7 @@ class StringCast {
 
 	static String timeZone = "GMT+8";
 
-	static FastDateFormat dateFormatter;
-
-	static FastDateFormat timeFormatter;
-
-	static FastDateFormat datetimeFormatter;
+	private static FastDateFormat[] defaultFormatters;
 
 	static TimeZone timeZoner;
 
@@ -78,47 +75,52 @@ class StringCast {
 				StringCast.timeZone);
 		StringCast.timeZoner = TimeZone.getTimeZone(StringCast.timeZone);
 
-		StringCast.datetimeFormatter = FastDateFormat.getInstance(
-				StringCast.datetimeFormat, StringCast.timeZoner);
-		StringCast.dateFormatter = FastDateFormat.getInstance(
-				StringCast.dateFormat, StringCast.timeZoner);
-		StringCast.timeFormatter = FastDateFormat.getInstance(
-				StringCast.timeFormat, StringCast.timeZoner);
+		defaultFormatters = new FastDateFormat[] {
+				FastDateFormat.getInstance(datetimeFormat, timeZoner),
+				FastDateFormat.getInstance(dateFormat, timeZoner),
+				FastDateFormat.getInstance(timeFormat, timeZoner)
+		};
 
 		StringCast.encoding = configuration.getString("common.column.encoding",
 				StringCast.encoding);
 	}
 
 	static Date asDate(final StringColumn column) throws ParseException {
-		if (null == column.asString()) {
+		String value = column.asString();
+		if (null == value) {
 			return null;
 		}
 
-		try {
-			return StringCast.datetimeFormatter.parse(column.asString());
-		} catch (ParseException ignored) {
-		}
-
-		try {
-			return StringCast.dateFormatter.parse(column.asString());
-		} catch (ParseException ignored) {
-		}
-
-		ParseException e;
-		try {
-			return StringCast.timeFormatter.parse(column.asString());
-		} catch (ParseException ignored) {
-			e = ignored;
-		}
-
-		for (String format : StringCast.extraFormats) {
-			try{
-				return FastDateFormat.getInstance(format, StringCast.timeZoner).parse(column.asString());
-			} catch (ParseException ignored){
-				e = ignored;
+		// FastDateFormat 可以只解析前缀。优先完整匹配，避免丢失扩展格式中的毫秒或时区。
+		Date prefix = null;
+		for (int i = 0; i < defaultFormatters.length + extraFormats.size(); i++) {
+			FastDateFormat formatter;
+			if (i < defaultFormatters.length) {
+				formatter = defaultFormatters[i];
+			} else {
+				try {
+					formatter = FastDateFormat.getInstance(extraFormats.get(i - defaultFormatters.length), timeZoner);
+				} catch (IllegalArgumentException e) {
+					// 已有可用结果时，不让原本不会访问的非法格式影响转换。
+					if (prefix != null) {
+						return prefix;
+					}
+					throw e;
+				}
+			}
+			ParsePosition position = new ParsePosition(0);
+			Date parsed = formatter.parse(value, position);
+			if (parsed != null && position.getIndex() == value.length()) {
+				return parsed;
+			}
+			if (prefix == null) {
+				prefix = parsed;
 			}
 		}
-		throw e;
+		if (prefix != null) {
+			return prefix;
+		}
+		throw new ParseException("Unable to parse the date: " + value, 0);
 	}
 	
 	static Date asDate(final StringColumn column, String dateFormat) throws ParseException {
