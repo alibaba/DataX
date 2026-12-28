@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
@@ -76,8 +77,9 @@ public class StarRocksStreamLoadVisitor {
         }
         if (RESULT_FAILED.equals(loadResult.get(keyStatus))) {
             StringBuilder errorBuilder = new StringBuilder("Failed to flush data to StarRocks.\n");
-            if (loadResult.containsKey("Message")) {
-                errorBuilder.append(loadResult.get("Message"));
+            String message = loadResult.containsKey("Message") ? String.valueOf(loadResult.get("Message")) : "";
+            if (!message.isEmpty()) {
+                errorBuilder.append(message);
                 errorBuilder.append('\n');
             }
             if (loadResult.containsKey("ErrorURL")) {
@@ -92,12 +94,38 @@ public class StarRocksStreamLoadVisitor {
                 errorBuilder.append(JSON.toJSONString(loadResult));
                 errorBuilder.append('\n');
             }
+            Integer httpCode = loadResult.get("_httpCode") instanceof Integer ? (Integer) loadResult.get("_httpCode") : null;
+            if (!isRetryableFailure(httpCode, message)) {
+                throw new StarRocksStreamLoadFailedException(errorBuilder.toString(), loadResult, false, false);
+            }
             throw new IOException(errorBuilder.toString());
         } else if (RESULT_LABEL_EXISTED.equals(loadResult.get(keyStatus))) {
             LOG.debug(new StringBuilder("StreamLoad response:\n").append(JSON.toJSONString(loadResult)).toString());
             // has to block-checking the state to get the final result
             checkLabelState(host, flushData.getLabel());
         }
+    }
+
+    static boolean isRetryableFailure(Integer httpCode, String message) {
+        if (httpCode != null && (httpCode == 401 || httpCode == 403 || httpCode == 404 || httpCode == 413)) {
+            return false;
+        }
+        if (message == null || message.isEmpty()) {
+            return true;
+        }
+        String lower = message.toLowerCase(Locale.ROOT);
+        if (lower.contains("exceed the max size")
+                || lower.contains("strip_outer_array")
+                || lower.contains("value is array type in json")
+                || lower.contains("data_quality_error")
+                || lower.contains("too many filtered rows")
+                || lower.contains("access denied")
+                || lower.contains("unknown database")
+                || lower.contains("unknown table")
+                || lower.contains("does not exist")) {
+            return false;
+        }
+        return true;
     }
 
     private String getAvailableHost() {
@@ -260,7 +288,7 @@ public class StarRocksStreamLoadVisitor {
                     String errorText;
                     try {
                         HttpEntity respEntity = resp.getEntity();
-                        errorText = EntityUtils.toString(respEntity);
+                        errorText = respEntity == null ? "" : EntityUtils.toString(respEntity);
                     } catch (Exception err) {
                         errorText = "find errorText failed: " + err.getMessage();
                     }
@@ -268,6 +296,7 @@ public class StarRocksStreamLoadVisitor {
                     Map<String, Object> errorMap = new HashMap<>();
                     errorMap.put("Status", "Fail");
                     errorMap.put("Message", errorText);
+                    errorMap.put("_httpCode", code);
                     return errorMap;
                 }
                 HttpEntity respEntity = resp.getEntity();
