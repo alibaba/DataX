@@ -187,13 +187,11 @@ public class CommonRdbmsReader {
             Connection conn = DBUtil.getConnection(this.dataBaseType, jdbcUrl,
                     username, password);
 
-            // session config .etc related
-            DBUtil.dealWithSessionConfig(conn, readerSliceConfig,
-                    this.dataBaseType, basicMsg);
-
             int columnNumber = 0;
             ResultSet rs = null;
             try {
+                DBUtil.dealWithSessionConfig(conn, readerSliceConfig,
+                        this.dataBaseType, basicMsg);
                 rs = DBUtil.query(conn, querySql, fetchSize);
                 queryPerfRecord.end();
 

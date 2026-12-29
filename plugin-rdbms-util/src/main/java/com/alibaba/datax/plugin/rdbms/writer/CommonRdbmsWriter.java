@@ -157,11 +157,13 @@ public class CommonRdbmsWriter {
 
                     Connection conn = DBUtil.getConnection(dataBaseType,
                             jdbcUrl, username, password);
-                    LOG.info("Begin to execute preSqls:[{}]. context info:{}.",
-                            StringUtils.join(renderedPreSqls, ";"), jdbcUrl);
-
-                    WriterUtil.executeSqls(conn, renderedPreSqls, jdbcUrl, dataBaseType);
-                    DBUtil.closeDBResources(null, null, conn);
+                    try {
+                        LOG.info("Begin to execute preSqls:[{}]. context info:{}.",
+                                StringUtils.join(renderedPreSqls, ";"), jdbcUrl);
+                        WriterUtil.executeSqls(conn, renderedPreSqls, jdbcUrl, dataBaseType);
+                    } finally {
+                        DBUtil.closeDBResources(null, null, conn);
+                    }
                 }
                 }
             }
@@ -199,11 +201,13 @@ public class CommonRdbmsWriter {
                     Connection conn = DBUtil.getConnection(this.dataBaseType,
                             jdbcUrl, username, password);
 
-                    LOG.info(
-                            "Begin to execute postSqls:[{}]. context info:{}.",
-                            StringUtils.join(renderedPostSqls, ";"), jdbcUrl);
-                    WriterUtil.executeSqls(conn, renderedPostSqls, jdbcUrl, dataBaseType);
-                    DBUtil.closeDBResources(null, null, conn);
+                    try {
+                        LOG.info("Begin to execute postSqls:[{}]. context info:{}.",
+                                StringUtils.join(renderedPostSqls, ";"), jdbcUrl);
+                        WriterUtil.executeSqls(conn, renderedPostSqls, jdbcUrl, dataBaseType);
+                    } finally {
+                        DBUtil.closeDBResources(null, null, conn);
+                    }
                 }
             }
         }
@@ -307,34 +311,32 @@ public class CommonRdbmsWriter {
             Connection connection = DBUtil.getConnection(this.dataBaseType,
                     this.jdbcUrl, username, password);
 
-            DBUtil.dealWithSessionConfig(connection, writerSliceConfig,
-                    this.dataBaseType, BASIC_MESSAGE);
-
-            int tableNumber = writerSliceConfig.getInt(
-                    Constant.TABLE_NUMBER_MARK);
-            if (tableNumber != 1) {
-                LOG.info("Begin to execute preSqls:[{}]. context info:{}.",
-                        StringUtils.join(this.preSqls, ";"), BASIC_MESSAGE);
-                WriterUtil.executeSqls(connection, this.preSqls, BASIC_MESSAGE, dataBaseType);
+            try {
+                DBUtil.dealWithSessionConfig(connection, writerSliceConfig,
+                        this.dataBaseType, BASIC_MESSAGE);
+                int tableNumber = writerSliceConfig.getInt(Constant.TABLE_NUMBER_MARK);
+                if (tableNumber != 1) {
+                    LOG.info("Begin to execute preSqls:[{}]. context info:{}.",
+                            StringUtils.join(this.preSqls, ";"), BASIC_MESSAGE);
+                    WriterUtil.executeSqls(connection, this.preSqls, BASIC_MESSAGE, dataBaseType);
+                }
+            } finally {
+                DBUtil.closeDBResources(null, null, connection);
             }
-
-            DBUtil.closeDBResources(null, null, connection);
         }
 
         public void startWriteWithConnection(RecordReceiver recordReceiver, TaskPluginCollector taskPluginCollector, Connection connection) {
             this.taskPluginCollector = taskPluginCollector;
 
-            // 用于写入数据的时候的类型根据目的表字段类型转换
-            this.resultSetMetaData = DBUtil.getColumnMetaData(connection,
-                    this.table, StringUtils.join(columnsForMetaProbe(), ","));
-            // 写数据库的SQL语句
-            calcWriteRecordSql();
-
             this.currentWriteConnection = connection;
-
-            List<Record> writeBuffer = new ArrayList<Record>(this.batchSize);
-            int bufferBytes = 0;
             try {
+                // 元数据查询和 SQL 构造失败时也要关闭连接。
+                this.resultSetMetaData = DBUtil.getColumnMetaData(connection,
+                        this.table, StringUtils.join(columnsForMetaProbe(), ","));
+                calcWriteRecordSql();
+
+                List<Record> writeBuffer = new ArrayList<Record>(this.batchSize);
+                int bufferBytes = 0;
                 Record record;
                 while ((record = recordReceiver.getFromReader()) != null) {
                     if (record.getColumnNumber() != this.columnNumber) {
@@ -366,8 +368,6 @@ public class CommonRdbmsWriter {
                 throw DataXException.asDataXException(
                         DBUtilErrorCode.WRITE_DATA_ERROR, e);
             } finally {
-                writeBuffer.clear();
-                bufferBytes = 0;
                 DBUtil.closeDBResources(null, null, this.currentWriteConnection);
             }
         }
@@ -378,8 +378,14 @@ public class CommonRdbmsWriter {
                                TaskPluginCollector taskPluginCollector) {
             Connection connection = DBUtil.getConnection(this.dataBaseType,
                     this.jdbcUrl, username, password);
-            DBUtil.dealWithSessionConfig(connection, writerSliceConfig,
-                    this.dataBaseType, BASIC_MESSAGE);
+            try {
+                DBUtil.dealWithSessionConfig(connection, writerSliceConfig,
+                        this.dataBaseType, BASIC_MESSAGE);
+            } catch (RuntimeException | Error e) {
+                // 此时连接尚未交给 startWriteWithConnection。
+                DBUtil.closeDBResources(null, null, connection);
+                throw e;
+            }
             startWriteWithConnection(recordReceiver, taskPluginCollector, connection);
         }
 
@@ -396,10 +402,13 @@ public class CommonRdbmsWriter {
             Connection connection = DBUtil.getConnection(this.dataBaseType,
                     this.jdbcUrl, username, password);
 
-            LOG.info("Begin to execute postSqls:[{}]. context info:{}.",
-                    StringUtils.join(this.postSqls, ";"), BASIC_MESSAGE);
-            WriterUtil.executeSqls(connection, this.postSqls, BASIC_MESSAGE, dataBaseType);
-            DBUtil.closeDBResources(null, null, connection);
+            try {
+                LOG.info("Begin to execute postSqls:[{}]. context info:{}.",
+                        StringUtils.join(this.postSqls, ";"), BASIC_MESSAGE);
+                WriterUtil.executeSqls(connection, this.postSqls, BASIC_MESSAGE, dataBaseType);
+            } finally {
+                DBUtil.closeDBResources(null, null, connection);
+            }
         }
 
         public void destroy(Configuration writerSliceConfig) {
@@ -451,8 +460,9 @@ public class CommonRdbmsWriter {
                     preparedStatement = null;
                     sleepBeforeRetry(attempt + 1);
                     connection = createNewConnection();
-                    applySessionConfig(connection);
+                    // 先更新收尾要关闭的连接，再恢复 session。
                     this.currentWriteConnection = connection;
+                    applySessionConfig(connection);
                 } catch (Exception e) {
                     throw DataXException.asDataXException(
                             DBUtilErrorCode.WRITE_DATA_ERROR, e);
