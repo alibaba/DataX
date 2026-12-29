@@ -21,7 +21,7 @@ import com.starrocks.connector.datax.plugin.writer.starrockswriter.StarRocksWrit
 import com.starrocks.connector.datax.plugin.writer.starrockswriter.row.StarRocksDelimiterParser;
 
 public class StarRocksWriterManager {
-    
+
     private static final Logger LOG = LoggerFactory.getLogger(StarRocksWriterManager.class);
 
     private final StarRocksStreamLoadVisitor starrocksStreamLoadVisitor;
@@ -29,7 +29,7 @@ public class StarRocksWriterManager {
     private final boolean isJsonFormat;
     private final int rowDelimiterBytes;
 
-    private final List<byte[]> buffer = new ArrayList<>();
+    private List<byte[]> buffer = new ArrayList<>();
     private int batchCount = 0;
     private long batchSize = 0;
     private long batchWireSize = 0;
@@ -130,20 +130,22 @@ public class StarRocksWriterManager {
             }
             return;
         }
-        flushQueue.put(new StarRocksFlushTuple(label, batchSize,  new ArrayList<>(buffer)));
+        List<byte[]> batchToFlush = buffer;
+        long bytesToFlush = batchSize;
+        buffer = new ArrayList<>(Math.min(Math.max(batchToFlush.size(), 16), 1024));
+        batchCount = 0;
+        batchSize = 0;
+        batchWireSize = 0;
+        flushQueue.put(new StarRocksFlushTuple(label, bytesToFlush, batchToFlush));
         if (waitUtilDone) {
             // wait the last flush
             waitAsyncFlushingDone();
         }
-        buffer.clear();
-        batchCount = 0;
-        batchSize = 0;
-        batchWireSize = 0;
     }
-    
+
     public synchronized void close() {
         if (!closed) {
-            closed = true;            
+            closed = true;
             try {
                 String label = createBatchLabel();
                 if (batchCount > 0) {
@@ -154,6 +156,9 @@ public class StarRocksWriterManager {
                 flush(label, true);
             } catch (Exception e) {
                 throw new RuntimeException("Writing records to StarRocks failed.", e);
+            } finally {
+                stopScheduler();
+                starrocksStreamLoadVisitor.close();
             }
         }
         checkFlushException();
@@ -170,16 +175,16 @@ public class StarRocksWriterManager {
 
     private void startAsyncFlushing() {
         // start flush thread
-        Thread flushThread = new Thread(new Runnable(){
+        Thread flushThread = new Thread(new Runnable() {
             public void run() {
-                while(true) {
+                while (true) {
                     try {
                         asyncFlush();
                     } catch (Exception e) {
                         flushException = e;
                     }
                 }
-            }   
+            }
         });
         flushThread.setDaemon(true);
         flushThread.start();
@@ -188,7 +193,7 @@ public class StarRocksWriterManager {
     private void waitAsyncFlushingDone() throws InterruptedException {
         // wait previous flushings
         for (int i = 0; i <= writerOptions.getFlushQueueLength(); i++) {
-            flushQueue.put(new StarRocksFlushTuple("", 0l, null));
+            flushQueue.put(new StarRocksFlushTuple("", 0L, null));
         }
         checkFlushException();
     }
@@ -219,13 +224,13 @@ public class StarRocksWriterManager {
                 if (i >= writerOptions.getMaxRetries()) {
                     throw new IOException(e);
                 }
-                if (e instanceof StarRocksStreamLoadFailedException && ((StarRocksStreamLoadFailedException)e).needReCreateLabel()) {
+                if (e instanceof StarRocksStreamLoadFailedException && ((StarRocksStreamLoadFailedException) e).needReCreateLabel()) {
                     String newLabel = createBatchLabel();
                     LOG.warn(String.format("Batch label changed from [%s] to [%s]", flushData.getLabel(), newLabel));
                     flushData.setLabel(newLabel);
                 }
                 try {
-                    Thread.sleep(1000l * Math.min(i + 1, 10));
+                    Thread.sleep(1000L * Math.min(i + 1, 10));
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                     throw new IOException("Unable to flush, interrupted while doing another attempt", e);
