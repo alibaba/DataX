@@ -1,6 +1,12 @@
 package com.alibaba.datax.plugin.reader.oraclereader;
 
+import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.common.util.DriverLoaderTestSupport;
+import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
+import com.alibaba.datax.plugin.rdbms.util.DBUtil;
+import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
+import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.junit.jupiter.Container;
@@ -9,10 +15,17 @@ import org.testcontainers.oracle.OracleContainer;
 
 import java.io.File;
 import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.Statement;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Oracle Reader 驱动版本可配（DriverLoader）集成测试。
@@ -40,6 +53,47 @@ public class OracleReaderDriverVersionIntegrationTest {
                 "19", DriverLoaderTestSupport.findJar("ojdbc8-19.33"),
                 "21", DriverLoaderTestSupport.findJar("ojdbc8-21.24"),
                 "23", DriverLoaderTestSupport.findJar("ojdbc8-23.26"));
+    }
+
+    @Test
+    @DisplayName("带双引号的切分列按 JDBC 元数据原始大小写匹配，并保留到切分 SQL (#625)")
+    public void quotedSplitKey() throws Exception {
+        int previousTimeout = DriverManager.getLoginTimeout();
+        try (Connection conn = DBUtil.getConnectionWithoutRetry(
+                DataBaseType.Oracle, ORACLE.getJdbcUrl(), ORACLE.getUsername(), ORACLE.getPassword());
+             Statement statement = conn.createStatement()) {
+            statement.execute("CREATE TABLE split_orders AS SELECT LEVEL AS \"orderId\" FROM dual CONNECT BY LEVEL <= 50");
+            Configuration config = Configuration.from(
+                    "{\"connection\":[{\"jdbcUrl\":[],\"table\":[\"split_orders\"]}]}");
+            config.set("username", ORACLE.getUsername());
+            config.set("password", ORACLE.getPassword());
+            config.set("connection[0].jdbcUrl[0]", ORACLE.getJdbcUrl());
+            config.set("column", Collections.singletonList("\"orderId\""));
+            config.set("splitPk", "\"orderId\"");
+            config.set("samplePercentage", 50);
+            config.set("splitFactor", 1);
+            CommonRdbmsReader.Job job = new CommonRdbmsReader.Job(DataBaseType.Oracle);
+            Configuration wrongCase = config.clone();
+            wrongCase.set("splitPk", "\"ORDERID\"");
+            DataXException error = assertThrows(DataXException.class, () -> job.init(wrongCase));
+            assertEquals(DBUtilErrorCode.ILLEGAL_SPLIT_PK, error.getErrorCode());
+
+            job.init(config);
+            List<Configuration> splits = job.split(config, 3);
+            assertTrue(splits.size() > 1);
+            Set<Integer> ids = new HashSet<>();
+            for (Configuration split : splits) {
+                try (ResultSet rows = statement.executeQuery(split.getString("querySql"))) {
+                    while (rows.next()) {
+                        assertTrue(ids.add(rows.getInt(1)), "duplicate row across splits");
+                    }
+                }
+            }
+            assertEquals(50, ids.size());
+        } finally {
+            DriverManager.setLoginTimeout(previousTimeout);
+            DBUtil.releaseRsExecutor();
+        }
     }
 
     private void assertConnectsWithVersion(String selectVersion, String expected) throws Exception {

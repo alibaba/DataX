@@ -1,9 +1,11 @@
 package com.alibaba.datax.plugin.rdbms.util;
 
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.util.ListUtil;
 
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -18,7 +20,16 @@ public enum DataBaseType {
     MariaDB("mysql", "org.mariadb.jdbc.Driver"),
     Tddl("mysql", "com.mysql.jdbc.Driver"),
     DRDS("drds", "com.mysql.jdbc.Driver"),
-    Oracle("oracle", "oracle.jdbc.OracleDriver"),
+    Oracle("oracle", "oracle.jdbc.OracleDriver") {
+        @Override
+        public boolean hasSplitPk(List<String> columns, String splitPk) {
+            // JDBC returns the exact name of a quoted identifier without the surrounding quotes.
+            if (splitPk.length() >= 2 && splitPk.startsWith("\"") && splitPk.endsWith("\"")) {
+                return columns.contains(splitPk.substring(1, splitPk.length() - 1));
+            }
+            return super.hasSplitPk(columns, splitPk);
+        }
+    },
     SQLServer("sqlserver", "com.microsoft.sqlserver.jdbc.SQLServerDriver"),
     PostgreSQL("postgresql", "org.postgresql.Driver"),
     PolarDBO("polardbo", "com.aliyun.polardb2.Driver"),
@@ -273,6 +284,11 @@ public enum DataBaseType {
         }
 
         return result;
+    }
+
+    /** Match the configured split key against JDBC metadata without rewriting the SQL identifier. */
+    public boolean hasSplitPk(List<String> columns, String splitPk) {
+        return ListUtil.valueToLowerCase(columns).contains(splitPk.toLowerCase(Locale.ROOT));
     }
 
     public String formatPk(String splitPk) {

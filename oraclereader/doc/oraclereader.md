@@ -184,6 +184,8 @@ OracleReader插件实现了从Oracle读取数据。在底层实现上，OracleRe
 
 	  推荐splitPk用户使用表主键，因为表主键通常情况下比较均匀，因此切分出来的分片也不容易出现数据热点。
 
+	  如果建表时用双引号保留了列名的大小写，例如 `"orderId"`，请在 JSON 中写成 `"splitPk": "\"orderId\""`。列名校验区分大小写，生成切分 SQL 时会保留双引号。
+
 	  目前splitPk仅支持整形、字符串型数据切分，`不支持浮点、日期等其他类型`。如果用户指定其他非支持类型，OracleReader将报错！
 
 	 splitPk如果不填写，将视作用户不对单表进行切分，OracleReader使用单通道同步全量数据。
