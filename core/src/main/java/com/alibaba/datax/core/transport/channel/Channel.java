@@ -31,8 +31,6 @@ public abstract class Channel {
 
     protected long recordSpeed; // tps: records/s
 
-    protected long flowControlInterval;
-
     protected volatile boolean isClosed = false;
 
     protected Configuration configuration = null;
@@ -45,16 +43,29 @@ public abstract class Channel {
 
     private Communication currentCommunication;
 
-    private Communication lastCommunication = new Communication();
+    // 漏桶限速：按最长 1 分钟的滚动窗口核算“累计推送量 vs 限速允许量”，保证平均速率≤限速。
+    // 窗口滚动重置界定信用/欠账累积，避免长时间空闲/背压后突发，也避免欠账无限累积。
+    private long flowControlWindowStart = 0;
+    private long flowControlWindowRecords = 0;
+    private long flowControlWindowBytes = 0;
+    private static final long FLOW_CONTROL_WINDOW_MS = 60_000L;
+    // 单次 sleep 上限：大批次的补偿分摊到后续多次推送，避免一次性睡很久导致任务假死。
+    private static final long FLOW_CONTROL_MAX_SLEEP_MS = 1_000L;
 
     public Channel(final Configuration configuration) {
         //channel的queue里默认record为1万条。原来为512条
         int capacity = configuration.getInt(
                 CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY, 2048);
-        long byteSpeed = configuration.getLong(
-                CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_BYTE, 1024 * 1024);
-        long recordSpeed = configuration.getLong(
-                CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_RECORD, 10000);
+        // 限速只在 job.setting.speed 一处配置：byte/record >0 即把作业总限速
+        // 按总通道数均分到本通道。不再读取 core.transport.channel.speed.*（已移除）。
+        long jobByteSpeed = configuration.getLong(
+                CoreConstant.DATAX_JOB_SETTING_SPEED_BYTE, 0);
+        long jobRecordSpeed = configuration.getLong(
+                CoreConstant.DATAX_JOB_SETTING_SPEED_RECORD, 0);
+        int totalChannels = configuration.getInt(
+                CoreConstant.DATAX_CORE_CONTAINER_JOB_CHANNEL, 1);
+        long byteSpeed = perChannelSpeed(jobByteSpeed, totalChannels);
+        long recordSpeed = perChannelSpeed(jobRecordSpeed, totalChannels);
 
         if (capacity <= 0) {
             throw new IllegalArgumentException(String.format(
@@ -76,12 +87,24 @@ public abstract class Channel {
         this.capacity = capacity;
         this.byteSpeed = byteSpeed;
         this.recordSpeed = recordSpeed;
-        this.flowControlInterval = configuration.getLong(
-                CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_FLOWCONTROLINTERVAL, 1000);
         //channel的queue默认大小为8M，原来为64M
         this.byteCapacity = configuration.getInt(
                 CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY_BYTE, 8 * 1024 * 1024);
         this.configuration = configuration;
+    }
+
+    /**
+     * 把作业总限速均分到单个通道。总量非正 → -1（不限速）。
+     * 总量小于通道数时整除为 0 会退化成不限速，故至少取 1
+     * （此时 N 个通道各限 1，总量最多超出设定值 N 个单位，可忽略）。
+     */
+    private static long perChannelSpeed(long jobTotalSpeed, int totalChannels) {
+        if (jobTotalSpeed <= 0) {
+            return -1;
+        }
+        int channels = totalChannels > 0 ? totalChannels : 1;
+        long perChannel = jobTotalSpeed / channels;
+        return perChannel > 0 ? perChannel : 1;
     }
 
     public void close() {
@@ -114,7 +137,6 @@ public abstract class Channel {
 
     public void setCommunication(final Communication communication) {
         this.currentCommunication = communication;
-        this.lastCommunication.reset();
     }
 
     public void push(final Record r) {
@@ -212,52 +234,47 @@ public abstract class Channel {
             return;
         }
 
-        long lastTimestamp = lastCommunication.getTimestamp();
-        long nowTimestamp = System.currentTimeMillis();
-        long interval = nowTimestamp - lastTimestamp;
-        if (interval - this.flowControlInterval >= 0) {
-            long byteLimitSleepTime = 0;
-            long recordLimitSleepTime = 0;
-            if (isChannelByteSpeedLimit) {
-                long currentByteSpeed = (CommunicationTool.getTotalReadBytes(currentCommunication) -
-                        CommunicationTool.getTotalReadBytes(lastCommunication)) * 1000 / interval;
-                if (currentByteSpeed > this.byteSpeed) {
-                    // 计算根据byteLimit得到的休眠时间
-                    byteLimitSleepTime = currentByteSpeed * interval / this.byteSpeed
-                            - interval;
-                }
-            }
+        // 漏桶限速（最长 1 分钟滚动窗口）：窗口内按限速速率算“允许推送量”，
+        // 实际推送量超出就 sleep 超出部分所需时间。每批含首批都参与，无初始突发，平均速率≤限速；
+        // byte/record 两维取较严者。窗口滚动重置界定信用/欠账；单次 sleep 封顶，
+        // 大批次补偿分摊到后续推送，避免一次性超长 sleep 看起来像假死。
+        long now = System.currentTimeMillis();
+        if (flowControlWindowStart == 0) {
+            flowControlWindowStart = now;
+        }
+        if (now - flowControlWindowStart >= FLOW_CONTROL_WINDOW_MS) {
+            flowControlWindowStart = now;
+            flowControlWindowRecords = 0;
+            flowControlWindowBytes = 0;
+        }
+        flowControlWindowRecords += recordSize;
+        flowControlWindowBytes += byteSize;
+        long elapsed = now - flowControlWindowStart;
 
-            if (isChannelRecordSpeedLimit) {
-                long currentRecordSpeed = (CommunicationTool.getTotalReadRecords(currentCommunication) -
-                        CommunicationTool.getTotalReadRecords(lastCommunication)) * 1000 / interval;
-                if (currentRecordSpeed > this.recordSpeed) {
-                    // 计算根据recordLimit得到的休眠时间
-                    recordLimitSleepTime = currentRecordSpeed * interval / this.recordSpeed
-                            - interval;
-                }
+        long sleepTime = 0;
+        if (isChannelRecordSpeedLimit) {
+            long allowedRecords = elapsed * this.recordSpeed / 1000;
+            if (flowControlWindowRecords > allowedRecords) {
+                sleepTime = Math.max(sleepTime,
+                        (flowControlWindowRecords - allowedRecords) * 1000 / this.recordSpeed);
             }
-
-            // 休眠时间取较大值
-            long sleepTime = byteLimitSleepTime < recordLimitSleepTime ?
-                    recordLimitSleepTime : byteLimitSleepTime;
-            if (sleepTime > 0) {
-                try {
-                    Thread.sleep(sleepTime);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+        }
+        if (isChannelByteSpeedLimit) {
+            long allowedBytes = elapsed * this.byteSpeed / 1000;
+            if (flowControlWindowBytes > allowedBytes) {
+                sleepTime = Math.max(sleepTime,
+                        (flowControlWindowBytes - allowedBytes) * 1000 / this.byteSpeed);
             }
-
-            lastCommunication.setLongCounter(CommunicationTool.READ_SUCCEED_BYTES,
-                    currentCommunication.getLongCounter(CommunicationTool.READ_SUCCEED_BYTES));
-            lastCommunication.setLongCounter(CommunicationTool.READ_FAILED_BYTES,
-                    currentCommunication.getLongCounter(CommunicationTool.READ_FAILED_BYTES));
-            lastCommunication.setLongCounter(CommunicationTool.READ_SUCCEED_RECORDS,
-                    currentCommunication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS));
-            lastCommunication.setLongCounter(CommunicationTool.READ_FAILED_RECORDS,
-                    currentCommunication.getLongCounter(CommunicationTool.READ_FAILED_RECORDS));
-            lastCommunication.setTimestamp(nowTimestamp);
+        }
+        if (sleepTime > 0) {
+            if (sleepTime > FLOW_CONTROL_MAX_SLEEP_MS) {
+                sleepTime = FLOW_CONTROL_MAX_SLEEP_MS;
+            }
+            try {
+                Thread.sleep(sleepTime);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

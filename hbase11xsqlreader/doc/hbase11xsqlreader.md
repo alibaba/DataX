@@ -41,7 +41,8 @@ hbase11xsqlreader插件实现了从Phoenix(HBase SQL)读取数据。在底层实
     "job": {
         "setting": {
             "speed": {
-            //设置传输速度，单位为byte/s，DataX运行会尽可能达到该速度但是不超过它.
+            //byte/record 为作业总限速（>0 即生效），按 channel 数均分（详见 userGuid.md「限速配置」）
+                "channel": 1,
                 "byte":10485760
             },  
             //出错限制
@@ -169,7 +170,8 @@ hbase11xsqlreader插件实现了从Phoenix(HBase SQL)读取数据。在底层实
     "job": {
         "setting": {
             "speed": {
-            //设置传输速度，单位为byte/s，DataX运行会尽可能达到该速度但是不超过它.
+            //byte/record 为作业总限速（>0 即生效），按 channel 数均分（详见 userGuid.md「限速配置」）
+                "channel": 1,
                 "byte":10485760
             },  
             //出错限制

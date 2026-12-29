@@ -27,6 +27,7 @@ RDBMSReader插件实现了从RDBMS读取数据。在底层实现上，RDBMSReade
     "job": {
         "setting": {
             "speed": {
+                "channel": 1,
                 "byte": 1048576
             },
             "errorLimit": {
@@ -80,6 +81,7 @@ RDBMSReader插件实现了从RDBMS读取数据。在底层实现上，RDBMSReade
     "job": {
         "setting": {
             "speed": {
+                "channel": 1,
                 "byte": 1048576
             },
             "errorLimit": {

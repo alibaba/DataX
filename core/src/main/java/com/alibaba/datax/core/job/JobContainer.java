@@ -92,6 +92,9 @@ public class JobContainer extends AbstractContainer {
 
     private int needChannelNumber;
 
+    /** speed.channel 缺省时的默认通道数。限速总量按此通道数均分。 */
+    private static final int DEFAULT_CHANNEL_NUMBER = 1;
+
     private int totalStage = 1;
 
     private ErrorRecordChecker errorLimit;
@@ -434,75 +437,37 @@ public class JobContainer extends AbstractContainer {
     }
 
     private void adjustChannelNumber() {
-        int needChannelNumberByByte = Integer.MAX_VALUE;
-        int needChannelNumberByRecord = Integer.MAX_VALUE;
+        // 通道数只由 speed.channel 决定（缺省默认 1）；byte/record 是作业总限速，不再反推通道数。
+        int channel = this.configuration.getInt(
+                CoreConstant.DATAX_JOB_SETTING_SPEED_CHANNEL, 0);
+        this.needChannelNumber = channel > 0 ? channel : DEFAULT_CHANNEL_NUMBER;
+        LOG.info("Job set Channel-Number to " + this.needChannelNumber + " channels.");
 
-        boolean isByteLimit = (this.configuration.getInt(
-                CoreConstant.DATAX_JOB_SETTING_SPEED_BYTE, 0) > 0);
-        if (isByteLimit) {
-            long globalLimitedByteSpeed = this.configuration.getInt(
-                    CoreConstant.DATAX_JOB_SETTING_SPEED_BYTE, 10 * 1024 * 1024);
-
-            // 在byte流控情况下，单个Channel流量最大值必须设置，否则报错！
-            Long channelLimitedByteSpeed = this.configuration
-                    .getLong(CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_BYTE);
-            if (channelLimitedByteSpeed == null || channelLimitedByteSpeed <= 0) {
-                throw DataXException.asDataXException(
-                        FrameworkErrorCode.CONFIG_ERROR,
-                        "在有总bps限速条件下，单个channel的bps值不能为空，也不能为非正数");
-            }
-
-            needChannelNumberByByte =
-                    (int) (globalLimitedByteSpeed / channelLimitedByteSpeed);
-            needChannelNumberByByte =
-                    needChannelNumberByByte > 0 ? needChannelNumberByByte : 1;
-            LOG.info("Job set Max-Byte-Speed to " + globalLimitedByteSpeed + " bytes.");
+        // 限速总量（byte/record >0 即生效，由 Channel 按总通道数均分到每个通道）
+        long byteSpeed = this.configuration.getLong(
+                CoreConstant.DATAX_JOB_SETTING_SPEED_BYTE, 0);
+        long recordSpeed = this.configuration.getLong(
+                CoreConstant.DATAX_JOB_SETTING_SPEED_RECORD, 0);
+        if (byteSpeed > 0) {
+            LOG.info("Job set Max-Byte-Speed to " + byteSpeed + " bytes.");
+        }
+        if (recordSpeed > 0) {
+            LOG.info("Job set Max-Record-Speed to " + recordSpeed + " records.");
         }
 
-        boolean isRecordLimit = (this.configuration.getInt(
-                CoreConstant.DATAX_JOB_SETTING_SPEED_RECORD, 0)) > 0;
-        if (isRecordLimit) {
-            long globalLimitedRecordSpeed = this.configuration.getInt(
-                    CoreConstant.DATAX_JOB_SETTING_SPEED_RECORD, 100000);
+        warnLegacyChannelSpeedKeys();
+    }
 
-            Long channelLimitedRecordSpeed = this.configuration.getLong(
-                    CoreConstant.DATAX_CORE_TRANSPORT_CHANNEL_SPEED_RECORD);
-            if (channelLimitedRecordSpeed == null || channelLimitedRecordSpeed <= 0) {
-                throw DataXException.asDataXException(FrameworkErrorCode.CONFIG_ERROR,
-                        "在有总tps限速条件下，单个channel的tps值不能为空，也不能为非正数");
-            }
-
-            needChannelNumberByRecord =
-                    (int) (globalLimitedRecordSpeed / channelLimitedRecordSpeed);
-            needChannelNumberByRecord =
-                    needChannelNumberByRecord > 0 ? needChannelNumberByRecord : 1;
-            LOG.info("Job set Max-Record-Speed to " + globalLimitedRecordSpeed + " records.");
+    /**
+     * 旧 core.transport.channel.speed.byte/record 单通道限速键已移除。
+     * 若用户 job 配置里仍写了这些键，提示迁移到 job.setting.speed.byte/record。
+     */
+    private void warnLegacyChannelSpeedKeys() {
+        if (this.configuration.get("core.transport.channel.speed.byte") != null
+                || this.configuration.get("core.transport.channel.speed.record") != null) {
+            LOG.warn("core.transport.channel.speed.byte/record 已废弃且不再生效，"
+                    + "请改用 job.setting.speed.byte/record（作业总限速，>0 即生效）。");
         }
-
-        // 取较小值
-        this.needChannelNumber = needChannelNumberByByte < needChannelNumberByRecord ?
-                needChannelNumberByByte : needChannelNumberByRecord;
-
-        // 如果从byte或record上设置了needChannelNumber则退出
-        if (this.needChannelNumber < Integer.MAX_VALUE) {
-            return;
-        }
-
-        boolean isChannelLimit = (this.configuration.getInt(
-                CoreConstant.DATAX_JOB_SETTING_SPEED_CHANNEL, 0) > 0);
-        if (isChannelLimit) {
-            this.needChannelNumber = this.configuration.getInt(
-                    CoreConstant.DATAX_JOB_SETTING_SPEED_CHANNEL);
-
-            LOG.info("Job set Channel-Number to " + this.needChannelNumber
-                    + " channels.");
-
-            return;
-        }
-
-        throw DataXException.asDataXException(
-                FrameworkErrorCode.CONFIG_ERROR,
-                "Job运行速度必须设置");
     }
 
     /**
@@ -520,6 +485,9 @@ public class JobContainer extends AbstractContainer {
 
         this.needChannelNumber = Math.min(this.needChannelNumber, taskNumber);
         PerfTrace.getInstance().setChannelNumber(needChannelNumber);
+
+        // 把最终总通道数下发到配置，供 Channel 把 job 总限速均分到每个通道。
+        this.configuration.set(CoreConstant.DATAX_CORE_CONTAINER_JOB_CHANNEL, this.needChannelNumber);
 
         /**
          * 通过获取配置信息得到每个taskGroup需要运行哪些tasks任务
