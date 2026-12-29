@@ -6,6 +6,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordReceiver;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import org.apache.commons.lang3.tuple.ImmutableTriple;
 import org.junit.Test;
@@ -472,6 +473,34 @@ public class CommonRdbmsWriterBatchRetryTest {
         assertEquals(0, task.newConnectionCalls);
         verify(c).rollback();
         verify(c).setAutoCommit(true);
+    }
+
+    @Test
+    public void closesReplacementWhenSessionSetupFails() throws Exception {
+        RetryTestTask task = newTask(1);
+        task.batchSize = 1;
+        task.table = "t";
+        task.writerSliceConfig = Configuration.newDefault();
+        task.writerSliceConfig.set("session", Arrays.asList("alter session set time_zone = 'UTC'"));
+        PreparedStatement ps = mock(PreparedStatement.class);
+        Connection original = connectionWith(ps);
+        stubColumnMetaData(original);
+        when(ps.executeBatch()).thenThrow(timeout());
+        Connection replacement = mock(Connection.class);
+        when(replacement.createStatement()).thenThrow(new SQLException("cannot set session"));
+        task.reconnectQueue.add(replacement);
+        RecordReceiver receiver = mock(RecordReceiver.class);
+        Record row = record(1);
+        when(receiver.getFromReader()).thenReturn(row, null);
+
+        try {
+            task.startWriteWithConnection(receiver, task.taskPluginCollector, original);
+            fail("expected session failure on reconnect");
+        } catch (DataXException expected) {
+            assertEquals(DBUtilErrorCode.SET_SESSION_ERROR, expected.getErrorCode());
+        }
+        verify(replacement).close();
+        verify(original).close();
     }
 
     // 18. 完整写入流程：中途批次连接断开 -> 重连后后续批次复用新连接，收尾关闭的是新连接。
