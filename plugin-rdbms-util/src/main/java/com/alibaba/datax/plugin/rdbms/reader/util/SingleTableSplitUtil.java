@@ -151,7 +151,6 @@ public class SingleTableSplitUtil {
         return querySql;
     }
 
-    @SuppressWarnings("resource")
     private static Pair<Object, Object> getPkRange(Configuration configuration) {
         String pkRangeSQL = genPKRangeSQL(configuration);
 
@@ -162,9 +161,11 @@ public class SingleTableSplitUtil {
         String table = configuration.getString(Key.TABLE);
 
         Connection conn = DBUtil.getConnection(DATABASE_TYPE, jdbcURL, username, password);
-        Pair<Object, Object> minMaxPK = checkSplitPk(conn, pkRangeSQL, fetchSize, table, username, configuration);
-        DBUtil.closeDBResources(null, null, conn);
-        return minMaxPK;
+        try {
+            return checkSplitPk(conn, pkRangeSQL, fetchSize, table, username, configuration);
+        } finally {
+            DBUtil.closeDBResources(null, null, conn);
+        }
     }
 
     public static void precheckSplitPk(Connection conn, String pkRangeSQL, int fetchSize,
@@ -362,11 +363,11 @@ public class SingleTableSplitUtil {
         String jdbcURL = configuration.getString(Key.JDBC_URL);
         String username = configuration.getString(Key.USERNAME);
         String password = configuration.getString(Key.PASSWORD);
-        Connection conn = DBUtil.getConnection(DATABASE_TYPE, jdbcURL,
-                username, password);
         LOG.info("split pk [sql={}] is running... ", splitSql);
         ResultSet rs = null;
         List<Pair<Object, Integer>> splitedRange = new ArrayList<Pair<Object, Integer>>();
+        Connection conn = DBUtil.getConnection(DATABASE_TYPE, jdbcURL,
+                username, password);
         try {
             try {
                 rs = DBUtil.query(conn, splitSql, fetchSize);
@@ -391,7 +392,7 @@ public class SingleTableSplitUtil {
                     DBUtilErrorCode.ILLEGAL_SPLIT_PK,
                     "DataX尝试切分表发生错误. 请检查您的配置并作出修改.", e);
         } finally {
-            DBUtil.closeDBResources(rs, null, null);
+            DBUtil.closeDBResources(rs, null, conn);
         }
         LOG.debug(JSON.toJSONString(splitedRange));
         List<String> rangeSql = new ArrayList<String>();
