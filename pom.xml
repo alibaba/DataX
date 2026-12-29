@@ -155,6 +155,7 @@
         <module>clickhousereader</module>
 
         <module>mongodbreader</module>
+        <module>elasticsearchreader</module>
         <module>iotdbreader</module>
         <module>tdenginereader</module>
         <module>gdbreader</module>

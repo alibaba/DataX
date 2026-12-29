@@ -1,0 +1,10 @@
+{
+    "name": "elasticsearchreader",
+    "class": "com.alibaba.datax.plugin.reader.elasticsearchreader.ElasticsearchReader",
+    "description": {
+        "useScene": "Export JSON documents from Elasticsearch.",
+        "mechanism": "Read one or more independent scroll slices.",
+        "warn": "Requires _source. Use a stable index for parallel reads."
+    },
+    "developer": "llulu-llulu"
+}
