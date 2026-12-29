@@ -1,11 +1,13 @@
 package com.alibaba.datax.plugin.rdbms;
 
 import com.alibaba.datax.common.exception.DataXException;
+import com.alibaba.datax.common.statistics.PerfTrace;
 import com.alibaba.datax.common.util.Configuration;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.writer.CommonRdbmsWriter;
+import com.alibaba.datax.plugin.rdbms.writer.util.OriginalConfPretreatmentUtil;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -17,12 +19,17 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Properties;
 
-import static org.junit.Assert.*;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public class RdbmsConnectionCleanupTest {
     private static final String URL = "jdbc:tracked:sqlite::memory:";
     private static final String BAD_SQL = "select * from missing_table";
     private final Configuration config = Configuration.newDefault();
+    private final DataBaseType previousType = OriginalConfPretreatmentUtil.DATABASE_TYPE;
+    private final int previousTimeout = DriverManager.getLoginTimeout();
     private Connection opened;
 
     // 独立 URL 只拦截本测试的建连，SQL 和 isClosed 都由真实 SQLite 驱动执行。
@@ -51,6 +58,8 @@ public class RdbmsConnectionCleanupTest {
 
     @After
     public void tearDown() throws SQLException {
+        OriginalConfPretreatmentUtil.DATABASE_TYPE = previousType;
+        DriverManager.setLoginTimeout(previousTimeout);
         DriverManager.deregisterDriver(driver);
         if (opened != null) {
             opened.close();
@@ -70,13 +79,25 @@ public class RdbmsConnectionCleanupTest {
         return task;
     }
 
+    private void checkReaderFailure(DBUtilErrorCode code) throws SQLException {
+        PerfTrace.getInstance(false, 1L, 0, false);
+        CommonRdbmsReader.Task reader = new CommonRdbmsReader.Task(DataBaseType.SQLite);
+        reader.init(config);
+        checkFailure(code, () -> reader.startRead(config, null, null, 16));
+    }
+
     @Test
     public void readerSessionFailureKeepsOriginalError() throws SQLException {
         config.set("session", Arrays.asList("PRAGMA foreign_keys=ON", BAD_SQL));
         config.set("querySql", "select 1");
-        CommonRdbmsReader.Task reader = new CommonRdbmsReader.Task(DataBaseType.SQLite);
-        reader.init(config);
-        checkFailure(DBUtilErrorCode.SET_SESSION_ERROR, () -> reader.startRead(config, null, null, 16));
+        checkReaderFailure(DBUtilErrorCode.SET_SESSION_ERROR);
+    }
+
+    @Test
+    public void readerQueryFailureAfterSessionSetup() throws SQLException {
+        config.set("session", Collections.singletonList("PRAGMA foreign_keys=ON"));
+        config.set("querySql", BAD_SQL);
+        checkReaderFailure(DBUtilErrorCode.SQL_EXECUTE_FAIL);
     }
 
     @Test
