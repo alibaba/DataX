@@ -89,6 +89,7 @@ DataX目前已经有了比较全面的插件体系，主流的RDBMS数据库、N
 |                   | kudu                           |            |     √      | [写](kuduwriter/doc/kuduwriter.md) |
 |                    | selectdb                        |            |     √      |                                                                             [写](selectdbwriter/doc/selectdbwriter.md)                                                                             |
 | 无结构化数据存储   | TxtFile                         |     √      |     √      |                                   [读](txtfilereader/doc/txtfilereader.md) 、[写](txtfilewriter/doc/txtfilewriter.md)                                   |
+|                    | HTTP JSON API                   |     √      |            | [读](httpreader/doc/httpreader.md) |
 |                    | FTP                             |     √      |     √      |                                           [读](ftpreader/doc/ftpreader.md) 、[写](ftpwriter/doc/ftpwriter.md)                                           |
 |                    | HDFS                            |     √      |     √      |                                         [读](hdfsreader/doc/hdfsreader.md) 、[写](hdfswriter/doc/hdfswriter.md)                                         |
 |                    | Elasticsearch                   |            |     √      |                                                                        [写](elasticsearchwriter/doc/elasticsearchwriter.md)                                                                        |
