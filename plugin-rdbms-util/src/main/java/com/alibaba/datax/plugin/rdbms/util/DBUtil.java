@@ -381,13 +381,13 @@ public final class DBUtil {
                 password, socketTimeout);
     }
 
-    private static synchronized Connection connect(DataBaseType dataBaseType,
-                                                   String url, String user, String pass) {
+    private static Connection connect(DataBaseType dataBaseType,
+                                      String url, String user, String pass) {
         return connect(dataBaseType, url, user, pass, String.valueOf(Constant.SOCKET_TIMEOUT_INSECOND * 1000));
     }
 
-    private static synchronized Connection connect(DataBaseType dataBaseType,
-                                                   String url, String user, String pass, String socketTimeout) {
+    private static Connection connect(DataBaseType dataBaseType,
+                                      String url, String user, String pass, String socketTimeout) {
 
         //ob10的处理
         if (url.startsWith(com.alibaba.datax.plugin.rdbms.writer.Constant.OB10_SPLIT_STRING)) {
@@ -419,11 +419,12 @@ public final class DBUtil {
         return connect(dataBaseType, url, prop);
     }
 
-    private static synchronized Connection connect(DataBaseType dataBaseType,
-                                                   String url, Properties prop) {
+    private static Connection connect(DataBaseType dataBaseType,
+                                      String url, Properties prop) {
         try {
             Class.forName(dataBaseType.getDriverClassName());
             DriverManager.setLoginTimeout(Constant.TIMEOUT_SECONDS);
+            // A slow driver handshake must not hold the DBUtil class lock across unrelated connections.
             return DriverManager.getConnection(url, prop);
         } catch (Exception e) {
             throw RdbmsException.asConnException(dataBaseType, e, prop.getProperty("user"), null);
