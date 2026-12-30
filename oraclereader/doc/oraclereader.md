@@ -27,9 +27,9 @@ OracleReader插件实现了从Oracle读取数据。在底层实现上，OracleRe
     "job": {
         "setting": {
             "speed": {
-            //设置传输速度 byte/s 尽量逼近这个速度但是不高于它.
-            // channel 表示通道数量，byte表示通道速度，如果单通道速度1MB，配置byte为1048576表示一个channel
-                 "byte": 1048576
+            //byte/record 为作业总限速（>0 即生效），按 channel 数均分（详见 userGuid.md「限速配置」）
+                "channel": 1,
+                "byte": 1048576
             },
             //出错限制
                 "errorLimit": {

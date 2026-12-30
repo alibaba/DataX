@@ -1,11 +1,9 @@
 package com.alibaba.datax.core.job;
 
 import com.alibaba.datax.common.constant.PluginType;
-import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.spi.Writer;
 import com.alibaba.datax.common.util.Configuration;
-import com.alibaba.datax.core.util.FrameworkErrorCode;
 import com.alibaba.datax.core.util.container.CoreConstant;
 import com.alibaba.datax.core.util.container.LoadUtil;
 import org.junit.jupiter.api.AfterEach;
@@ -101,7 +99,7 @@ public class JobContainerTest {
     }
 
     @Test
-    @DisplayName("没有配置限速时预检查失败，并给出 CONFIG_ERROR")
+    @DisplayName("没有配置 speed 时默认 1 通道，预检查通过（不再报 CONFIG_ERROR）")
     public void testMissingSpeedConfiguration() {
         Configuration configuration = Configuration.from("{\n" +
                 "  \"job\": {\n" +
@@ -113,14 +111,13 @@ public class JobContainerTest {
                 "  }\n" +
                 "}");
         JobContainer container = new JobContainer(configuration);
-
-        DataXException e = assertThrows(DataXException.class, container::start);
-        assertEquals(FrameworkErrorCode.CONFIG_ERROR, e.getErrorCode());
+        container.start();
+        assertEquals(1, readPrivateInt(container, "needChannelNumber"));
     }
 
     @Test
-    @DisplayName("按总字节限速但未配置单 channel 字节限速时报 CONFIG_ERROR")
-    public void testMissingChannelByteSpeed() {
+    @DisplayName("只配 job 总字节限速（无需 core 单通道键）不再报错，默认 1 通道")
+    public void testJobByteSpeedWithoutCoreKey() {
         Configuration configuration = Configuration.from("{\n" +
                 "  \"job\": {\n" +
                 "    \"setting\": {\"speed\": {\"byte\": 1048576}, \"dryRun\": true},\n" +
@@ -131,14 +128,13 @@ public class JobContainerTest {
                 "  }\n" +
                 "}");
         JobContainer container = new JobContainer(configuration);
-
-        DataXException e = assertThrows(DataXException.class, container::start);
-        assertEquals(FrameworkErrorCode.CONFIG_ERROR, e.getErrorCode());
+        container.start();
+        assertEquals(1, readPrivateInt(container, "needChannelNumber"));
     }
 
     @Test
-    @DisplayName("按总 tps 限速但未配置单 channel tps 时报 CONFIG_ERROR")
-    public void testMissingChannelRecordSpeed() {
+    @DisplayName("只配 job 总 tps 限速（无需 core 单通道键）不再报错，默认 1 通道")
+    public void testJobRecordSpeedWithoutCoreKey() {
         Configuration configuration = Configuration.from("{\n" +
                 "  \"job\": {\n" +
                 "    \"setting\": {\"speed\": {\"record\": 10000}, \"dryRun\": true},\n" +
@@ -149,9 +145,8 @@ public class JobContainerTest {
                 "  }\n" +
                 "}");
         JobContainer container = new JobContainer(configuration);
-
-        DataXException e = assertThrows(DataXException.class, container::start);
-        assertEquals(FrameworkErrorCode.CONFIG_ERROR, e.getErrorCode());
+        container.start();
+        assertEquals(1, readPrivateInt(container, "needChannelNumber"));
     }
 
     @Test
@@ -161,13 +156,47 @@ public class JobContainerTest {
     }
 
     @Test
-    @DisplayName("job 级限速配置会按 channel 数换算")
+    @DisplayName("speed.channel 决定通道数")
     public void testChannelNumberFromSpeed() {
         Configuration configuration = Configuration.from(String.format(DRY_RUN_JOB, "4", "true"));
         JobContainer container = new JobContainer(configuration);
         container.start();
 
         // dryRun 下 preCheck 会完成 adjustChannelNumber，needChannelNumber 应为配置的 4
+        assertEquals(4, readPrivateInt(container, "needChannelNumber"));
+    }
+
+    @Test
+    @DisplayName("byte 总限速，缺省 channel 默认 1 通道")
+    public void testByteSpeedDefaultChannel() {
+        Configuration configuration = Configuration.from("{\n" +
+                "  \"job\": {\n" +
+                "    \"setting\": {\"speed\": {\"byte\": 65536}, \"dryRun\": true},\n" +
+                "    \"content\": [{\n" +
+                "      \"reader\": {\"name\": \"fakeReader\", \"parameter\": {}},\n" +
+                "      \"writer\": {\"name\": \"fakeWriter\", \"parameter\": {}}\n" +
+                "    }]\n" +
+                "  }\n" +
+                "}");
+        JobContainer container = new JobContainer(configuration);
+        container.start();
+        assertEquals(1, readPrivateInt(container, "needChannelNumber"));
+    }
+
+    @Test
+    @DisplayName("byte 总限速 + channel=4 → 4 通道")
+    public void testByteSpeedWithChannel() {
+        Configuration configuration = Configuration.from("{\n" +
+                "  \"job\": {\n" +
+                "    \"setting\": {\"speed\": {\"byte\": 65536, \"channel\": 4}, \"dryRun\": true},\n" +
+                "    \"content\": [{\n" +
+                "      \"reader\": {\"name\": \"fakeReader\", \"parameter\": {}},\n" +
+                "      \"writer\": {\"name\": \"fakeWriter\", \"parameter\": {}}\n" +
+                "    }]\n" +
+                "  }\n" +
+                "}");
+        JobContainer container = new JobContainer(configuration);
+        container.start();
         assertEquals(4, readPrivateInt(container, "needChannelNumber"));
     }
 

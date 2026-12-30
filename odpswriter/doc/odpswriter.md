@@ -36,6 +36,7 @@ ODPSWriter插件用于实现往ODPS插入或者更新数据，主要提供给etl
   "job": {
     "setting": {
       "speed": {
+        "channel": 1,
         "byte": 1048576
       }
     },

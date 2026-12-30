@@ -18,6 +18,13 @@ public class CoreConstant {
 	public static final String DATAX_CORE_CONTAINER_JOB_ID = "core.container.job.id";
 
 	/**
+	 * 本次 job 实际使用的总通道数（needChannelNumber，schedule 阶段与 task 数取小后的最终值）。
+	 * 由 JobContainer 注入，随 taskGroup 配置下发到 Channel，用于把 job 总限速均分到每个通道。
+	 * 内部键，不对外暴露为用户配置。
+	 */
+	public static final String DATAX_CORE_CONTAINER_JOB_CHANNEL = "core.container.job.channel";
+
+	/**
 	 * 每次 job 运行的唯一标识，仅用于在同一个 JVM 内隔离各 job 的统计数据。
 	 * 与 jobId 不同：jobId 缺省全是 0，内嵌调用多个 job 时会互相覆盖。
 	 * 由 JobContainer 生成，不影响对外可见的 jobId 语义。
@@ -59,10 +66,6 @@ public class CoreConstant {
 	public static final String DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY = "core.transport.channel.capacity";
 
 	public static final String DATAX_CORE_TRANSPORT_CHANNEL_CAPACITY_BYTE = "core.transport.channel.byteCapacity";
-
-	public static final String DATAX_CORE_TRANSPORT_CHANNEL_SPEED_BYTE = "core.transport.channel.speed.byte";
-
-    public static final String DATAX_CORE_TRANSPORT_CHANNEL_SPEED_RECORD = "core.transport.channel.speed.record";
 
 	public static final String DATAX_CORE_TRANSPORT_CHANNEL_FLOWCONTROLINTERVAL = "core.transport.channel.flowControlInterval";
 

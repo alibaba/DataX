@@ -18,7 +18,7 @@ streamreader 按配置生成固定条数的假数据，每条记录由 `column` 
 {
   "job": {
     "setting": {
-      "speed": { "channel": 1, "record": 1000 }
+      "speed": { "record": 1000 }
     },
     "content": [
       {
@@ -55,4 +55,4 @@ streamreader 按配置生成固定条数的假数据，每条记录由 `column` 
 ### 2.3 约束限制
 
 - 生成的是**常量数据**，所有记录内容完全相同。
-- 总记录数 = `sliceRecordCount` × task 数，task 数由 `speed.channel` 与 `speed.record` 推导，不要按"总条数"理解 `sliceRecordCount`。
+- 总记录数 = `sliceRecordCount` × task 数，task 数由 `speed.channel` 决定（缺省 1）；`speed.record`/`speed.byte` 是作业总限速（`>0` 即生效），不决定 task 数。不要按“总条数”理解 `sliceRecordCount`。

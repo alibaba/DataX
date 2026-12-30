@@ -26,7 +26,8 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
     "job": {
         "setting": {
             "speed": {
-                 "byte": 1048576
+                "channel": 1,
+                "byte": 1048576
             }
         },
         "content": [
@@ -73,7 +74,7 @@ SqlServerReader插件实现了从SqlServer读取数据。在底层实现上，Sq
 {
     "job": {
         "setting": {
-            "speed": 1048576
+            "speed": { "byte": 1048576 }
         },
         "content": [
             {
