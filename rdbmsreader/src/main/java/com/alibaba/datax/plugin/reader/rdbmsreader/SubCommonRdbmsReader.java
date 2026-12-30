@@ -10,6 +10,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.plugin.TaskPluginCollector;
 import com.alibaba.datax.plugin.rdbms.reader.CommonRdbmsReader;
+import com.alibaba.datax.plugin.rdbms.reader.ResultSetReadProxy;
 import com.alibaba.datax.plugin.rdbms.util.DBUtil;
 import com.alibaba.datax.plugin.rdbms.util.DBUtilErrorCode;
 import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
@@ -18,7 +19,6 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.Types;
 
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -59,16 +59,7 @@ public class SubCommonRdbmsReader extends CommonRdbmsReader {
                     case Types.LONGVARCHAR:
                     case Types.NVARCHAR:
                     case Types.LONGNVARCHAR:
-                        String rawData;
-                        if (StringUtils.isBlank(mandatoryEncoding)) {
-                            rawData = rs.getString(i);
-                        } else {
-                            rawData = new String(
-                                    (rs.getBytes(i) == null ? EMPTY_CHAR_ARRAY
-                                            : rs.getBytes(i)),
-                                    mandatoryEncoding);
-                        }
-                        record.addColumn(new StringColumn(rawData));
+                        record.addColumn(ResultSetReadProxy.readStringColumn(rs, i, mandatoryEncoding));
                         break;
 
                     case Types.CLOB:
