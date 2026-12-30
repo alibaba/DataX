@@ -631,7 +631,8 @@ public class CommonRdbmsWriter {
 
                 //tinyint is a little special in some database like mysql {boolean->tinyint(1)}
                 case Types.TINYINT:
-                    Long longValue = column.asLong();
+                    String tinyIntStrValue = column.asString();
+                    Long longValue = (emptyAsNull && "".equals(tinyIntStrValue)) ? null : column.asLong();
                     if (null == longValue) {
                         preparedStatement.setString(columnIndex + 1, null);
                     } else {
@@ -719,7 +720,8 @@ public class CommonRdbmsWriter {
                 case Types.BIT:
                     if (columnSqltype == Types.BOOLEAN || this.dataBaseType == DataBaseType.MySql
                             || this.dataBaseType == DataBaseType.MariaDB) {
-                        Boolean value = column.asBoolean();
+                        String boolStrValue = column.asString();
+                        Boolean value = (emptyAsNull && "".equals(boolStrValue)) ? null : column.asBoolean();
                         if (value == null) {
                             preparedStatement.setNull(columnIndex + 1, columnSqltype);
                         } else {
