@@ -39,6 +39,24 @@ public class PgCommonWriter {
             super(writerSliceConfig);
         }
 
+        @Override
+        protected PreparedStatement fillPreparedStatementColumnType(PreparedStatement statement, int columnIndex,
+                int columnSqlType, String typeName, Column column) throws SQLException {
+            // pgjdbc 将 bool 和 bit 都映射为 Types.BIT，按类型名区分以保留原生 bool 的绑定方式。
+            if (column.getType() == Column.Type.BOOL && (columnSqlType == Types.SMALLINT
+                    || (columnSqlType == Types.BIT && "bit".equalsIgnoreCase(typeName)))) {
+                Long value = column.asLong();
+                if (value == null) {
+                    // 让 SQL 占位符确定 NULL 的类型，避免 pgjdbc 将 Types.BIT 绑定为 bool。
+                    statement.setNull(columnIndex + 1, Types.NULL);
+                } else {
+                    statement.setString(columnIndex + 1, value.toString());
+                }
+                return statement;
+            }
+            return super.fillPreparedStatementColumnType(statement, columnIndex, columnSqlType, typeName, column);
+        }
+
         // 占位符沿用 PostgresqlWriterUtil.valueHolder（含 geography 的 ST_GeomFromEWKT(?)），
         // insert 与 upsert 两条路径共用。
 
