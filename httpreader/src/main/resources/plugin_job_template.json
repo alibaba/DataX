@@ -1,0 +1,23 @@
+{
+    "name": "httpreader",
+    "parameter": {
+        "url": "https://api.example.com/orders",
+        "recordsPath": "data.items",
+        "column": [
+            {
+                "name": "id",
+                "type": "long"
+            },
+            {
+                "name": "customer.name",
+                "type": "string"
+            }
+        ],
+        "pagination": {
+            "pageParam": "page",
+            "startPage": 1,
+            "sizeParam": "limit",
+            "pageSize": 100
+        }
+    }
+}

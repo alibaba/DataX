@@ -152,6 +152,7 @@
         <module>ftpreader</module>
         <module>txtfilereader</module>
         <module>streamreader</module>
+        <module>httpreader</module>
         <module>clickhousereader</module>
 
         <module>mongodbreader</module>

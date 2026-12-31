@@ -1,0 +1,10 @@
+{
+    "name": "httpreader",
+    "class": "com.alibaba.datax.plugin.reader.httpreader.HttpReader",
+    "description": {
+        "useScene": "Read JSON records from HTTP APIs.",
+        "mechanism": "GET one page at a time using page numbers or cursors.",
+        "warn": "Use a stable ordering when paginating."
+    },
+    "developer": "llulu-llulu"
+}
