@@ -5,6 +5,7 @@ import com.alibaba.datax.common.exception.DataXException;
 import com.alibaba.datax.common.plugin.RecordSender;
 import com.alibaba.datax.common.spi.Reader;
 import com.alibaba.datax.common.util.Configuration;
+import com.alibaba.datax.plugin.rdbms.reader.ResultSetReadProxy;
 import com.alibaba.datax.plugin.writer.tdenginewriter.Key;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
@@ -243,13 +244,7 @@ public class TDengineReader extends Reader {
                             record.addColumn(new BytesColumn(rs.getBytes(i)));
                             break;
                         case Types.NCHAR:
-                            String rawData;
-                            if (StringUtils.isBlank(mandatoryEncoding)) {
-                                rawData = rs.getString(i);
-                            } else {
-                                rawData = new String((rs.getBytes(i) == null ? new byte[0] : rs.getBytes(i)), mandatoryEncoding);
-                            }
-                            record.addColumn(new StringColumn(rawData));
+                            record.addColumn(ResultSetReadProxy.readStringColumn(rs, i, mandatoryEncoding));
                             break;
                     }
                 }

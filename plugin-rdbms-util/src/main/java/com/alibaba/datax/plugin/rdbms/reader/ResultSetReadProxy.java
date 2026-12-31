@@ -10,8 +10,10 @@ import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.UnsupportedEncodingException;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Types;
 
 public class ResultSetReadProxy {
@@ -19,7 +21,15 @@ public class ResultSetReadProxy {
 			.getLogger(ResultSetReadProxy.class);
 
 	private static final boolean IS_DEBUG = LOG.isDebugEnabled();
-	private static final byte[] EMPTY_CHAR_ARRAY = new byte[0];
+
+	public static StringColumn readStringColumn(ResultSet rs, int columnIndex, String mandatoryEncoding)
+			throws SQLException, UnsupportedEncodingException {
+		if (StringUtils.isBlank(mandatoryEncoding)) {
+			return new StringColumn(rs.getString(columnIndex));
+		}
+		byte[] bytes = rs.getBytes(columnIndex);
+		return new StringColumn(bytes == null ? null : new String(bytes, mandatoryEncoding));
+	}
 
 	//TODO
 	public static void transportOneRecord(RecordSender recordSender, ResultSet rs, 
@@ -37,14 +47,7 @@ public class ResultSetReadProxy {
 				case Types.LONGVARCHAR:
 				case Types.NVARCHAR:
 				case Types.LONGNVARCHAR:
-					String rawData;
-					if(StringUtils.isBlank(mandatoryEncoding)){
-						rawData = rs.getString(i);
-					}else{
-						rawData = new String((rs.getBytes(i) == null ? EMPTY_CHAR_ARRAY : 
-							rs.getBytes(i)), mandatoryEncoding);
-					}
-					record.addColumn(new StringColumn(rawData));
+					record.addColumn(readStringColumn(rs, i, mandatoryEncoding));
 					break;
 
 				case Types.CLOB:
