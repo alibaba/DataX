@@ -1,0 +1,18 @@
+{
+    "name": "elasticsearchreader",
+    "parameter": {
+        "endpoint": "http://localhost:9200",
+        "index": "orders",
+        "column": [
+            "_id",
+            "customer.id",
+            "paid"
+        ],
+        "query": {
+            "match_all": {}
+        },
+        "batchSize": 500,
+        "scroll": "2m",
+        "slices": 1
+    }
+}
