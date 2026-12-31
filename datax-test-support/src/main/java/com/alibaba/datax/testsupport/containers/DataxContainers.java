@@ -47,6 +47,16 @@ public final class DataxContainers {
     public static final String KINGBASEES_V8_IMAGE = "if010/kingbase:v008r006c008b0014";
     public static final String KINGBASEES_V9_IMAGE = "if010/kingbase:v009r001c001b0025";
 
+    /**
+     * Greenplum 6 单节点镜像（adbpgwriter 集成测试，版本钉死补丁号）。
+     * ADB PG 6.x 与 Greenplum 6 同内核谱系（PG 9.4），且无公开 ADB PG 镜像。
+     * 不能用原生 postgres 镜像代替：adb4pgclient SDK 建连时无条件执行
+     * GP 专有 SET gp_autostats_mode / optimizer，原生 PG 直接拒绝。
+     * 镜像预初始化集群，启动约 2s；gpadmin trust 免密（pg_hba 0.0.0.0/0 trust）。
+     * 来源：https://github.com/andruche/docker-greenplum
+     */
+    public static final String GREENPLUM_IMAGE = "andruche/greenplum:6.25.3";
+
     /** openGauss 容器内固定端口。 */
     public static final int OPENGAUSS_PORT = 5432;
     /** 官方镜像 entrypoint 自动创建的普通账号（初始用户 omm 不允许远程连接）。 */
@@ -249,5 +259,32 @@ public final class DataxContainers {
                 .withDatabaseName(database)
                 .withUsername(USERNAME)
                 .withPassword(PASSWORD);
+    }
+
+    /** Greenplum 容器内固定端口（master）。 */
+    public static final int GREENPLUM_PORT = 5432;
+    /** 镜像内置超级用户，trust 免密。 */
+    public static final String GREENPLUM_USERNAME = "gpadmin";
+    /** 镜像 initdb 默认库。 */
+    public static final String GREENPLUM_DATABASE = "postgres";
+
+    /**
+     * Greenplum 6 单节点容器（未 start()，由 {@code @Container} 管理生命周期）。
+     * 集群已在镜像构建期预初始化，启动快；但<b>端口监听早于 master 完成启动</b>
+     * （过早连接会报 "the database system is starting up"），调用方应在
+     * setUp 里轮询 JDBC 直到可用。JDBC 连接用 {@link #GREENPLUM_USERNAME}，
+     * 密码任意（trust）。
+     */
+    public static GenericContainer<?> greenplum() {
+        return new GenericContainer<>(DockerImageName.parse(GREENPLUM_IMAGE))
+                .withExposedPorts(GREENPLUM_PORT)
+                .waitingFor(Wait.forListeningPort()
+                        .withStartupTimeout(Duration.ofSeconds(90)));
+    }
+
+    /** Greenplum 测试用 JDBC URL（标准 postgresql 协议）。 */
+    public static String greenplumJdbcUrl(GenericContainer<?> container) {
+        return "jdbc:postgresql://" + container.getHost() + ":"
+                + container.getMappedPort(GREENPLUM_PORT) + "/" + GREENPLUM_DATABASE;
     }
 }

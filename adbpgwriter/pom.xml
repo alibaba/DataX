@@ -75,6 +75,30 @@
             <version>1.0.0</version>
         </dependency>
 
+        <!-- 集成测试：Testcontainers（Greenplum 容器，无公开 ADB PG 镜像）+ 共享测试 helper -->
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>datax-common</artifactId>
+            <version>${datax-project-version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.datax</groupId>
+            <artifactId>datax-test-support</artifactId>
+            <scope>test</scope>
+        </dependency>
+
     </dependencies>
 
     <build>
