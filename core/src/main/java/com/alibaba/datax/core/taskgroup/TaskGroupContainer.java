@@ -443,6 +443,7 @@ public class TaskGroupContainer extends AbstractContainer {
              * 生成readerThread
              */
             readerRunner = (ReaderRunner) generateRunner(PluginType.READER,transformerInfoExecs);
+            AbstractRunner.pair(readerRunner, writerRunner);
             this.readerThread = new Thread(readerRunner,
                     String.format("%d-%d-%d-reader",
                             jobId, taskGroupId, this.taskId));
