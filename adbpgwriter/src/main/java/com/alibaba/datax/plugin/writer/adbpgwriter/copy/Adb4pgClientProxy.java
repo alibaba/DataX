@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import java.sql.Connection;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 /**
  * @author yuncheng
@@ -34,7 +35,7 @@ public class Adb4pgClientProxy implements AdbProxy {
     List<String> columns;
     private TableInfo tableInfo;
     private TaskPluginCollector taskPluginCollector;
-    private boolean useRawData[];
+    private int[] targetSqlTypes;
     public Adb4pgClientProxy(Configuration configuration,TaskPluginCollector  taskPluginCollector) {
         this.taskPluginCollector = taskPluginCollector;
 
@@ -81,7 +82,10 @@ public class Adb4pgClientProxy implements AdbProxy {
         this.tableInfo = adb4pgClient.getTableInfo(table, schema);
 
 
-        this.useRawData = new boolean[this.columns.size()];
+        // 记录每个目标列的 JDBC 类型。未匹配到表列时保持 TIMESTAMP，
+        // 等价于旧 useRawData=false 的缺省行为（走 asString()）。
+        this.targetSqlTypes = new int[this.columns.size()];
+        Arrays.fill(this.targetSqlTypes, Types.TIMESTAMP);
         List<ColumnInfo> columnInfos = tableInfo.getColumns();
         for (int i = 0; i < this.columns.size(); i++) {
             String oriEachColumn = columns.get(i);
@@ -93,18 +97,7 @@ public class Adb4pgClientProxy implements AdbProxy {
             }
             for (ColumnInfo eachAdsColumn : columnInfos) {
                 if (eachColumn.equals(eachAdsColumn.getName())) {
-
-                    int columnSqltype = eachAdsColumn.getDataType().sqlType;
-                    switch (columnSqltype) {
-                        case Types.DATE:
-                        case Types.TIME:
-                        case Types.TIMESTAMP:
-                            this.useRawData[i] = false;
-                            break;
-                        default:
-                            this.useRawData[i] = true;
-                            break;
-                    }
+                    this.targetSqlTypes[i] = eachAdsColumn.getDataType().sqlType;
                 }
             }
         }
@@ -160,13 +153,47 @@ public class Adb4pgClientProxy implements AdbProxy {
 
     private void prepareColumnTypeValue(Record record, List<Object> values) {
         for (int i = 0; i < this.columns.size(); i++) {
-            Column column = record.getColumn(i);
-            if (this.useRawData[i]) {
-                values.add(column.getRawData());
-            } else {
-                values.add(column.asString());
-            }
+            values.add(convertValue(record.getColumn(i), this.targetSqlTypes[i]));
+        }
+    }
 
+    /**
+     * 按目标列 JDBC 类型把 DataX Column 转成写入值。
+     *
+     * <p>date/time 目标列按精度截断：Oracle DATE 含时分秒，reader 读出为 DATETIME，
+     * 直接写入 date/time 列会失败（issue #2587）。截断行为与 INSERT 路径
+     * setDate/setTime 一致（CommonRdbmsWriter.fillPreparedStatementColumnType）。
+     * timestamp 保留完整 datetime 串。date/time/timestamp 目标列的空串按 null 写入。
+     *
+     * <p>其余类型走 rawData。包级可见以便无数据库单元测试。
+     */
+    static Object convertValue(Column column, int targetSqlType) {
+        if (column == null || column.getRawData() == null) {
+            return null;
+        }
+        switch (targetSqlType) {
+            case Types.DATE:
+            case Types.TIME:
+            case Types.TIMESTAMP: {
+                String s = column.asString();
+                if (s == null || s.isEmpty()) {
+                    // 空串不是合法的日期/时间，按 null 写入
+                    return null;
+                }
+                if (targetSqlType == Types.TIMESTAMP) {
+                    return s;
+                }
+                java.util.Date date = column.asDate();
+                if (date == null) {
+                    return null;
+                }
+                if (targetSqlType == Types.DATE) {
+                    return new java.sql.Date(date.getTime()).toString();
+                }
+                return new java.sql.Time(date.getTime()).toString();
+            }
+            default:
+                return column.getRawData();
         }
     }
 
