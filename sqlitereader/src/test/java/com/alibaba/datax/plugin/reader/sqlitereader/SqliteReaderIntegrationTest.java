@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,6 +73,26 @@ public class SqliteReaderIntegrationTest {
         assertEquals("alice", rows.get(0).getColumn(1).asString());
         assertEquals(95.5, rows.get(0).getColumn(2).asDouble(), 1e-9);
         assertEquals(Boolean.TRUE, rows.get(0).getColumn(3).asBoolean());
+    }
+
+    @Test
+    @DisplayName("指定 mandatoryEncoding 时区分 SQL NULL、空字符串和非 ASCII 文本")
+    public void readNullableTextWithMandatoryEncoding() throws Exception {
+        String url = jdbcUrl("encoded.db");
+        exec(url, "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT)",
+                "INSERT INTO t VALUES (1,'杭州'),(2,NULL),(3,'')");
+
+        Configuration conf = RdbmsConfigBuilder.reader()
+                .username("anonymous").password("anonymous")
+                .jdbcUrl(url).querySql("SELECT v FROM t ORDER BY id")
+                .build();
+        conf.set("mandatoryEncoding", "UTF-8");
+
+        List<Record> rows = RdbmsTestHarness.read(DataBaseType.SQLite, conf);
+        assertEquals(3, rows.size());
+        assertEquals("杭州", rows.get(0).getColumn(0).asString());
+        assertNull(rows.get(1).getColumn(0).asString());
+        assertEquals("", rows.get(2).getColumn(0).asString());
     }
 
     @Test

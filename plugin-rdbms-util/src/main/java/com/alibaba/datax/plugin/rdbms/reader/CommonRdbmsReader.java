@@ -24,7 +24,6 @@ import com.alibaba.datax.plugin.rdbms.util.DataBaseType;
 import com.alibaba.datax.plugin.rdbms.util.RdbmsException;
 import com.google.common.collect.Lists;
 
-import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -265,14 +264,7 @@ public class CommonRdbmsReader {
                     case Types.LONGVARCHAR:
                     case Types.NVARCHAR:
                     case Types.LONGNVARCHAR:
-                        String rawData;
-                        if(StringUtils.isBlank(mandatoryEncoding)){
-                            rawData = rs.getString(i);
-                        }else{
-                            rawData = new String((rs.getBytes(i) == null ? EMPTY_CHAR_ARRAY : 
-                                rs.getBytes(i)), mandatoryEncoding);
-                        }
-                        record.addColumn(new StringColumn(rawData));
+                        record.addColumn(ResultSetReadProxy.readStringColumn(rs, i, mandatoryEncoding));
                         break;
 
                     case Types.CLOB:
