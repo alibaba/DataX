@@ -23,10 +23,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -166,6 +171,93 @@ public class TaskGroupContainerTest {
         assertEquals(State.SUCCEEDED, communication.getState());
         assertTrue(communication.isFinished());
         assertTrue(communication.getLongCounter(CommunicationTool.READ_SUCCEED_RECORDS) > 0);
+    }
+
+    @Test
+    @DisplayName("一个 task 失败时，关闭同组仍在运行的 reader 和 writer")
+    public void testCancelSiblingOnFailure() throws InterruptedException {
+        assertWorkersCancelled(false);
+    }
+
+    @Test
+    @DisplayName("调度器中断 taskGroup 时，关闭仍在运行的 reader 和 writer")
+    public void testCancelWorkersOnInterrupt() throws InterruptedException {
+        assertWorkersCancelled(true);
+    }
+
+    private void assertWorkersCancelled(boolean interruptGroup) throws InterruptedException {
+        Thread groupThread = Thread.currentThread();
+        int blockedTaskId = interruptGroup ? 0 : 1;
+        IllegalStateException failure = new IllegalStateException("sibling failed");
+        // 等待本 task 的 writer（中断场景）或相邻 task 的两个线程（失败场景）进入插件。
+        CountDownLatch started = new CountDownLatch(interruptGroup ? 1 : 2);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(2);
+        ConcurrentLinkedQueue<Thread> workers = new ConcurrentLinkedQueue<>();
+        Runnable block = () -> {
+            workers.add(Thread.currentThread());
+            started.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+                throw new IllegalStateException("worker interrupted", e);
+            }
+        };
+        loadUtilMock.when(() -> LoadUtil.loadPluginRunner(PluginType.WRITER, "fakeWriter"))
+                .thenAnswer(invocation -> new WriterRunner(new FakeWriterTask() {
+                    @Override
+                    public void startWrite(RecordReceiver receiver) {
+                        if (getTaskId() == blockedTaskId) {
+                            block.run();
+                        } else {
+                            super.startWrite(receiver);
+                        }
+                    }
+                }));
+        loadUtilMock.when(() -> LoadUtil.loadPluginRunner(PluginType.READER, "fakeReader"))
+                .thenAnswer(invocation -> new ReaderRunner(new FakeReaderTask() {
+                    @Override
+                    public void startRead(RecordSender sender) {
+                        if (!interruptGroup && getTaskId() == blockedTaskId) {
+                            block.run();
+                            return;
+                        }
+                        try {
+                            assertTrue(started.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException e) {
+                            throw new IllegalStateException(e);
+                        }
+                        if (interruptGroup) {
+                            groupThread.interrupt();
+                            block.run();
+                        } else {
+                            throw failure;
+                        }
+                    }
+                }));
+
+        TaskGroupContainer container = new TaskGroupContainer(
+                interruptGroup ? taskGroupConfig(null) : twoTaskGroupConfig());
+        try {
+            DataXException error = assertThrows(DataXException.class, container::start);
+            if (interruptGroup) {
+                assertTrue(error.getCause() instanceof InterruptedException);
+            } else {
+                assertSame(failure, error.getCause());
+            }
+            assertTrue(interrupted.await(2, TimeUnit.SECONDS), "reader 和 writer 都应收到中断");
+            for (Thread worker : workers) {
+                worker.join(2000);
+                assertFalse(worker.isAlive(), worker.getName());
+            }
+            Communication report = LocalTGCommunicationManager.getTaskGroupCommunication(RUN_SCOPE, 0);
+            assertEquals(State.FAILED, report.getState());
+            assertSame(error.getCause(), report.getThrowable());
+            assertNull(TaskMonitor.getInstance().getTaskCommunication(blockedTaskId));
+        } finally {
+            release.countDown();
+        }
     }
 
     @Test
